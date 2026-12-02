@@ -7,10 +7,10 @@
 import os, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
-from PySide6.QtCore import Qt, QObject, Signal, QTimer, QRectF, QVariantAnimation, QEasingCurve, QSize
+from PySide6.QtCore import Qt, QObject, Signal, QTimer, QRectF, QVariantAnimation, QEasingCurve, QSize, QEvent
 from PySide6.QtGui import QPainter, QColor, QImage, QImageReader, QFont, QPainterPath, QPen
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QComboBox, QScrollArea, QFrame, QDialog, QListWidget, QListWidgetItem,
-                               QInputDialog, QMessageBox, QSizePolicy)
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QComboBox, QScrollArea, QFrame, QDialog, QListWidget, QListWidgetItem, QMenu,
+                               QInputDialog, QMessageBox, QSizePolicy, QApplication)
 
 
 def fce(win):
@@ -113,13 +113,15 @@ class JpgPage(QWidget):
         side = QVBoxLayout(); mid.addLayout(side)
         self.sa = QScrollArea(); self.sa.setWidgetResizable(True); self.sa.setFixedWidth(240); self.sa.setFrameShape(QFrame.NoFrame)
         self.cw = QWidget(); self.cl = QVBoxLayout(self.cw); self.cl.setContentsMargins(0, 0, 4, 0); self.cl.setSpacing(5); self.sa.setWidget(self.cw); side.addWidget(self.sa, 1)
-        self.b_add = QPushButton('＋ 新增分類'); side.addWidget(self.b_add)
+        ha = QHBoxLayout(); side.addLayout(ha); self.b_add = QPushButton('＋ 新增分類'); self.b_mgr = QPushButton('⚙ 管理'); ha.addWidget(self.b_add); ha.addWidget(self.b_mgr)
+        self.b_mgr.setToolTip('改名字、搬去哪、上下移、併到…、刪掉（也可以在分類上按右鍵；長按拖曳＝換順序）')
+        self.lp = None; self.lp_t = QTimer(self); self.lp_t.setSingleShot(True); self.lp_t.setInterval(450); self.lp_t.timeout.connect(self._lp_go)
         bot = QHBoxLayout(); v.addLayout(bot)
         self.b_prev = QPushButton('◀'); self.b_next = QPushButton('▶'); self.info = QLabel(''); self.info.setAlignment(Qt.AlignCenter)
         for b in (self.b_prev, self.b_next): b.setFixedWidth(56); b.setObjectName('pill')
         bot.addWidget(self.b_prev); bot.addWidget(self.info, 1); bot.addWidget(self.b_next)
         self.b_dir.clicked.connect(self.pick); self.b_go.clicked.connect(self.start); self.b_mv.clicked.connect(self.move)
-        self.b_prev.clicked.connect(lambda: self.step(-1)); self.b_next.clicked.connect(lambda: self.step(1)); self.b_add.clicked.connect(self.add_cat)
+        self.b_prev.clicked.connect(lambda: self.step(-1)); self.b_next.clicked.connect(lambda: self.step(1)); self.b_add.clicked.connect(self.add_cat); self.b_mgr.clicked.connect(self._mgr_menu)
         self.flow.clicked.connect(self.step)
         self.tm = QTimer(self); self.tm.timeout.connect(self._tick); self.tm.start(1500)
         self.flt.currentIndexChanged.connect(lambda _i: self._cfg(fl=self.flt.currentData()))
@@ -180,9 +182,102 @@ class JpgPage(QWidget):
             on = c['id'] == cur
             b.setStyleSheet(f'QPushButton{{text-align:left;padding:10px 10px;font-size:14.5px;font-weight:600;border-radius:10px;border:1px solid rgba(127,140,160,.35);border-left:6px solid {col};'
                             f'background:{col + "55" if on else "rgba(127,140,160,.08)"}}}QPushButton:hover{{background:{col}33}}')
-            b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda _=False, cid=c['id']: self.tag(cid)); self.cl.addWidget(b)
+            b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda _=False, cid=c['id']: self._click(cid)); b.setProperty('cid', c['id']); b.installEventFilter(self)
+            b.setContextMenuPolicy(Qt.CustomContextMenu); b.customContextMenuRequested.connect(lambda _p, cid=c['id'], b=b: self._cat_menu(cid, b.mapToGlobal(_p))); self.cl.addWidget(b)
         if not self.cats: l_ = QLabel('還沒有分類，按下面「＋ 新增分類」'); l_.setWordWrap(True); l_.setObjectName('muted'); self.cl.addWidget(l_)
         self.cl.addStretch(1)
+
+    # ---- V0.6.73 分類：長按拖曳換順序、右鍵／⚙ 管理（改名字、搬去哪、上下移、併到…、刪掉；跟 MP4 同一份）
+    def _btns(self):
+        return [self.cl.itemAt(k).widget() for k in range(self.cl.count()) if isinstance(self.cl.itemAt(k).widget(), QPushButton)]
+
+    def _click(self, cid):
+        if self.lp is not None and self.lp.get('done'): return
+        self.tag(cid)
+
+    def eventFilter(self, o, e):
+        try:
+            t = e.type()
+            if t == QEvent.MouseButtonPress and e.button() == Qt.LeftButton and o.property('cid') is not None:
+                self.lp = {'b': o, 'cid': int(o.property('cid')), 'drag': False, 'done': False, 'to': None, 'p0': e.globalPosition().toPoint()}; self.lp_t.start()
+            elif t == QEvent.MouseMove and self.lp is not None and self.lp.get('b') is o:
+                gp = e.globalPosition().toPoint()
+                if not self.lp['drag']:
+                    if (gp - self.lp['p0']).manhattanLength() > 10: self.lp_t.stop(); self.lp = None
+                    return False
+                w = QApplication.widgetAt(gp); to = None
+                while w is not None and to is None:
+                    if isinstance(w, QPushButton) and w.property('cid') is not None and w is not o: to = w
+                    w = w.parentWidget()
+                self.lp['to'] = to; self.win.msg(f"↕ 放開＝移到「{to.text().strip()}」的位置" if to is not None else '↕ 拖到想要的位置放開', 1500); return True
+            elif t == QEvent.MouseButtonRelease and self.lp is not None and self.lp.get('b') is o:
+                self.lp_t.stop()
+                if self.lp['drag']:
+                    self.lp['done'] = True; o.setDown(False); to = self.lp.get('to')
+                    if to is not None: self._reorder(self.lp['cid'], int(to.property('cid')))
+                    else: self.load_cats()
+                    QTimer.singleShot(300, lambda: setattr(self, 'lp', None)); return True
+                self.lp = None
+        except Exception: pass
+        return False
+
+    def _lp_go(self):
+        if self.lp is None: return
+        self.lp['drag'] = True; b = self.lp['b']
+        try: b.setStyleSheet(b.styleSheet() + 'QPushButton{border:2px dashed #ffffff}'); b.setCursor(Qt.ClosedHandCursor)
+        except Exception: pass
+        self.win.msg('↕ 拖到想要的位置放開（換分類順序）', 2000)
+
+    def _reorder(self, cid, to):
+        ids = [c['id'] for c in self.cats]
+        if cid not in ids or to not in ids or cid == to: self.load_cats(); return
+        ids.remove(cid); ids.insert([c['id'] for c in self.cats].index(to), cid)
+        r = self.E.vc.cat_order(ids); self.win.msg(r.get('message', '✔ 順序改好了'), 2500); self.load_cats()
+
+    def _mgr_menu(self):
+        m = QMenu(self)
+        for k, c in enumerate(self.cats):
+            sm = m.addMenu(f"{(k + 1) % 10 if k < 10 else ' '}  {c['name']}"); self._fill_cat_menu(sm, c['id'])
+        m.addSeparator(); m.addAction('＋ 新增分類', self.add_cat)
+        m.exec(self.b_mgr.mapToGlobal(self.b_mgr.rect().topLeft()))
+
+    def _cat_menu(self, cid, gp):
+        m = QMenu(self); self._fill_cat_menu(m, cid); m.exec(gp)
+
+    def _fill_cat_menu(self, m, cid):
+        c = next((x for x in self.cats if x['id'] == cid), None)
+        if c is None: return
+        k = [x['id'] for x in self.cats].index(cid)
+        m.addAction('✏ 改名字…', lambda: self._cat_do('ren', c)); m.addAction('📁 搬去哪…', lambda: self._cat_do('dest', c))
+        a = m.addAction('↑ 上移', lambda: self._cat_do('up', c)); a.setEnabled(k > 0)
+        a = m.addAction('↓ 下移', lambda: self._cat_do('dn', c)); a.setEnabled(k < len(self.cats) - 1)
+        m.addAction('🔀 併到…', lambda: self._cat_do('merge', c)); m.addSeparator(); m.addAction('🗑 刪掉', lambda: self._cat_do('del', c))
+
+    def _cat_do(self, a, c):
+        V = self.E.vc; r = None
+        if a == 'ren':
+            n, ok = QInputDialog.getText(self, '✏ 改名字', '新的名字：', text=c['name'])
+            if ok and str(n).strip(): r = V.cat_edit(c['id'], name=str(n).strip())
+        elif a == 'dest':
+            n, ok = QInputDialog.getText(self, '📁 搬去哪', '同一顆硬碟的資料夾（例如 G:\\照片\\風景）\n空的＝那顆硬碟的 \\FileCompare_分類\\分類名稱；填「不搬」＝只標記、留在原處：', text=c.get('dest') or '')
+            if ok: r = V.cat_edit(c['id'], dest=str(n))
+        elif a in ('up', 'dn'): r = V.cat_move(c['id'], -1 if a == 'up' else 1)
+        elif a == 'merge':
+            O = [x for x in self.cats if x['id'] != c['id']]
+            if not O: return
+            from PySide6.QtWidgets import QInputDialog as _QI
+            n, ok = _QI.getItem(self, '🔀 併到…', f"把「{c['name']}」（還沒搬的 {c.get('wait') or 0:,} 個）併到：", [x['name'] for x in O], 0, False)
+            if ok and n:
+                t = next(x for x in O if x['name'] == n); r = V.cat_merge(c['id'], t['id'])
+                for v in self.it.values():
+                    if v.get('cat') == c['id'] and not v.get('moved'): v['cat'] = t['id']
+        elif a == 'del':
+            if QMessageBox.question(self, '🗑 刪掉分類', f"刪掉「{c['name']}」？還沒搬的 {c.get('wait') or 0:,} 個會變回沒分類。") != QMessageBox.Yes: return
+            r = V.cat_del(c['id'])
+            for v in self.it.values():
+                if v.get('cat') == c['id'] and not v.get('moved'): v['cat'] = 0
+        if r: self.win.msg(str(r.get('message') or ''), 3000)
+        self.load_cats(); self.flow.update()
 
     def cat_of(self, fid):
         c = (self.it.get(fid) or {}).get('cat')

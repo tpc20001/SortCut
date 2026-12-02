@@ -118,6 +118,13 @@ def main():
         if len(P.ids) != 8: raise RuntimeError(f'JPG 應該 8 張，讀到 {len(P.ids)}')
         P.load_cats(); pump(1.0); P.tag(P.cats[0]['id']); pump(0.8); P.step(-1); pump(0.8); shot(w, 'jpg')
         if P.i != 0 or (P.it.get(P.ids[0]) or {}).get('cat') != P.cats[0]['id']: raise RuntimeError('JPG：分類後回上一張，看不到剛剛選的')
+        P.E.vc.cat_add('家人'); P.load_cats(); pump(1.0); a0, a1 = P.cats[0]['id'], P.cats[-1]['id']        # V0.6.73 長按拖曳換順序、右鍵選單
+        P._reorder(a1, a0); pump(1.0)
+        if P.cats[0]['id'] != a1: raise RuntimeError('JPG：分類換順序沒成功')
+        from PySide6.QtWidgets import QMenu
+        m_ = QMenu(); P._fill_cat_menu(m_, a0)
+        if len(m_.actions()) < 6: raise RuntimeError('JPG：分類右鍵選單不完整')
+        print(f"  🖼 分類順序：{[c['name'] for c in P.cats]}", flush=True)
     step('🖼 JPG 圖片快速分類', jpg)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的
         import cProfile, pstats, io
