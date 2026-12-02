@@ -45,33 +45,34 @@ def _job(E):
     return E.__dict__.setdefault('_jpg_job', {'run': False, 'folder': '', 'n': 0, 'ids': [], 'msg': '', 't': 0, 'gen': 0})
 
 
-def load(E, folder, flt='todo', order='path'):
+def load(E, folder, flt='todo', order='path', kind='photo'):
     """開始篩選：背景把這個資料夾（含子資料夾）的圖片登記進整理的資料庫，再排出清單（還沒分類的）."""
     folder = os.path.normpath(str(folder or '').strip())
     if not folder or not os.path.isdir(fcore.lp(folder)): return {'ok': False, 'message': '先選一個資料夾'}
     J = _job(E)
     if J['run'] and J['folder'] == folder: return {'ok': True, 'message': '已經在讀了'}
-    J.update(run=True, folder=folder, n=0, ids=[], msg='讀資料夾…', t=time.time(), gen=J['gen'] + 1, flt=flt, order=order)
-    threading.Thread(target=_load_job, args=(E, folder, flt, order, J['gen']), name='FcJpgLoad', daemon=True).start()
-    E.log.w(f'🖼 JPG 圖片快速分類：開始篩選 {folder}')
-    return {'ok': True, 'message': f'讀 {folder} 的圖片…'}
+    J.update(run=True, folder=folder, n=0, ids=[], msg='讀資料夾…', t=time.time(), gen=J['gen'] + 1, flt=flt, order=order, kind=kind)
+    threading.Thread(target=_load_job, args=(E, folder, flt, order, J['gen'], kind), name='FcJpgLoad', daemon=True).start()
+    E.log.w(f'{"🎞 MP4" if kind == "video" else "🖼 JPG"} 開始篩選 {folder}')
+    return {'ok': True, 'message': f'讀 {folder} 的{"影片" if kind == "video" else "圖片"}…'}
 
 
-def _load_job(E, folder, flt, order, gen):
+def _load_job(E, folder, flt, order, gen, kind='photo'):
     J = _job(E); B = []; n = 0; t_ = time.time()
     try:
         root = next((r for r in E.fc_list('roots') if fcore.under(folder, r)), folder)       # 在「要整理的資料夾」裡：跟著它（之後全部重新掃描不會打架）
         for p, size, mt, ext in fcore.walk(folder):
             if J['gen'] != gen: return
-            if str(ext).lower() not in IMG or not size: continue
-            B.append((p, root, size, mt, ext.lower(), 'photo', t_)); n += 1
+            k_ = fcore.kind_of(ext) if kind == 'video' else ('photo' if str(ext).lower() in IMG else '')
+            if k_ != kind or not size: continue
+            B.append((p, root, size, mt, ext.lower(), kind, t_)); n += 1
             if len(B) >= 2000: E.db.xm(E.UPSERT, B); B = []; J['n'] = n; J['msg'] = f'找到 {n:,} 張…'
         if B: E.db.xm(E.UPSERT, B)
         J['n'] = n; J['msg'] = '排清單…'
-        ids = list_ids(E, folder, flt, order)
+        ids = list_ids(E, folder, flt, order) if kind == 'photo' else []                   # 🎞 MP4：只登記，清單照原本影片分類的規則排（要先做 16 格）
         if J['gen'] != gen: return
-        J['ids'] = list(ids); J['msg'] = f'{len(ids):,} 張' + ('還沒分類' if flt == 'todo' else '')
-        E.log.w(f'🖼 JPG：{folder} 有 {n:,} 張圖片，{len(ids):,} 張要分（{time.time() - t_:.1f} 秒）')
+        J['ids'] = list(ids); J['msg'] = (f'{len(ids):,} 張' + ('還沒分類' if flt == 'todo' else '')) if kind == 'photo' else f'{n:,} 部影片'
+        E.log.w(f'{kind}：{folder} 有 {n:,} 個，{len(ids):,} 個要分（{time.time() - t_:.1f} 秒）')
         try: E.fc_kick()
         except Exception: pass
     except Exception as ex:
@@ -92,7 +93,7 @@ def list_ids(E, folder, flt='todo', order='path'):
 
 
 def state(E, with_ids=False):
-    J = _job(E); out = {'ok': True, 'run': J['run'], 'folder': J['folder'], 'n': J['n'], 'msg': J['msg'], 'count': len(J['ids']), 'gen': J['gen']}
+    J = _job(E); out = {'ok': True, 'run': J['run'], 'folder': J['folder'], 'n': J['n'], 'msg': J['msg'], 'count': len(J['ids']), 'gen': J['gen'], 'kind': J.get('kind', 'photo')}
     if with_ids: out['ids'] = J['ids']
     return out
 

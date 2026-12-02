@@ -1668,7 +1668,22 @@ class VcPage(QWidget):
 
     def _pick(self):
         d = pick_folder(self, '只看這個資料夾底下的影片')
-        if d: self.folder.setText(os.path.normpath(d)); self.reload()
+        if not d: return
+        d = os.path.normpath(d); self.folder.setText(d)
+        try:                                                                    # V0.6.71 資料夾不在「要整理的資料夾」裡也行：先把裡面的影片登記好再列
+            import fc_jpg as J
+            k = self.kc.currentData() or 'video'; r = J.load(ENG, d, 'todo', 'path', 'video' if k == 'video' else 'photo')
+            if r.get('ok'):
+                self.win.msg(f"⏳ {r.get('message')}")
+
+                def wait():
+                    for _ in range(1800):
+                        if not J.state(ENG)['run']: break
+                        time.sleep(0.5)
+                    return J.state(ENG)['msg']
+                bg(wait, lambda m: (self.win.msg(f'📁 {m}：{d}'), self.reload())); return
+        except Exception: ENG.log.err('🎞 選資料夾後登記影片')
+        self.reload()
 
     def reload(self):
         f, o, fo = self.flt.currentData() or 'todo', self.ordc.currentData() or 'path', self.folder.text().strip(); keep = self.it['id'] if self.it else None

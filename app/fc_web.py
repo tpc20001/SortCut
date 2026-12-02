@@ -1115,7 +1115,7 @@ class WebServer:
             if a == 'pend': return jresp({'ok': True, 'n': len(J.pending(E, req.q('folder', ''))), 'mv': {k: v for k, v in E.vc.mv.items() if k != 'err'}})
             return jresp(J.state(E, req.q('ids', '') == '1'))
         d = req.json() or {}; a = d.get('a')
-        if a == 'load': return jresp(J.load(E, d.get('folder', ''), d.get('flt', 'todo'), d.get('order', 'path')))
+        if a == 'load': return jresp(J.load(E, d.get('folder', ''), d.get('flt', 'todo'), d.get('order', 'path'), 'video' if d.get('kind') == 'video' else 'photo'))
         if a == 'tag': return jresp(E.vc.tag(int(d.get('id') or 0), int(d.get('cat') or 0)))
         if a == 'move': return jresp(J.move(E, d.get('folder', '')))
         if a == 'stop': E.vc.mv['cancel'] = True; return jresp({'ok': True, 'message': '停止中…'})

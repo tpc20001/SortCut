@@ -226,18 +226,18 @@ async function rJpg(again){
   const st=$('#jps');let sx=null,sy=0;st.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY},{passive:true});
   st.addEventListener('touchend',e=>{if(sx==null)return;const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;sx=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.3)jpStep(dx<0?1:-1)},{passive:true});
   st.onclick=e=>{const c=e.target.closest('.jpc');if(!c)return;const o=+c.dataset.o;if(o)jpStep(o>0?1:-1)};
-  const s=await api('/api/jpg');if(s.folder&&s.folder===JP.folder&&(s.count||s.run)){JS.load=s.run;if(s.run)$('#jpmsg').textContent='⏳ '+s.msg;else jpList(true)}
+  const s=await api('/api/jpg');if(s.folder&&s.folder===JP.folder&&s.kind!=='video'&&(s.count||s.run)){JS.load=s.run;if(s.run)$('#jpmsg').textContent='⏳ '+s.msg;else jpList(true)}
   else if(JP.folder)$('#jpe').innerHTML='上次看到 <b>'+esc(JP.folder)+'</b><br>按「▶ 開始篩選」接著看';}
 function jpDirT(){const p=JP.folder||'',P=p.split(/[\\/]/).filter(Boolean),Q=P.length>3?['…',...P.slice(-3)]:P;$('#jpdirT').innerHTML=p?'📁 '+Q.map(x=>esc(x)).join('<i>›</i>'):'📁 選資料夾';$('#jpdir').title=p||'選資料夾'}
-async function jpPick(p){const dd=$('#jpdd');dd.style.display='flex';dd.innerHTML='<div class="jpddb"><div class="mu">讀資料夾…</div></div>';
-  const j=await api('/api/jpg?a=dirs&p='+encodeURIComponent(p||''));if(!$('#jpdd'))return;
+async function jpPick(p,use){let dd=$('#jpdd');if(!dd){dd=document.createElement('div');dd.id='jpdd';dd.className='jpdd';document.body.appendChild(dd)}dd.style.display='flex';dd.innerHTML='<div class="jpddb"><div class="mu">讀資料夾…</div></div>';
+  const j=await api('/api/jpg?a=dirs&p='+encodeURIComponent(p||''),undefined,false,new AbortController().signal);if(!$('#jpdd'))return;
   if(!j.ok){dd.innerHTML=`<div class="jpddb"><div>${esc(j.message||'讀不到')}</div><button class="pill" data-p="">💽 回到硬碟清單</button></div>`}
   else dd.innerHTML=`<div class="jpddb"><div class="jpddh"><b>${j.path?'📁 '+esc(j.path):'💽 選硬碟'}</b><span class="grow"></span><button class="pill" data-x="1">✕</button></div>
     ${j.path?`<div class="row" style="gap:6px;margin:6px 0"><button class="pill" data-p="${esc(j.up)}">⬆ 上一層</button><span class="grow"></span><button class="pill acc" data-use="${esc(j.path)}">✔ 選這個（含 ${j.dirs.length} 個子資料夾）</button></div>`:''}
     <div class="jpddl">${j.dirs.map(d=>`<button data-p="${esc(d.p)}">${j.path?'📁':'💽'} ${esc(d.n)}</button>`).join('')||'<div class="mu" style="padding:10px">這裡沒有子資料夾</div>'}</div></div>`;
   dd.onclick=e=>{const b=e.target.closest('button');if(e.target===dd||(b&&b.dataset.x)){dd.style.display='none';return}if(!b)return;
-    if(b.dataset.use!=null){JP.folder=b.dataset.use;JP.i=0;jpSave();jpDirT();dd.style.display='none';return jpGo()}
-    if(b.dataset.p!=null)jpPick(b.dataset.p)}}
+    if(b.dataset.use!=null){dd.style.display='none';if(use)return use(b.dataset.use);JP.folder=b.dataset.use;JP.i=0;jpSave();jpDirT();return jpGo()}
+    if(b.dataset.p!=null)jpPick(b.dataset.p,use)}}
 async function jpGo(){if(!JP.folder)return jpPick('');JP.fl=$('#jpfl').value;JP.i=0;jpSave();const r=await api('/api/jpg',{a:'load',folder:JP.folder,flt:JP.fl});
   if(!r.ok)return toast(r.message||'不行');JS.load=true;$('#jpmsg').textContent='⏳ '+r.message;$('#jpe')&&($('#jpe').textContent='讀圖片中…')}
 async function jpList(keep){const s=await api('/api/jpg?ids=1');if(!$('#jpf')||!s.ok)return;JS.ids=s.ids||[];JS.gen=s.gen;JS.it={};JS.pre.clear();
@@ -654,8 +654,10 @@ async function rVc(again){
   const grid=`<div id="vcg" style="${VC.big?'flex:none;height:0;overflow:hidden;':'flex:1;min-height:0;'}min-width:0;position:relative;background:#000;border-radius:8px;overflow:hidden;touch-action:pan-y"></div>`;
   const btns=top?`<div id="vctop" style="${VC.th?'flex:1;min-height:0':'flex:none;max-height:34vh'};overflow:auto"><div id="vcb"></div></div>`
                 :`<div id="vctop" style="flex:none;width:${VC.bw?VC.bw+'px':'min(27vw,150px)'};display:flex;flex-direction:column;overflow:auto;padding-bottom:2px"><div id="vcb" style="flex:1;min-height:0"></div></div>`;
+  const fP=String(VC.folder||'').split(/[\\/]/).filter(Boolean),fQ=fP.length>3?['…',...fP.slice(-3)]:fP;   // V0.6.71 📁 最上面：現在看哪個資料夾（一層一層往下選）
+  const dbar=`<div class="row" style="gap:4px;flex-wrap:nowrap;flex:none"><button class="jpdir" id="vcdir" data-a="vcdir" title="${esc(VC.folder||'全部影片')}" style="flex:1;padding:5px 10px;font-size:13px"><span>${fP.length?'📁 '+fQ.map(x=>esc(x)).join('<i>›</i>'):'📁 全部影片（點這裡選資料夾）'}</span><b>▾</b></button></div>`;
   $('#v').innerHTML=`<div id="vcf" style="position:fixed;left:0;right:0;bottom:0;top:0;z-index:30;background:var(--bg);display:flex;flex-direction:column;gap:4px;padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px))">
-   ${bar}
+   ${dbar}${bar}
    <div style="flex:1;min-height:0;display:flex;gap:0;flex-direction:${side==='left'?'row-reverse':'row'}">
     <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
      <div id="vchd" style="flex:none;display:flex;flex-direction:column;gap:4px;overflow:hidden;${VC.th?`height:${VC.th}px`:''}">${info}<div id="vcgb" style="flex:none;display:none"></div>${top?btns:''}</div>
@@ -810,6 +812,9 @@ function vcClick(e){const z=e.target.closest('[data-z]');if(z){const c=VI.g.cell
   if(a==='petf'){VC.f='pet';VC.order='pet';VC.g='';LS.set('vc',VC);VI.ids=[];toast('🐾 只看還沒分類、有貓或狗的，最像的排前面（按 V 用縮圖牆一次看很多；Ctrl＋A 整組勾 → 按 Family）',3500);return rVc()}
   if(a==='q'){const t=prompt('🔍 找檔名或資料夾名裡有這些字的影片（空白分開＝都要有，例如：日本 2019）\n也可以：日期:2019-10（那個月拍的）、相機:DJI、檔名:LINE_、內容:有狗（內容:有貓／有人／很暗／食物…＝電腦看到的）\n留空＝不找',VC.q||'');if(t===null)return;VC.q=t.trim();LS.set('vc',VC);VI.ids=[];if(VC.q)toast('🔍 找：'+VC.q);return rVc()}
   if(a==='qx'){VC.q='';LS.set('vc',VC);VI.ids=[];toast('🔍 不找了，回到全部');return rVc()}
+  if(a==='vcdir'){return jpPick(VC.folder||'',async f=>{const r=await api('/api/jpg',{a:'load',folder:f,kind:'video'});if(!r.ok)return toast(r.message||'不行');toast('⏳ '+r.message,8000);
+    for(let k=0;k<600;k++){await new Promise(z=>setTimeout(z,1000));const st=await api('/api/jpg',undefined,false,new AbortController().signal);if(!st.run){toast('📁 '+(st.msg||'')+'：'+f.split(/[\\/]/).pop(),3000);break}}
+    VC.folder=f;LS.set('vc',VC);VI.ids=[];rVc()})}
   if(a==='exitdir'){VC.folder='';LS.set('vc',VC);VI.ids=[];toast('📁 退出資料夾，回到全部影片');return rVc()}
   if(a==='tofilter'){VC.f='todo';LS.set('vc',VC);VI.ids=[];return rVc()}
   if(a==='folder')return vcFolder();
