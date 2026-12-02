@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import Qt, QObject, Signal, QTimer, QRectF, QVariantAnimation, QEasingCurve, QSize, QEvent
 from PySide6.QtGui import QPainter, QColor, QImage, QImageReader, QFont, QPainterPath, QPen
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QComboBox, QScrollArea, QFrame, QDialog, QListWidget, QListWidgetItem, QMenu,
-                               QInputDialog, QMessageBox, QSizePolicy, QApplication)
+                               QInputDialog, QMessageBox, QSizePolicy, QApplication, QSplitter, QGridLayout)
 
 
 def fce(win):
@@ -100,26 +100,31 @@ class JpgPage(QWidget):
         self.pend = 0; self.mv = {}; self.mv_was = False; self.empty_msg = '選好資料夾，按「▶ 開始篩選」'; self.loading = False
         self.pool = ThreadPoolExecutor(4); self.want = set(); self.br = _Bridge(); self.br.done.connect(self._got); self.br.call.connect(lambda f: f())
         self.setFocusPolicy(Qt.StrongFocus)
-        v = QVBoxLayout(self); v.setContentsMargins(8, 6, 8, 6); v.setSpacing(6)
-        top = QHBoxLayout(); v.addLayout(top)
-        self.b_dir = QPushButton('📁 選資料夾 ▾'); self.b_dir.setToolTip('一層一層往下選（包含所有子資料夾）'); self.b_dir.setMinimumWidth(260)
-        self.b_dir.setStyleSheet('QPushButton{text-align:left;padding:7px 12px;font-size:14px;font-weight:600}'); top.addWidget(self.b_dir, 3)
-        self.flt = QComboBox(); [self.flt.addItem(a, b) for a, b in (('還沒分類的', 'todo'), ('全部', 'all'), ('分好、還沒搬的', 'wait'))]; top.addWidget(self.flt)
+        v = QVBoxLayout(self); v.setContentsMargins(6, 4, 6, 4); v.setSpacing(0)            # V0.6.74 圖片上到下整個滿；右邊一欄放選單＋分類；中間可以拖
+        self.sp = QSplitter(Qt.Horizontal); self.sp.setChildrenCollapsible(False); self.sp.setHandleWidth(10); v.addWidget(self.sp, 1)
+        self.flow = Flow(self); self.sp.addWidget(self.flow)
+        self.b_prev = QPushButton('◀', self.flow); self.b_next = QPushButton('▶', self.flow); self.info = QLabel('', self.flow); self.info.setAlignment(Qt.AlignCenter)
+        for b in (self.b_prev, self.b_next):
+            b.setFixedSize(58, 58); b.setCursor(Qt.PointingHandCursor)
+            b.setStyleSheet('QPushButton{border-radius:29px;border:1px solid rgba(255,255,255,.28);background:rgba(10,12,16,.42);color:white;font-size:20px}QPushButton:hover{background:rgba(255,255,255,.22)}')
+        self.info.setStyleSheet('QLabel{background:rgba(10,12,16,.5);color:white;border-radius:12px;padding:4px 12px;font-size:12.5px}'); self.info.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.flow.installEventFilter(self)
+        side = QWidget(); sv = QVBoxLayout(side); sv.setContentsMargins(4, 0, 0, 0); sv.setSpacing(6); side.setMinimumWidth(180); self.sp.addWidget(side)
+        self.b_dir = QPushButton('📁 選資料夾 ▾'); self.b_dir.setToolTip('一層一層往下選（包含所有子資料夾）')
+        self.b_dir.setStyleSheet('QPushButton{text-align:left;padding:7px 12px;font-size:14px;font-weight:600}'); sv.addWidget(self.b_dir)
+        top = QHBoxLayout(); sv.addLayout(top)
+        self.flt = QComboBox(); [self.flt.addItem(a, b) for a, b in (('還沒分類的', 'todo'), ('全部', 'all'), ('分好、還沒搬的', 'wait'))]; top.addWidget(self.flt, 1)
         self.b_go = QPushButton('▶ 開始篩選'); self.b_go.setObjectName('pill'); top.addWidget(self.b_go)
-        self.msg = QLabel(''); self.msg.setObjectName('muted'); top.addWidget(self.msg, 2)
         self.b_mv = QPushButton('▶ 開始移動'); self.b_mv.setToolTip('把分好的一次搬進各分類的資料夾（同一顆硬碟，瞬間完成；可以在隔離區復原）'); top.addWidget(self.b_mv)
-        mid = QHBoxLayout(); v.addLayout(mid, 1)
-        self.flow = Flow(self); mid.addWidget(self.flow, 1)
-        side = QVBoxLayout(); mid.addLayout(side)
-        self.sa = QScrollArea(); self.sa.setWidgetResizable(True); self.sa.setFixedWidth(240); self.sa.setFrameShape(QFrame.NoFrame)
-        self.cw = QWidget(); self.cl = QVBoxLayout(self.cw); self.cl.setContentsMargins(0, 0, 4, 0); self.cl.setSpacing(5); self.sa.setWidget(self.cw); side.addWidget(self.sa, 1)
-        ha = QHBoxLayout(); side.addLayout(ha); self.b_add = QPushButton('＋ 新增分類'); self.b_mgr = QPushButton('⚙ 管理'); ha.addWidget(self.b_add); ha.addWidget(self.b_mgr)
+        self.msg = QLabel(''); self.msg.setObjectName('muted'); sv.addWidget(self.msg)
+        self.cw = QWidget(); self.cl = QGridLayout(self.cw); self.cl.setContentsMargins(0, 0, 0, 0); self.cl.setSpacing(6); sv.addWidget(self.cw, 1)
+        self.cw.installEventFilter(self); self._ncol = 0
+        ha = QHBoxLayout(); sv.addLayout(ha); self.b_add = QPushButton('＋ 新增分類'); self.b_mgr = QPushButton('⚙ 管理'); ha.addWidget(self.b_add); ha.addWidget(self.b_mgr)
         self.b_mgr.setToolTip('改名字、搬去哪、上下移、併到…、刪掉（也可以在分類上按右鍵；長按拖曳＝換順序）')
         self.lp = None; self.lp_t = QTimer(self); self.lp_t.setSingleShot(True); self.lp_t.setInterval(450); self.lp_t.timeout.connect(self._lp_go)
-        bot = QHBoxLayout(); v.addLayout(bot)
-        self.b_prev = QPushButton('◀'); self.b_next = QPushButton('▶'); self.info = QLabel(''); self.info.setAlignment(Qt.AlignCenter)
-        for b in (self.b_prev, self.b_next): b.setFixedWidth(56); b.setObjectName('pill')
-        bot.addWidget(self.b_prev); bot.addWidget(self.info, 1); bot.addWidget(self.b_next)
+        self.sp.setStretchFactor(0, 1); self.sp.setStretchFactor(1, 0)
+        QTimer.singleShot(0, lambda: self.sp.setSizes([max(300, self.width() - int(self._cfg().get('sw') or 300)), int(self._cfg().get('sw') or 300)]))
+        self.sp.splitterMoved.connect(lambda *_a: (self._cfg(sw=int(self.sp.sizes()[1])), self._relayout()))
         self.b_dir.clicked.connect(self.pick); self.b_go.clicked.connect(self.start); self.b_mv.clicked.connect(self.move)
         self.b_prev.clicked.connect(lambda: self.step(-1)); self.b_next.clicked.connect(lambda: self.step(1)); self.b_add.clicked.connect(self.add_cat); self.b_mgr.clicked.connect(self._mgr_menu)
         self.flow.clicked.connect(self.step)
@@ -175,21 +180,40 @@ class JpgPage(QWidget):
         while self.cl.count():
             w = self.cl.takeAt(0).widget()
             if w: w.deleteLater()
+        self._btn_l = []
         cur = (self.it.get(self.ids[self.i]) or {}).get('cat') if self.ids else 0
         for k, c in enumerate(self.cats):
             n = f"{(k + 1) % 10 if k < 10 else ' '}  {c['name']}" + (f"　{c.get('wait'):,}" if c.get('wait') else '')
             b = QPushButton(n); b.setCursor(Qt.PointingHandCursor); col = c.get('color') or '#888'
             on = c['id'] == cur
-            b.setStyleSheet(f'QPushButton{{text-align:left;padding:10px 10px;font-size:14.5px;font-weight:600;border-radius:10px;border:1px solid rgba(127,140,160,.35);border-left:6px solid {col};'
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding); b.setMinimumHeight(40)          # V0.6.74 按鈕撐滿右邊那欄（一類＝整欄一顆，兩類＝上下各一半…）
+            b.setStyleSheet(f'QPushButton{{text-align:left;padding:8px 12px;font-size:17px;font-weight:700;border-radius:12px;border:1px solid rgba(127,140,160,.35);border-left:6px solid {col};'
                             f'background:{col + "55" if on else "rgba(127,140,160,.08)"}}}QPushButton:hover{{background:{col}33}}')
             b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda _=False, cid=c['id']: self._click(cid)); b.setProperty('cid', c['id']); b.installEventFilter(self)
-            b.setContextMenuPolicy(Qt.CustomContextMenu); b.customContextMenuRequested.connect(lambda _p, cid=c['id'], b=b: self._cat_menu(cid, b.mapToGlobal(_p))); self.cl.addWidget(b)
-        if not self.cats: l_ = QLabel('還沒有分類，按下面「＋ 新增分類」'); l_.setWordWrap(True); l_.setObjectName('muted'); self.cl.addWidget(l_)
-        self.cl.addStretch(1)
+            b.setContextMenuPolicy(Qt.CustomContextMenu); b.customContextMenuRequested.connect(lambda _p, cid=c['id'], b=b: self._cat_menu(cid, b.mapToGlobal(_p))); self._btn_l.append(b)
+        if not self.cats: l_ = QLabel('還沒有分類，按下面「＋ 新增分類」'); l_.setWordWrap(True); l_.setObjectName('muted'); self._btn_l.append(l_)
+        self._ncol = 0; self._relayout()
+
+    def _relayout(self):
+        """右邊那欄：寬到放得下兩顆（每顆 ≥ 170）就變兩欄、三欄；高度平分."""
+        L = getattr(self, '_btn_l', [])
+        n = max(1, min(4, self.cw.width() // 170)) if len(L) > 1 else 1
+        if n == self._ncol and self.cl.count() == len(L): return
+        self._ncol = n
+        for w in L: self.cl.removeWidget(w)
+        for r in range(self.cl.rowCount()): self.cl.setRowStretch(r, 0)
+        for k, w in enumerate(L): self.cl.addWidget(w, k // n, k % n)
+        for r in range((len(L) + n - 1) // n): self.cl.setRowStretch(r, 1)
+        for c in range(4): self.cl.setColumnStretch(c, 1 if c < n else 0)
+
+    def _place(self):
+        W, H = self.flow.width(), self.flow.height()
+        self.b_prev.move(12, H - 70); self.b_next.move(W - 70, H - 70)
+        self.info.setVisible(bool(self.info.text())); self.info.adjustSize(); self.info.setMaximumWidth(max(80, W - 180)); self.info.move((W - self.info.width()) // 2, H - 50); self.info.raise_(); self.b_prev.raise_(); self.b_next.raise_()
 
     # ---- V0.6.73 分類：長按拖曳換順序、右鍵／⚙ 管理（改名字、搬去哪、上下移、併到…、刪掉；跟 MP4 同一份）
     def _btns(self):
-        return [self.cl.itemAt(k).widget() for k in range(self.cl.count()) if isinstance(self.cl.itemAt(k).widget(), QPushButton)]
+        return [w for w in getattr(self, '_btn_l', []) if isinstance(w, QPushButton)]
 
     def _click(self, cid):
         if self.lp is not None and self.lp.get('done'): return
@@ -198,6 +222,10 @@ class JpgPage(QWidget):
     def eventFilter(self, o, e):
         try:
             t = e.type()
+            if t == QEvent.Resize:
+                if o is self.flow: self._place()
+                elif o is self.cw: self._relayout()
+                return False
             if t == QEvent.MouseButtonPress and e.button() == Qt.LeftButton and o.property('cid') is not None:
                 self.lp = {'b': o, 'cid': int(o.property('cid')), 'drag': False, 'done': False, 'to': None, 'p0': e.globalPosition().toPoint()}; self.lp_t.start()
             elif t == QEvent.MouseMove and self.lp is not None and self.lp.get('b') is o:
@@ -391,7 +419,7 @@ class JpgPage(QWidget):
         if not self.ids: self.info.setText(''); self._cats(self.cats); return
         it = self.it.get(self.ids[self.i]) or {}
         self.info.setText(f"<b>{self.i + 1:,}</b> / {len(self.ids):,}　{it.get('name', '')}　<span style='color:#8a94a3'>{_fb(it.get('size', 0))}{('・%d×%d' % (it['w'], it['h'])) if it.get('w') else ''}</span>")
-        self._cats(self.cats); self._cfg(i=self.i)
+        self._cats(self.cats); self._cfg(i=self.i); self._place()
 
     def step(self, d):
         if not self.ids: return

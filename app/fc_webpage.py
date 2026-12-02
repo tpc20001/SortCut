@@ -124,17 +124,18 @@ nav#tabs button.on{border-color:var(--accent);box-shadow:inset 0 -2px 0 var(--ac
 ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:var(--line2);border-radius:8px}::-webkit-scrollbar-track{background:transparent}
 #toast{border-radius:14px;box-shadow:0 6px 24px #0007;font-size:13.5px;white-space:pre-line}
 #vcf select{padding:3px 2px;min-height:0;font-size:12.5px;flex:1.4!important}#vcf .pill{min-height:0;padding:4px 7px}#vcinf .pill{padding:0 7px;min-height:22px}
-/* ---- 🖼 JPG 圖片快速分類（V0.6.71）---- */
-#jpf{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;flex-direction:column;gap:6px;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
-.jpmsw{flex:none;display:flex}.jpmsw .msw{width:100%;max-width:560px;margin:0 auto;display:grid}
+/* ---- 🖼 JPG 圖片快速分類（V0.6.71；V0.6.74 橫的：圖片上到下整個滿、按鈕放進圖片角落、右邊一欄放選單＋分類、中間可以拖） ---- */
+#jpf{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;flex-direction:column;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
+.jpmsw{flex:none;display:flex}.jpmsw .msw{width:100%;margin:0 auto;display:grid;min-width:0}
 .jptop{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}.jptop .pill{white-space:nowrap}
-.jpdir{flex:1 1 260px;min-width:0;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--card);color:var(--text);font:600 14px system-ui,sans-serif;cursor:pointer;text-align:left}
+.jpdir{flex:1 1 calc(100% - 60px);min-width:0;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--card);color:var(--text);font:600 14px system-ui,sans-serif;cursor:pointer;text-align:left}
 .jpdir>span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.jpdir i{opacity:.45;margin:0 4px;font-style:normal}.jpdir b{opacity:.6}
-#jpmsg{font-size:12.5px}
-.jpmain{flex:1;min-height:0;display:flex;gap:8px}
-.jpstage{flex:1;min-width:0;position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 60%,#1d2430,#07090d 75%);touch-action:pan-y;user-select:none;-webkit-user-select:none}
+#jpfl{flex:1 1 0;min-width:0}#jpgo,#jpmv{flex:none}#jpmsg{order:9;flex-basis:100%;font-size:12.5px;margin-top:-2px}#jpmsg:empty{display:none}.jptop .grow{display:none}
+.jpmain{flex:1;min-height:0;display:flex}
+.jpstagew{flex:1;min-width:0;min-height:0;position:relative}
+.jpstage{position:absolute;inset:0;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 60%,#1d2430,#07090d 75%);touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .jpempty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;line-height:1.7}
-.jpc{position:absolute;top:4%;bottom:4%;left:21%;width:58%;transition:transform .26s cubic-bezier(.25,.9,.3,1),opacity .26s,filter .26s;will-change:transform;cursor:pointer}
+.jpc{position:absolute;top:2%;bottom:2%;left:21%;width:58%;transition:transform .26s cubic-bezier(.25,.9,.3,1),opacity .26s,filter .26s;will-change:transform;cursor:pointer}
 .jpc img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 10px 22px #000c);pointer-events:none}
 .jpc[data-o="0"]{z-index:5;transform:none;cursor:default}
 .jpc[data-o="1"]{z-index:4;transform:translateX(56%) scale(.7);opacity:.55;filter:brightness(.8)}.jpc[data-o="-1"]{z-index:4;transform:translateX(-56%) scale(.7);opacity:.55;filter:brightness(.8)}
@@ -142,23 +143,27 @@ nav#tabs button.on{border-color:var(--accent);box-shadow:inset 0 -2px 0 var(--ac
 .jpc[data-o="3"]{z-index:2;transform:translateX(125%) scale(.4);opacity:0}.jpc[data-o="-3"]{z-index:2;transform:translateX(-125%) scale(.4);opacity:0}
 .jpc em{position:absolute;top:6px;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:999px;color:#fff;font:700 14px system-ui,sans-serif;font-style:normal;white-space:nowrap;box-shadow:0 2px 8px #0008;text-shadow:0 1px 2px #0008}
 .jpc[data-o="1"] em,.jpc[data-o="-1"] em,.jpc[data-o="2"] em,.jpc[data-o="-2"] em{font-size:22px;padding:6px 16px}
-.jpside{flex:none;width:230px;display:flex;flex-direction:column;min-height:0}
-.jpcats{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:5px}
-.jpcat{display:flex;align-items:center;gap:8px;padding:10px 10px;border-radius:11px;border:1px solid var(--line);border-left:5px solid var(--cc);background:var(--card);color:var(--text);font:600 15px system-ui,sans-serif;cursor:pointer;text-align:left}
+.jpnav{position:absolute;bottom:12px;z-index:9;width:58px;height:58px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(10,12,16,.38);color:#fff;font-size:22px;display:grid;place-items:center;cursor:pointer;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:.8}
+.jpnav:active{background:rgba(255,255,255,.25)}.jpnav.l{left:12px}.jpnav.r{right:12px}
+.jpcnt{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);z-index:9;max-width:calc(100% - 170px);padding:5px 12px;border-radius:999px;background:rgba(10,12,16,.45);color:#fff;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}.jpcnt:empty{display:none}.jpcnt .mu{color:#ccd}
+.jph{flex:none;width:14px;cursor:col-resize;touch-action:none;display:grid;place-items:center}.jph i{width:4px;height:52px;border-radius:2px;background:var(--line2)}.jph:hover i,.jph.on i{background:var(--accent)}
+.jpside{flex:none;width:var(--sw,300px);min-width:170px;display:flex;flex-direction:column;gap:6px;min-height:0}
+.jpcats{flex:1;min-height:0;overflow:auto;display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));grid-auto-rows:minmax(44px,1fr);touch-action:pan-y}
+.jpcat{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);border-left:6px solid var(--cc);background:var(--card);color:var(--text);font:700 17px system-ui,sans-serif;cursor:pointer;text-align:left;min-height:0;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .jpcat:active{transform:scale(.98)}.jpcat.on{background:color-mix(in srgb,var(--cc) 30%,var(--card));border-color:var(--cc)}
-.jpcat kbd{flex:none;width:22px;height:22px;border-radius:6px;display:grid;place-items:center;background:var(--cc);color:#fff;font:700 12px system-ui}
-.jpcat span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.jpcat small{opacity:.6;font-size:11.5px}
-.jpinfo{flex:none;display:flex;align-items:center;gap:8px;font-size:13px;min-height:36px}.jpinfo #jpi{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center}
+.jpcat kbd{flex:none;width:26px;height:26px;border-radius:7px;display:grid;place-items:center;background:var(--cc);color:#fff;font:800 13px system-ui}
+.jpcat span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.jpcat small{opacity:.6;font-size:12px}
+.jpbtns{flex:none;display:flex;gap:6px}.jpbtns .pill{flex:1}
 .jpdd{position:fixed;inset:0;z-index:40;background:#000a;align-items:center;justify-content:center}
 .jpddb{width:min(560px,94vw);max-height:82vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:12px}
 .jpddh{display:flex;align-items:center;gap:6px}.jpddh b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jpddl{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:3px;margin-top:4px}
 .jpmi{padding:8px 10px;border-radius:10px;border:1px solid var(--line);border-left:5px solid var(--cc);background:var(--card)}.jpmi kbd{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;background:var(--cc);color:#fff;font:700 11px system-ui}.jpmi .pill{padding:4px 9px;font-size:12.5px;flex:none}
-.jpcats{touch-action:pan-y}.jpcat{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .jpddl>button{text-align:left;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--text);font:500 14.5px system-ui,sans-serif;cursor:pointer}
-@media (orientation:portrait),(max-width:700px){.jpmain{flex-direction:column}.jpside{width:auto;max-height:36vh}.jpcats{display:grid;grid-template-columns:1fr 1fr;gap:5px;align-content:start}
+@media (orientation:portrait){.jpmain{flex-direction:column;gap:6px}.jpside{display:contents}.jph{display:none}
+  .jpmsw{order:0}.jptop{order:1}.jpstagew{order:2;flex:1}.jpcats{order:3;flex:none;max-height:34vh;grid-template-columns:1fr 1fr;grid-auto-rows:auto;gap:5px}.jpbtns{order:4}
   .jpc{left:12%;width:76%}.jpc[data-o="1"]{transform:translateX(62%) scale(.62)}.jpc[data-o="-1"]{transform:translateX(-62%) scale(.62)}.jpc[data-o="2"]{transform:translateX(98%) scale(.42)}.jpc[data-o="-2"]{transform:translateX(-98%) scale(.42)}
-  .jpcat{padding:11px 8px;font-size:14px}.jpdir{flex:1 1 calc(100% - 60px)}.jptop .grow{display:none}#jpfl{flex:1 1 0;min-width:0}#jpgo,#jpmv{flex:none}#jpmsg{order:9;flex-basis:100%;margin-top:-4px}#jpmsg:empty{display:none}}
+  .jpcat{padding:11px 8px;font-size:14px}.jpcat kbd{width:22px;height:22px;font-size:12px}.jpnav{width:48px;height:48px;bottom:8px;font-size:19px}.jpcnt{bottom:16px;max-width:calc(100% - 130px)}}
 </style></head><body>
 <div id="app">
 <header><div class="bar"><div class="logo"><i></i>__NAME__</div><span class="grow"></span><span class="mu" id="ver">V__VER__</span>
@@ -210,14 +215,20 @@ async function rJpg(again){
   if(again){const s=await api('/api/jpg');if(!$('#jpf'))return;if(s.run||JS.load){JS.load=s.run;$('#jpmsg').textContent=s.run?'⏳ '+s.msg:'';if(!s.run&&s.gen!==JS.gen)return jpList()}
     if(!JS.pT||Date.now()-JS.pT>(JS.mv&&JS.mv.run?2000:10000)){JS.pT=Date.now();jpPend()}return}
   const c=await api('/api/vc_state');JS.cats=(c&&c.cats)||[];
-  $('#v').innerHTML=`<div id="jpf">
-   ${typeof mswHTML==='function'?`<div class="jpmsw">${mswHTML('jpg')}</div>`:''}<div class="jptop"><button class="pill" id="jpback" title="回總覽">‹</button><button class="jpdir" id="jpdir" title="選資料夾（一層一層往下選，包含所有子資料夾）"><span id="jpdirT"></span><b>▾</b></button>
-    <select id="jpfl" title="要看哪些"><option value="todo">還沒分類的</option><option value="all">全部</option><option value="wait">分好、還沒搬的</option></select>
-    <button class="pill acc" id="jpgo">▶ 開始篩選</button><span id="jpmsg" class="mu"></span><span class="grow"></span><button class="pill" id="jpmv" title="把分好的一次搬進各分類的資料夾（同一顆硬碟，瞬間完成；搬了可以在隔離區復原）">▶ 開始移動</button></div>
-   <div class="jpmain"><div class="jpstage" id="jps"><div class="jpempty mu" id="jpe">選好資料夾，按「▶ 開始篩選」</div></div>
-    <div class="jpside"><div class="jpcats" id="jpc"></div><div class="row" style="gap:6px;margin-top:6px"><button class="pill" id="jpadd" style="flex:1">＋ 新增分類</button><button class="pill" id="jpmgr" title="改名字、搬去哪、上下移、刪掉、併到…" style="flex:1">⚙ 管理</button></div></div></div>
-   <div class="jpinfo"><button class="pill" id="jpprev" title="上一張（←）">◀</button><div id="jpi" class="grow"></div><button class="pill" id="jpnext" title="下一張（→）">▶</button></div>
+  $('#v').innerHTML=`<div id="jpf" style="--sw:${Math.max(170,+JP.sw||300)}px"><div class="jpmain">
+   <div class="jpstagew"><div class="jpstage" id="jps"><div class="jpempty mu" id="jpe">選好資料夾，按「▶ 開始篩選」</div></div>
+    <button class="jpnav l" id="jpprev" title="上一張（←）">◀</button><div class="jpcnt" id="jpi"></div><button class="jpnav r" id="jpnext" title="下一張（→）">▶</button></div>
+   <div class="jph" id="jph" title="拖曳：圖片和分類的寬度"><i></i></div>
+   <div class="jpside">
+    ${typeof mswHTML==='function'?`<div class="jpmsw">${mswHTML('jpg')}</div>`:''}<div class="jptop"><button class="pill" id="jpback" title="回總覽">‹</button><button class="jpdir" id="jpdir" title="選資料夾（一層一層往下選，包含所有子資料夾）"><span id="jpdirT"></span><b>▾</b></button>
+     <select id="jpfl" title="要看哪些"><option value="todo">還沒分類的</option><option value="all">全部</option><option value="wait">分好、還沒搬的</option></select>
+     <button class="pill acc" id="jpgo">▶ 開始篩選</button><span id="jpmsg" class="mu"></span><span class="grow"></span><button class="pill" id="jpmv" title="把分好的一次搬進各分類的資料夾（同一顆硬碟，瞬間完成；搬了可以在隔離區復原）">▶ 開始移動</button></div>
+    <div class="jpcats" id="jpc"></div>
+    <div class="jpbtns"><button class="pill" id="jpadd">＋ 新增分類</button><button class="pill" id="jpmgr" title="改名字、搬去哪、上下移、刪掉、併到…">⚙ 管理</button></div></div></div>
    <div id="jpdd" class="jpdd" style="display:none"></div></div>`;
+  {const h=$('#jph'),F=$('#jpf');h.onpointerdown=e=>{e.preventDefault();h.classList.add('on');try{h.setPointerCapture(e.pointerId)}catch(x){}   // V0.6.74 中間那條拖曳：分類欄寬一點（夠寬就變兩欄）
+    const r=F.getBoundingClientRect();h.onpointermove=ev=>{const w=Math.max(170,Math.min(r.width*0.7,r.right-6-ev.clientX-7));F.style.setProperty('--sw',w+'px');JP.sw=Math.round(w)};
+    h.onpointerup=h.onpointercancel=()=>{h.classList.remove('on');h.onpointermove=null;jpSave();jpDraw()}}}
   $('#jpfl').value=JP.fl||'todo';$('#jpfl').onchange=()=>{JP.fl=$('#jpfl').value;jpSave()};
   $('#jpback').onclick=()=>go('home');$('#jpdir').onclick=()=>jpPick(JP.folder||'');$('#jpgo').onclick=jpGo;$('#jpmv').onclick=jpMove;
   $('#jpprev').onclick=()=>jpStep(-1);$('#jpnext').onclick=()=>jpStep(1);$('#jpadd').onclick=jpAddCat;$('#jpmgr').onclick=jpMgr;
@@ -257,11 +268,13 @@ function jpCatOf(id){const it=JS.it[id];if(!it||!it.cat)return null;const k=JS.c
 function jpDraw(){const st=$('#jps');if(!st)return;st.querySelector('.jpempty')&&st.querySelector('.jpempty').remove();
   const have=new Map([...st.querySelectorAll('.jpc')].map(e=>[+e.dataset.id,e]));const show=new Set();
   for(let o=-2;o<=2;o++){const id=JS.ids[JS.i+o];if(id==null)continue;show.add(id);let e=have.get(id);if(e&&e._rm){clearTimeout(e._rm);e._rm=0}
-    if(!e){e=document.createElement('div');e.className='jpc';e.dataset.id=id;e.innerHTML=`<img src="${jpSrc(id)}" draggable="false" alt=""><em></em>`;e.dataset.o=o>0?3:-3;st.appendChild(e);void e.offsetWidth}
+    if(!e){e=document.createElement('div');e.className='jpc';e.dataset.id=id;e.innerHTML=`<img src="${jpSrc(id)}" draggable="false" alt=""><em></em>`;e.firstChild.onload=()=>jpBadge(e);e.dataset.o=o>0?3:-3;st.appendChild(e);void e.offsetWidth}
     e.dataset.o=o;const ct=jpCatOf(id),b=e.querySelector('em');b.textContent=ct?(ct[0]<10?((ct[0]+1)%10)+' ':'')+ct[1].name:'';b.style.background=ct?ct[1].color:'';b.style.display=ct?'':'none';
     if(JS.it[id]&&JS.it[id].moved)b.textContent='✔ 已搬 '+b.textContent}
+  st.querySelectorAll('.jpc').forEach(jpBadge);
   for(const [id,e] of have)if(!show.has(id)){const o=JS.ids.indexOf(id)<JS.i?-3:3;e.dataset.o=o;if(!e._rm)e._rm=setTimeout(()=>e.remove(),280)}
   jpInfo();jpCats();jpPreload();if(!JS.it[JS.ids[JS.i+30]])jpItems(JS.i).then(()=>{});jpSave()}
+function jpBadge(e){const im=e.querySelector('img'),b=e.querySelector('em');if(!im||!b||!im.naturalWidth)return;const W=e.clientWidth,H=e.clientHeight,k=Math.min(W/im.naturalWidth,H/im.naturalHeight);b.style.top=Math.max(4,(H-im.naturalHeight*k)/2+8)+'px'}   // V0.6.74 分類標籤貼在圖片上緣（不是整格的上緣）
 function jpInfo(){const el=$('#jpi');if(!el)return;const id=JS.ids[JS.i],it=JS.it[id];
   el.innerHTML=JS.ids.length?`<b>${(JS.i+1).toLocaleString()}</b> / ${JS.ids.length.toLocaleString()}　${it?esc(it.name)+'　<span class="mu">'+fmtB(it.size)+(it.w?'・'+it.w+'×'+it.h:'')+'</span>':''}`:''}
 function jpCats(){const el=$('#jpc');if(!el)return;const cur=JS.it[JS.ids[JS.i]],ci=cur?cur.cat:0;
