@@ -188,7 +188,7 @@ class JpgPage(QWidget):
             on = c['id'] == cur
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding); b.setMinimumHeight(40)          # V0.6.74 按鈕撐滿右邊那欄（一類＝整欄一顆，兩類＝上下各一半…）
             b.setStyleSheet(f'QPushButton{{text-align:left;padding:8px 12px;font-size:17px;font-weight:700;border-radius:12px;border:1px solid rgba(127,140,160,.35);border-left:6px solid {col};'
-                            f'background:{col + "55" if on else "rgba(127,140,160,.08)"}}}QPushButton:hover{{background:{col}33}}')
+                            f'background:{_rgba(col, .38) if on else "rgba(127,140,160,.08)"}}}QPushButton:hover{{background:{_rgba(col, .2)}}}')
             b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda _=False, cid=c['id']: self._click(cid)); b.setProperty('cid', c['id']); b.installEventFilter(self)
             b.setContextMenuPolicy(Qt.CustomContextMenu); b.customContextMenuRequested.connect(lambda _p, cid=c['id'], b=b: self._cat_menu(cid, b.mapToGlobal(_p))); self._btn_l.append(b)
         if not self.cats: l_ = QLabel('還沒有分類，按下面「＋ 新增分類」'); l_.setWordWrap(True); l_.setObjectName('muted'); self._btn_l.append(l_)
@@ -276,7 +276,7 @@ class JpgPage(QWidget):
         c = next((x for x in self.cats if x['id'] == cid), None)
         if c is None: return
         k = [x['id'] for x in self.cats].index(cid)
-        m.addAction('✏ 改名字…', lambda: self._cat_do('ren', c)); m.addAction('📁 搬去哪…', lambda: self._cat_do('dest', c))
+        m.addAction('✏ 改名字…', lambda: self._cat_do('ren', c)); m.addAction('🎨 換顏色…', lambda: self._cat_do('col', c)); m.addAction('📁 搬去哪…', lambda: self._cat_do('dest', c))
         a = m.addAction('↑ 上移', lambda: self._cat_do('up', c)); a.setEnabled(k > 0)
         a = m.addAction('↓ 下移', lambda: self._cat_do('dn', c)); a.setEnabled(k < len(self.cats) - 1)
         m.addAction('🔀 併到…', lambda: self._cat_do('merge', c)); m.addSeparator(); m.addAction('🗑 刪掉', lambda: self._cat_do('del', c))
@@ -289,6 +289,10 @@ class JpgPage(QWidget):
         elif a == 'dest':
             n, ok = QInputDialog.getText(self, '📁 搬去哪', '同一顆硬碟的資料夾（例如 G:\\照片\\風景）\n空的＝那顆硬碟的 \\FileCompare_分類\\分類名稱；填「不搬」＝只標記、留在原處：', text=c.get('dest') or '')
             if ok: r = V.cat_edit(c['id'], dest=str(n))
+        elif a == 'col':                                                        # V0.6.75 🎨 換顏色
+            from PySide6.QtWidgets import QColorDialog
+            q = QColorDialog.getColor(QColor(c.get('color') or '#3b8eea'), self, f"🎨 「{c['name']}」的顏色")
+            if q.isValid(): r = V.cat_edit(c['id'], color=q.name())
         elif a in ('up', 'dn'): r = V.cat_move(c['id'], -1 if a == 'up' else 1)
         elif a == 'merge':
             O = [x for x in self.cats if x['id'] != c['id']]
@@ -480,3 +484,8 @@ class JpgPage(QWidget):
 def _fb(b):
     b = float(b or 0)
     return f'{b / 1e9:.2f} GB' if b >= 1e9 else f'{b / 1e6:.1f} MB' if b >= 1e6 else f'{b / 1e3:.0f} KB'
+
+
+def _rgba(c, a):
+    """#rrggbb → rgba()（Qt 的 8 碼是 #AARRGGBB，直接在後面加透明度會變成別的顏色）."""
+    q = QColor(str(c or '#888888')); return f'rgba({q.red()},{q.green()},{q.blue()},{a})'

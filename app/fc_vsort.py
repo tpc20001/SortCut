@@ -238,7 +238,7 @@ class VSort:
         self.E.db.x('INSERT INTO vc_cat(name,dest,color,ord,t) VALUES(?,?,?,?,?)', (name, str(dest or '').strip(), COLORS[n % len(COLORS)], o, time.time()))
         self.E.log.w(f'🎞 新增分類：{name}　{dest or "（搬到同一顆硬碟的 " + MOVE_DIR + "）"}'); return {'ok': True, 'message': f'加好了：{name}'}
 
-    def cat_edit(self, cid, name=None, dest=None):
+    def cat_edit(self, cid, name=None, dest=None, color=None):
         r = self.E.db.one('SELECT * FROM vc_cat WHERE id=?', (int(cid),))
         if not r: return {'ok': False, 'message': '找不到這個分類'}
         if name is not None:
@@ -246,7 +246,10 @@ class VSort:
             if not name: return {'ok': False, 'message': '分類要有名字'}
             self.E.db.x('UPDATE vc_cat SET name=? WHERE id=?', (name, int(cid)))
         if dest is not None: self.E.db.x('UPDATE vc_cat SET dest=? WHERE id=?', (str(dest).strip(), int(cid)))
-        self.E.log.w(f'🎞 改分類 #{cid}：名字={name} 位置={dest}'); return {'ok': True, 'message': '改好了'}
+        if color is not None:                                                       # V0.6.75 🎨 換顏色
+            if not re.match(r'^#[0-9a-fA-F]{6}$', str(color)): return {'ok': False, 'message': '顏色不對'}
+            self.E.db.x('UPDATE vc_cat SET color=? WHERE id=?', (str(color).lower(), int(cid)))
+        self.E.log.w(f'🎞 改分類 #{cid}：名字={name} 位置={dest} 顏色={color}'); return {'ok': True, 'message': '改好了'}
 
     def cat_del(self, cid):
         n = (self.E.db.one('SELECT COUNT(*) FROM vc_tag WHERE cat=? AND moved=0', (int(cid),)) or [0])[0]

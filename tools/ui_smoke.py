@@ -124,6 +124,8 @@ def main():
         from PySide6.QtWidgets import QMenu
         m_ = QMenu(); P._fill_cat_menu(m_, a0)
         if len(m_.actions()) < 6: raise RuntimeError('JPG：分類右鍵選單不完整')
+        r_ = P.E.vc.cat_edit(a0, color='#ff7a00'); P.load_cats(); pump(1.0)                  # V0.6.75 🎨 換顏色
+        if not r_.get('ok') or next(c for c in P.cats if c['id'] == a0)['color'] != '#ff7a00': raise RuntimeError('JPG：換顏色沒成功')
         print(f"  🖼 分類順序：{[c['name'] for c in P.cats]}", flush=True)
     step('🖼 JPG 圖片快速分類', jpg)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的

@@ -300,12 +300,13 @@ async function jpMgr(){let dd=$('#jpdd');dd.style.display='flex';
     <div class="mu" style="font-size:12px;margin:4px 0">也可以直接在右邊<b>長按分類拖到想要的位置</b>。「搬去哪」空著＝那顆硬碟的 \\FileCompare_分類\\分類名稱；填「不搬」＝只標記、檔案留在原處。</div>
     <div class="jpddl">${JS.cats.map((c,k)=>`<div class="jpmi" style="--cc:${c.color||'#888'}"><div class="row" style="gap:6px"><kbd>${k<10?(k+1)%10:''}</kbd><b class="grow">${esc(c.name)}</b><span class="mu" style="font-size:12px">${(c.n||0).toLocaleString()}（待搬 ${(c.wait||0).toLocaleString()}）</span></div>
       <div class="mu" style="font-size:11.5px;word-break:break-all;margin:2px 0 4px">${['不搬','原地','=','stay'].includes((c.dest||'').trim())?'📌 不搬（只標記）':'📁 '+esc(c.dest||'（預設）')}</div>
-      <div class="row" style="gap:4px;flex-wrap:nowrap"><button class="pill" data-m="ren" data-id="${c.id}">✏ 名字</button><button class="pill" data-m="dest" data-id="${c.id}" title="搬去哪">📁 位置</button><button class="pill" data-m="up" data-id="${c.id}" ${k?'':'disabled'}>↑</button><button class="pill" data-m="dn" data-id="${c.id}" ${k<JS.cats.length-1?'':'disabled'}>↓</button><button class="pill" data-m="merge" data-id="${c.id}" title="併到別的分類">🔀</button><button class="pill er" data-m="del" data-id="${c.id}" title="刪掉">🗑</button></div></div>`).join('')||'<div class="mu" style="padding:10px">還沒有分類</div>'}</div>
+      <div class="row" style="gap:4px;flex-wrap:wrap"><button class="pill" data-m="ren" data-id="${c.id}">✏ 名字</button><button class="pill" data-m="col" data-id="${c.id}" title="換顏色">🎨</button><button class="pill" data-m="dest" data-id="${c.id}" title="搬去哪">📁 位置</button><button class="pill" data-m="up" data-id="${c.id}" ${k?'':'disabled'}>↑</button><button class="pill" data-m="dn" data-id="${c.id}" ${k<JS.cats.length-1?'':'disabled'}>↓</button><button class="pill" data-m="merge" data-id="${c.id}" title="併到別的分類">🔀</button><button class="pill er" data-m="del" data-id="${c.id}" title="刪掉">🗑</button></div></div>`).join('')||'<div class="mu" style="padding:10px">還沒有分類</div>'}</div>
     <button class="pill acc" data-m="add" style="margin-top:8px">＋ 新增分類</button></div>`};
   dd.onclick=async e=>{if(e.target===dd){dd.style.display='none';jpCats();return}const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m,id=+b.dataset.id,c=JS.cats.find(x=>x.id===id);let r;
     if(m==='x'){dd.style.display='none';jpCats();return}
     if(m==='add'){const n=(prompt('新的分類名字')||'').trim();if(!n)return;r=await api('/api/vc_cat',{a:'add',name:n})}
     if(m==='ren'){const n=prompt('新的名字',c.name);if(!n)return;r=await api('/api/vc_cat',{a:'edit',id,name:n})}
+    if(m==='col')return pickColor(c.name,c.color,async v=>{const r2=await api('/api/vc_cat',{a:'edit',id,color:v});toast(r2.message||'');await draw();jpDraw()});
     if(m==='dest'){const n=prompt('搬去哪（同一顆硬碟的資料夾，例如 G:\\照片\\風景；空的＝預設；填「不搬」＝只標記）',c.dest||'');if(n===null)return;r=await api('/api/vc_cat',{a:'edit',id,dest:n})}
     if(m==='up'||m==='dn')r=await api('/api/vc_cat',{a:'move',id,d:m==='up'?-1:1});
     if(m==='del'){if(!confirm(`刪掉「${c.name}」？還沒搬的 ${c.wait||0} 個會變回沒分類。`))return;r=await api('/api/vc_cat',{a:'del',id});for(const k in JS.it)if(JS.it[k].cat===id&&!JS.it[k].moved)JS.it[k].cat=0}
@@ -328,6 +329,14 @@ async function jpMove(){if(JS.mv&&JS.mv.run){if(confirm('正在搬，要停下�
   if(!JS.pend)return toast('還沒有分好的圖片');
   if(!confirm(`把 ${JS.pend.toLocaleString()} 張分好的圖片搬進各分類的資料夾？\n\n同一顆硬碟裡搬（瞬間完成），搬了可以在「隔離區」復原。`))return;
   const r=await api('/api/jpg',{a:'move',folder:JP.folder});toast(r.message||'');if(r.ok){JS.mvWas=true;JS.mv={run:true,ok:0,total:r.n};jpPendT();JS.pT=0}}
+// V0.6.75 🎨 分類換顏色：12 個常用色＋自訂
+const PKC=['#3b8eea','#2bb673','#f0ad4e','#e5484d','#c678dd','#1fb5c9','#f06ea9','#e5c07b','#8f7cf0','#d19a66','#98a2b3','#45d483','#ff7a00','#00b894','#6c5ce7','#fd79a8','#2d3436','#ffffff'];
+function pickColor(name,cur,cb){const o=document.createElement('div');o.style.cssText='position:fixed;inset:0;z-index:70;background:#000a;display:flex;align-items:center;justify-content:center';
+  o.innerHTML=`<div style="background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:14px;width:min(360px,92vw)"><div class="row" style="margin-bottom:10px"><b class="grow">🎨 「${esc(name)}」的顏色</b><button class="pill" data-x="1">✕</button></div>
+   <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px">${PKC.map(c=>`<button data-c="${c}" title="${c}" style="aspect-ratio:1;border-radius:10px;border:${c===String(cur).toLowerCase()?'3px solid var(--text)':'1px solid var(--line2)'};background:${c};cursor:pointer"></button>`).join('')}</div>
+   <label class="row" style="gap:8px;margin-top:12px;font-size:13.5px">自訂：<input type="color" value="${esc(cur||'#3b8eea')}" style="width:56px;height:34px;border:0;background:none;padding:0"><button class="pill acc" data-ok="1">用這個</button></label></div>`;
+  document.body.appendChild(o);const done=c=>{o.remove();if(c)cb(c)};
+  o.onclick=e=>{if(e.target===o||e.target.closest('[data-x]'))return done(null);const b=e.target.closest('[data-c]');if(b)return done(b.dataset.c);if(e.target.closest('[data-ok]'))return done(o.querySelector('input[type=color]').value)}}
 // ---- 分頁（新功能加在這裡）
 const TABS=[['home','📊 總覽',rDash],['vc','🎞 分類',rVc],['jpg','🖼 JPG',rJpg],['tools','工具',rTools,'sm'],['set','設定',rSet,'sm']];
 // 工具（卡片）：(代號, 圖示, 名稱, 說明, 畫面)
@@ -1205,12 +1214,13 @@ async function vcRun(a){const P=await api('/api/vc_plan');if(!P.ok)return;
 async function vcMgr(){const Z=$('#vcz');vczShow('block');Z.style.overflow='auto';
   const draw=async()=>{const s=await api('/api/vc_state');VI.cats=s.cats||[];Z.innerHTML=`<div class="panel" style="margin:10px"><div class="row"><h3 class="grow">⚙ 管理分類</h3><button class="pill" data-m="x">關閉</button></div>
     <div class="mu">「搬去哪」空著＝影片那顆硬碟的 \\FileCompare_分類\\分類名稱；填「不搬」＝只記下看過、檔案留在原處（例如「已篩選」只想標記）。</div>${VI.cats.map(c=>`<div class="it"><div class="row"><b class="grow" style="color:${c.color}">${esc(c.name)}</b><span class="mu">${c.n} 部（待搬 ${c.wait}）</span></div>
-    <div class="mu" style="word-break:break-all">${['不搬','原地','=','stay'].includes((c.dest||'').trim())?'📌 不搬（留在原處，只標記）':esc(c.dest||'（預設）')}</div><div class="row" style="margin-top:4px"><button class="pill" data-m="ren" data-id="${c.id}">✏ 名字</button><button class="pill" data-m="dest" data-id="${c.id}">📁 位置</button>${c.dir?`<button class="pill" data-m="open" data-id="${c.id}">📂 看</button>`:''}
+    <div class="mu" style="word-break:break-all">${['不搬','原地','=','stay'].includes((c.dest||'').trim())?'📌 不搬（留在原處，只標記）':esc(c.dest||'（預設）')}</div><div class="row" style="margin-top:4px"><button class="pill" data-m="ren" data-id="${c.id}">✏ 名字</button><button class="pill" data-m="col" data-id="${c.id}" title="換顏色">🎨</button><button class="pill" data-m="dest" data-id="${c.id}">📁 位置</button>${c.dir?`<button class="pill" data-m="open" data-id="${c.id}">📂 看</button>`:''}
     <button class="pill" data-m="up" data-id="${c.id}">↑</button><button class="pill" data-m="dn" data-id="${c.id}">↓</button><button class="pill" data-m="merge" data-id="${c.id}" title="把這類併到另一類（還沒搬的都改過去）">🔀 併到…</button><button class="pill er" data-m="del" data-id="${c.id}">🗑</button></div></div>`).join('')}
     <div class="mu" style="margin-top:8px">SortCut：${s.vs&&s.vs.db?esc(s.vs.db)+`（${s.vs.n} 部有預覽）`:'沒找到（改用 FFmpeg 自己抓 16 格；要指定位置請在電腦上設定）'}</div></div>`};
   Z.onclick=async e=>{const b=e.target.closest('[data-m]');if(!b)return;e.stopPropagation();const m=b.dataset.m,id=+b.dataset.id,c=VI.cats.find(x=>x.id===id);let r;
     if(m==='x'){vczHide();vcFilters();vcBtns();vcPend();return}
     if(m==='ren'){const n=prompt('新的名字',c.name);if(!n)return;r=await api('/api/vc_cat',{a:'edit',id,name:n})}
+    if(m==='col')return pickColor(c.name,c.color,async v=>{const r2=await api('/api/vc_cat',{a:'edit',id,color:v});toast(r2.message||'');draw()});
     if(m==='dest'){const n=prompt('搬去哪（同一顆硬碟的資料夾，例如 R:\\影片\\工作；空的＝預設；填「不搬」＝留在原處只標記）',c.dest||'');if(n===null)return;r=await api('/api/vc_cat',{a:'edit',id,dest:n})}
     if(m==='open'){vczHide();BRP=c.dir;BRO=0;LS.set('brp',BRP);return setTimeout(()=>go('tool:br'),350)}
     if(m==='up'||m==='dn')r=await api('/api/vc_cat',{a:'move',id,d:m==='up'?-1:1});

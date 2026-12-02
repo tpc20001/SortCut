@@ -1166,7 +1166,7 @@ class WebServer:
         """a＝add（name, dest）／edit（id, name, dest）／del（id）／move（id, d）."""
         E = self.E(); d = req.json(); a = d.get('a'); E.log.w(f'📱 手機：影片分類 {a} {d.get("name") or d.get("id") or ""}')
         if a == 'add': return jresp(E.vc.cat_add(d.get('name', ''), d.get('dest', '')))
-        if a == 'edit': return jresp(E.vc.cat_edit(int(d['id']), d.get('name'), d.get('dest')))
+        if a == 'edit': return jresp(E.vc.cat_edit(int(d['id']), d.get('name'), d.get('dest'), d.get('color')))
         if a == 'del': return jresp(E.vc.cat_del(int(d['id'])))
         if a == 'move': return jresp(E.vc.cat_move(int(d['id']), int(d.get('d') or 0)))
         if a == 'order': return jresp(E.vc.cat_order(d.get('ids') or []))
