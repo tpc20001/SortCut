@@ -1,18 +1,20 @@
-"""🎛 三段切換（SortCut／FileCompare／H265）＋一頁總覽的畫面（V0.5.68）.
+"""🎛 四段切換（VideoSift／MP4／JPG／H265；V0.6.71 原本三段）＋一頁總覽的畫面（V0.5.68）.
 
 SortCut 的網頁和整理（FileCompare）的網頁共用這一份：CSS 和 JS 都用 dz／msw 開頭，不會跟兩邊原本的名字打架。
 資料從 /api/dash?k=vs|h265|fc 拿（vs_dash.py 一次算好、20 秒快取）。
 顏色：分類色照固定順序（藍、橘、青、黃、洋紅、綠、紫、紅），「還沒分」一律灰；整理的分類用你自己設的顏色。
 """
 
+MODES = [('vs', '🎬', 'VideoSift', '10 秒剪輯、分級'), ('fc', '🎞', 'MP4', '影片 16 格快速分類（所有影片格式）'), ('jpg', '🖼', 'JPG', '圖片快速分類（所有圖片格式）'), ('h265', '🗜', 'H265', 'SSIM 轉檔瘦身')]   # V0.6.71 四段（fc＝MP4）
+
 CSS = r"""
 /* ---- 🎛 三段切換 ---- */
-.msw{--k:#4dc9ff;position:relative;display:inline-grid;grid-template-columns:repeat(3,1fr);gap:0;padding:3px;border-radius:13px;background:rgba(127,140,160,.14);border:1px solid rgba(127,140,160,.28);
+.msw{--k:#4dc9ff;position:relative;display:inline-grid;grid-template-columns:repeat(4,1fr);gap:0;padding:3px;border-radius:13px;background:rgba(127,140,160,.14);border:1px solid rgba(127,140,160,.28);
   box-shadow:inset 0 1px 2px rgba(0,0,0,.25);flex:0 0 auto;user-select:none;-webkit-user-select:none;min-width:250px}
-.msw[data-m="fc"]{--k:#9085e9}.msw[data-m="h265"]{--k:#ff9f43}
-.msw .msw-k{position:absolute;top:3px;bottom:3px;left:3px;width:calc((100% - 6px)/3);border-radius:10px;background:var(--k);box-shadow:0 2px 10px color-mix(in srgb,var(--k) 55%,transparent);
+.msw[data-m="fc"]{--k:#9085e9}.msw[data-m="jpg"]{--k:#ff7eb6}.msw[data-m="h265"]{--k:#ff9f43}
+.msw .msw-k{position:absolute;top:3px;bottom:3px;left:3px;width:calc((100% - 6px)/4);border-radius:10px;background:var(--k);box-shadow:0 2px 10px color-mix(in srgb,var(--k) 55%,transparent);
   transition:transform .28s cubic-bezier(.3,1.3,.5,1),background .25s}
-.msw[data-m="fc"] .msw-k{transform:translateX(100%)}.msw[data-m="h265"] .msw-k{transform:translateX(200%)}
+.msw[data-m="fc"] .msw-k{transform:translateX(100%)}.msw[data-m="jpg"] .msw-k{transform:translateX(200%)}.msw[data-m="h265"] .msw-k{transform:translateX(300%)}
 .msw button{position:relative;z-index:1;background:none;border:0;padding:4px 8px;border-radius:10px;color:inherit;opacity:.72;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;
   font:700 12.5px/1.15 system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;transition:opacity .2s,color .2s;min-height:30px}
 .msw button b{font-size:14px;font-weight:400}.msw button:hover{opacity:1}
@@ -151,11 +153,11 @@ const dzE=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;',
 const dzN=n=>Math.round(+n||0).toLocaleString();
 const dzB=b=>{b=+b||0;if(!b)return '0';if(b>=1e12)return (b/1e12).toFixed(2)+' TB';if(b>=1e9)return (b/1e9).toFixed(1)+' GB';if(b>=1e6)return (b/1e6).toFixed(0)+' MB';return (b/1e3).toFixed(0)+' KB'};
 const dzP=(a,b)=>b?Math.round(a*1000/b)/10:0;
-const MSW=[['vs','🎬','VideoSift','10 秒剪輯、分級'],['fc','🗂','FileCompare','16 格分類整理'],['h265','🗜','H265','SSIM 轉檔瘦身']];
+const MSW=[['vs','🎬','VideoSift','10 秒剪輯、分級'],['fc','🎞','MP4','影片 16 格快速分類（所有影片格式）'],['jpg','🖼','JPG','圖片快速分類（所有圖片格式）'],['h265','🗜','H265','SSIM 轉檔瘦身']];
 function mswHTML(m){return `<div class="msw" id="msw" data-m="${m}" role="tablist" aria-label="切換"><i class="msw-k"></i>${MSW.map(([k,ic,n,s])=>`<button type="button" role="tab" data-m="${k}" class="${k===m?'on':''}" title="${n}：${s}"><b>${ic}</b><span>${n}</span></button>`).join('')}</div>`}
 function mswTo(k){try{localStorage.setItem('vs_mode',JSON.stringify(k))}catch(e){}
   const w=document.getElementById('msw');if(w){w.dataset.m=k;w.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.m===k))}
-  setTimeout(()=>{if(k==='fc'){if(!location.pathname.startsWith('/fc/'))location.href='/fc/?go=home';else if(typeof go==='function')go('home')}else{const h=k==='h265'?'dh':'dvs';if(location.pathname.startsWith('/fc/'))location.href='/#'+h;else location.hash=h}},170)}
+  setTimeout(()=>{if(k==='fc'||k==='jpg'){const t_=k==='jpg'?'jpg':'home';if(!location.pathname.startsWith('/fc/'))location.href='/fc/?go='+t_;else if(typeof go==='function')go(t_)}else{const h=k==='h265'?'dh':'dvs';if(location.pathname.startsWith('/fc/'))location.href='/#'+h;else location.hash=h}},170)}
 document.addEventListener('click',e=>{const b=e.target.closest('#msw button[data-m]');if(b){e.preventDefault();mswTo(b.dataset.m)}});
 // 甜甜圈：segs=[[名稱,數字,顏色,附註]]；中間寫大字
 function dzDonut(segs,big,lab){const tot=segs.reduce((a,s)=>a+(+s[1]||0),0)||1,R=42,C=2*Math.PI*R;let off=0,svg='';

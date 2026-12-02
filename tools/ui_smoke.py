@@ -101,6 +101,24 @@ def main():
         print(f'  🖱 滾輪裝到 {n} 個捲動框', flush=True)
         if not n: raise RuntimeError('滾輪沒有裝到任何捲動框')
     step('滾輪加速', wh)
+    def jpg():                                                                  # V0.6.71 🖼 JPG 圖片快速分類：讀資料夾、分類、上一張
+        from PySide6.QtGui import QImage, QColor
+        d = Path(tempfile.mkdtemp()) / 'pics'; (d / 'sub').mkdir(parents=True)
+        for i in range(8):
+            im = QImage(640, 480, QImage.Format_RGB32); im.fill(QColor.fromHsv(i * 40, 200, 200)); im.save(str((d / 'sub' if i % 2 else d) / f'p{i}.jpg'))
+        w._page(75); pump(1.0); P = w.jpgp
+        if P.E is None: pump(3.0); P.refresh()
+        if P.E is None: raise RuntimeError('JPG：整理的引擎沒開')
+        if not P.E.vc.cats(): P.E.vc.cat_add('風景')
+        P._cfg(folder=str(d), i=0); P.start()
+        for _ in range(100):
+            pump(0.2)
+            if P.ids: break
+        print(f'  🖼 JPG 讀到 {len(P.ids)} 張', flush=True)
+        if len(P.ids) != 8: raise RuntimeError(f'JPG 應該 8 張，讀到 {len(P.ids)}')
+        P.load_cats(); pump(1.0); P.tag(P.cats[0]['id']); pump(0.8); P.step(-1); pump(0.8); shot(w, 'jpg')
+        if P.i != 0 or (P.it.get(P.ids[0]) or {}).get('cat') != P.cats[0]['id']: raise RuntimeError('JPG：分類後回上一張，看不到剛剛選的')
+    step('🖼 JPG 圖片快速分類', jpg)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的
         import cProfile, pstats, io
         w._page(0); pump(2.0); pr = cProfile.Profile(); c0 = time.process_time(); pr.enable(); pump(10.0); pr.disable()

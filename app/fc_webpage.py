@@ -56,7 +56,7 @@ body.pc main{max-width:1100px}
 #sysFab em{font-style:normal;position:absolute;top:-7px;right:-6px;background:#1f8ef1;color:#fff;border-radius:8px;padding:0 4px;font-size:9.5px;line-height:14px}#sysFab em.r{background:var(--red)}
 @media (max-width:460px){.logo{font-size:0;gap:0}.logo i{width:11px;height:11px}#ver,#bView{display:none}#sysFab{gap:4px}#sysFab button{padding:0 7px;font-size:11px}}
 body.pc #sysFab{left:calc(50% + 105px)}
-body.pc:has(#vcf) #sysFab{display:none}
+body.pc:has(#vcf) #sysFab,body:has(#jpf) #sysFab,body:has(#jpf) #fcUpd{display:none}
 body.vcmode #updFab{display:none}body.vcmode{overflow:hidden}
 #sysPop{position:fixed;inset:0;z-index:58;background:rgba(0,0,0,.28)}
 .sysPopW{position:absolute;left:4%;width:92%;top:calc(env(safe-area-inset-top,0px) + 44px);height:50%;display:flex;flex-direction:column;background:var(--bg);border:1px solid rgba(140,150,165,.45);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.6);overflow:hidden}
@@ -124,6 +124,39 @@ nav#tabs button.on{border-color:var(--accent);box-shadow:inset 0 -2px 0 var(--ac
 ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:var(--line2);border-radius:8px}::-webkit-scrollbar-track{background:transparent}
 #toast{border-radius:14px;box-shadow:0 6px 24px #0007;font-size:13.5px;white-space:pre-line}
 #vcf select{padding:3px 2px;min-height:0;font-size:12.5px;flex:1.4!important}#vcf .pill{min-height:0;padding:4px 7px}#vcinf .pill{padding:0 7px;min-height:22px}
+/* ---- 🖼 JPG 圖片快速分類（V0.6.71）---- */
+#jpf{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;flex-direction:column;gap:6px;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
+.jpmsw{flex:none;display:flex}.jpmsw .msw{width:100%;max-width:560px;margin:0 auto;display:grid}
+.jptop{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}.jptop .pill{white-space:nowrap}
+.jpdir{flex:1 1 260px;min-width:0;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--card);color:var(--text);font:600 14px system-ui,sans-serif;cursor:pointer;text-align:left}
+.jpdir>span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.jpdir i{opacity:.45;margin:0 4px;font-style:normal}.jpdir b{opacity:.6}
+#jpmsg{font-size:12.5px}
+.jpmain{flex:1;min-height:0;display:flex;gap:8px}
+.jpstage{flex:1;min-width:0;position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 60%,#1d2430,#07090d 75%);touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.jpempty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;line-height:1.7}
+.jpc{position:absolute;top:4%;bottom:4%;left:21%;width:58%;transition:transform .26s cubic-bezier(.25,.9,.3,1),opacity .26s,filter .26s;will-change:transform;cursor:pointer}
+.jpc img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 10px 22px #000c);pointer-events:none}
+.jpc[data-o="0"]{z-index:5;transform:none;cursor:default}
+.jpc[data-o="1"]{z-index:4;transform:translateX(56%) scale(.7);opacity:.55;filter:brightness(.8)}.jpc[data-o="-1"]{z-index:4;transform:translateX(-56%) scale(.7);opacity:.55;filter:brightness(.8)}
+.jpc[data-o="2"]{z-index:3;transform:translateX(92%) scale(.5);opacity:.26;filter:brightness(.7)}.jpc[data-o="-2"]{z-index:3;transform:translateX(-92%) scale(.5);opacity:.26;filter:brightness(.7)}
+.jpc[data-o="3"]{z-index:2;transform:translateX(125%) scale(.4);opacity:0}.jpc[data-o="-3"]{z-index:2;transform:translateX(-125%) scale(.4);opacity:0}
+.jpc em{position:absolute;top:6px;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:999px;color:#fff;font:700 14px system-ui,sans-serif;font-style:normal;white-space:nowrap;box-shadow:0 2px 8px #0008;text-shadow:0 1px 2px #0008}
+.jpc[data-o="1"] em,.jpc[data-o="-1"] em,.jpc[data-o="2"] em,.jpc[data-o="-2"] em{font-size:22px;padding:6px 16px}
+.jpside{flex:none;width:230px;display:flex;flex-direction:column;min-height:0}
+.jpcats{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:5px}
+.jpcat{display:flex;align-items:center;gap:8px;padding:10px 10px;border-radius:11px;border:1px solid var(--line);border-left:5px solid var(--cc);background:var(--card);color:var(--text);font:600 15px system-ui,sans-serif;cursor:pointer;text-align:left}
+.jpcat:active{transform:scale(.98)}.jpcat.on{background:color-mix(in srgb,var(--cc) 30%,var(--card));border-color:var(--cc)}
+.jpcat kbd{flex:none;width:22px;height:22px;border-radius:6px;display:grid;place-items:center;background:var(--cc);color:#fff;font:700 12px system-ui}
+.jpcat span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.jpcat small{opacity:.6;font-size:11.5px}
+.jpinfo{flex:none;display:flex;align-items:center;gap:8px;font-size:13px;min-height:36px}.jpinfo #jpi{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center}
+.jpdd{position:fixed;inset:0;z-index:40;background:#000a;align-items:center;justify-content:center}
+.jpddb{width:min(560px,94vw);max-height:82vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:12px}
+.jpddh{display:flex;align-items:center;gap:6px}.jpddh b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jpddl{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:3px;margin-top:4px}
+.jpddl button{text-align:left;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--text);font:500 14.5px system-ui,sans-serif;cursor:pointer}
+@media (orientation:portrait),(max-width:700px){.jpmain{flex-direction:column}.jpside{width:auto;max-height:36vh}.jpcats{display:grid;grid-template-columns:1fr 1fr;gap:5px;align-content:start}
+  .jpc{left:12%;width:76%}.jpc[data-o="1"]{transform:translateX(62%) scale(.62)}.jpc[data-o="-1"]{transform:translateX(-62%) scale(.62)}.jpc[data-o="2"]{transform:translateX(98%) scale(.42)}.jpc[data-o="-2"]{transform:translateX(-98%) scale(.42)}
+  .jpcat{padding:11px 8px;font-size:14px}.jpdir{flex:1 1 calc(100% - 60px)}.jptop .grow{display:none}#jpfl{flex:1 1 0;min-width:0}#jpgo,#jpmv{flex:none}#jpmsg{order:9;flex-basis:100%;margin-top:-4px}#jpmsg:empty{display:none}}
 </style></head><body>
 <div id="app">
 <header><div class="bar"><div class="logo"><i></i>__NAME__</div><span class="grow"></span><span class="mu" id="ver">V__VER__</span>
@@ -167,8 +200,88 @@ function showLogin(){$('#tabs').innerHTML='';$('#v').innerHTML=`<div id="login">
     if(j.ok){TOK=j.token;LS.set('tok',TOK);boot()}else toast(j.message||'登入失敗',4000)};
   $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};setTimeout(()=>$('#pin').focus(),100)}
 
+// ================================================================ 🖼 JPG 圖片快速分類（V0.6.71）：Cover Flow，中間一張大的、左右各兩張越來越淡
+// 按分類（右邊按鈕或數字鍵 1～9、0）只記下來、馬上跳下一張；← 回上一張（看得到剛剛選的）；告一段落按「▶ 開始移動」才一次搬
+const JP=LS.get('jpg',{folder:'',i:0,fl:'todo'});let JS={ids:[],i:0,it:{},cats:[],gen:-1,pend:0,mv:{},pre:new Map(),pq:[],busy:0,load:false,dirs:null};
+function jpSave(){JP.i=JS.i;LS.set('jpg',JP)}
+async function rJpg(again){
+  if(again){const s=await api('/api/jpg');if(!$('#jpf'))return;if(s.run||JS.load){JS.load=s.run;$('#jpmsg').textContent=s.run?'⏳ '+s.msg:'';if(!s.run&&s.gen!==JS.gen)return jpList()}
+    if(!JS.pT||Date.now()-JS.pT>(JS.mv&&JS.mv.run?2000:10000)){JS.pT=Date.now();jpPend()}return}
+  const c=await api('/api/vc_state');JS.cats=(c&&c.cats)||[];
+  $('#v').innerHTML=`<div id="jpf">
+   ${typeof mswHTML==='function'?`<div class="jpmsw">${mswHTML('jpg')}</div>`:''}<div class="jptop"><button class="pill" id="jpback" title="回總覽">‹</button><button class="jpdir" id="jpdir" title="選資料夾（一層一層往下選，包含所有子資料夾）"><span id="jpdirT"></span><b>▾</b></button>
+    <select id="jpfl" title="要看哪些"><option value="todo">還沒分類的</option><option value="all">全部</option><option value="wait">分好、還沒搬的</option></select>
+    <button class="pill acc" id="jpgo">▶ 開始篩選</button><span id="jpmsg" class="mu"></span><span class="grow"></span><button class="pill" id="jpmv" title="把分好的一次搬進各分類的資料夾（同一顆硬碟，瞬間完成；搬了可以在隔離區復原）">▶ 開始移動</button></div>
+   <div class="jpmain"><div class="jpstage" id="jps"><div class="jpempty mu" id="jpe">選好資料夾，按「▶ 開始篩選」</div></div>
+    <div class="jpside"><div class="jpcats" id="jpc"></div><button class="pill" id="jpadd" style="width:100%;margin-top:6px">＋ 新增分類</button></div></div>
+   <div class="jpinfo"><button class="pill" id="jpprev" title="上一張（←）">◀</button><div id="jpi" class="grow"></div><button class="pill" id="jpnext" title="下一張（→）">▶</button></div>
+   <div id="jpdd" class="jpdd" style="display:none"></div></div>`;
+  $('#jpfl').value=JP.fl||'todo';$('#jpfl').onchange=()=>{JP.fl=$('#jpfl').value;jpSave()};
+  $('#jpback').onclick=()=>go('home');$('#jpdir').onclick=()=>jpPick(JP.folder||'');$('#jpgo').onclick=jpGo;$('#jpmv').onclick=jpMove;
+  $('#jpprev').onclick=()=>jpStep(-1);$('#jpnext').onclick=()=>jpStep(1);$('#jpadd').onclick=jpAddCat;
+  jpDirT();jpCats();jpPend();
+  document.onkeydown=e=>{if(!$('#jpf')||e.target.closest('input,select,textarea')||$('#jpdd').style.display!=='none')return;
+    if(e.key==='ArrowLeft'){e.preventDefault();return jpStep(-1)}if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();return jpStep(1)}
+    if(/^[0-9]$/.test(e.key)){const k=e.key==='0'?9:+e.key-1;if(JS.cats[k]){e.preventDefault();jpTag(JS.cats[k].id)}}};
+  const st=$('#jps');let sx=null,sy=0;st.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY},{passive:true});
+  st.addEventListener('touchend',e=>{if(sx==null)return;const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;sx=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.3)jpStep(dx<0?1:-1)},{passive:true});
+  st.onclick=e=>{const c=e.target.closest('.jpc');if(!c)return;const o=+c.dataset.o;if(o)jpStep(o>0?1:-1)};
+  const s=await api('/api/jpg');if(s.folder&&s.folder===JP.folder&&(s.count||s.run)){JS.load=s.run;if(s.run)$('#jpmsg').textContent='⏳ '+s.msg;else jpList(true)}
+  else if(JP.folder)$('#jpe').innerHTML='上次看到 <b>'+esc(JP.folder)+'</b><br>按「▶ 開始篩選」接著看';}
+function jpDirT(){const p=JP.folder||'',P=p.split(/[\\/]/).filter(Boolean),Q=P.length>3?['…',...P.slice(-3)]:P;$('#jpdirT').innerHTML=p?'📁 '+Q.map(x=>esc(x)).join('<i>›</i>'):'📁 選資料夾';$('#jpdir').title=p||'選資料夾'}
+async function jpPick(p){const dd=$('#jpdd');dd.style.display='flex';dd.innerHTML='<div class="jpddb"><div class="mu">讀資料夾…</div></div>';
+  const j=await api('/api/jpg?a=dirs&p='+encodeURIComponent(p||''));if(!$('#jpdd'))return;
+  if(!j.ok){dd.innerHTML=`<div class="jpddb"><div>${esc(j.message||'讀不到')}</div><button class="pill" data-p="">💽 回到硬碟清單</button></div>`}
+  else dd.innerHTML=`<div class="jpddb"><div class="jpddh"><b>${j.path?'📁 '+esc(j.path):'💽 選硬碟'}</b><span class="grow"></span><button class="pill" data-x="1">✕</button></div>
+    ${j.path?`<div class="row" style="gap:6px;margin:6px 0"><button class="pill" data-p="${esc(j.up)}">⬆ 上一層</button><span class="grow"></span><button class="pill acc" data-use="${esc(j.path)}">✔ 選這個（含 ${j.dirs.length} 個子資料夾）</button></div>`:''}
+    <div class="jpddl">${j.dirs.map(d=>`<button data-p="${esc(d.p)}">${j.path?'📁':'💽'} ${esc(d.n)}</button>`).join('')||'<div class="mu" style="padding:10px">這裡沒有子資料夾</div>'}</div></div>`;
+  dd.onclick=e=>{const b=e.target.closest('button');if(e.target===dd||(b&&b.dataset.x)){dd.style.display='none';return}if(!b)return;
+    if(b.dataset.use!=null){JP.folder=b.dataset.use;JP.i=0;jpSave();jpDirT();dd.style.display='none';return jpGo()}
+    if(b.dataset.p!=null)jpPick(b.dataset.p)}}
+async function jpGo(){if(!JP.folder)return jpPick('');JP.fl=$('#jpfl').value;JP.i=0;jpSave();const r=await api('/api/jpg',{a:'load',folder:JP.folder,flt:JP.fl});
+  if(!r.ok)return toast(r.message||'不行');JS.load=true;$('#jpmsg').textContent='⏳ '+r.message;$('#jpe')&&($('#jpe').textContent='讀圖片中…')}
+async function jpList(keep){const s=await api('/api/jpg?ids=1');if(!$('#jpf')||!s.ok)return;JS.ids=s.ids||[];JS.gen=s.gen;JS.it={};JS.pre.clear();
+  JS.i=keep&&JP.i<JS.ids.length?JP.i:0;$('#jpmsg').textContent=s.msg||'';if(!JS.ids.length){$('#jps').innerHTML='<div class="jpempty mu">這個資料夾沒有'+(JP.fl==='todo'?'還沒分類的':'')+'圖片 🎉</div>';jpInfo();return}
+  await jpItems(JS.i);jpDraw(true)}
+async function jpItems(i){const need=JS.ids.slice(Math.max(0,i-5),i+60).filter(x=>!JS.it[x]);if(!need.length)return;
+  const r=await api('/api/jpg?a=items&ids='+need.join(','));if(r.ok)for(const k in r.items)JS.it[k]=r.items[k]}
+const jpSrc=id=>`/api/jpg_img?id=${id}&w=1600`;
+function jpPreload(){const want=JS.ids.slice(JS.i,JS.i+20).concat(JS.ids.slice(Math.max(0,JS.i-2),JS.i));   // 先載後面 20 張（看第 1 張時第 20 張已經好了）
+  for(const id of want)if(!JS.pre.has(id)&&!JS.pq.includes(id))JS.pq.push(id);
+  JS.pq=JS.pq.filter(id=>want.includes(id));
+  while(JS.busy<4&&JS.pq.length){const id=JS.pq.shift();const im=new Image();JS.busy++;im.decoding='async';im.onload=im.onerror=()=>{JS.busy--;jpPreload()};im.src=jpSrc(id);JS.pre.set(id,im)}
+  if(JS.pre.size>80){const keep=new Set(JS.ids.slice(Math.max(0,JS.i-5),JS.i+30));for(const k of [...JS.pre.keys()])if(!keep.has(k))JS.pre.delete(k)}}
+function jpCatOf(id){const it=JS.it[id];if(!it||!it.cat)return null;const k=JS.cats.findIndex(c=>c.id===it.cat);return k<0?null:[k,JS.cats[k]]}
+function jpDraw(){const st=$('#jps');if(!st)return;st.querySelector('.jpempty')&&st.querySelector('.jpempty').remove();
+  const have=new Map([...st.querySelectorAll('.jpc')].map(e=>[+e.dataset.id,e]));const show=new Set();
+  for(let o=-2;o<=2;o++){const id=JS.ids[JS.i+o];if(id==null)continue;show.add(id);let e=have.get(id);if(e&&e._rm){clearTimeout(e._rm);e._rm=0}
+    if(!e){e=document.createElement('div');e.className='jpc';e.dataset.id=id;e.innerHTML=`<img src="${jpSrc(id)}" draggable="false" alt=""><em></em>`;e.dataset.o=o>0?3:-3;st.appendChild(e);void e.offsetWidth}
+    e.dataset.o=o;const ct=jpCatOf(id),b=e.querySelector('em');b.textContent=ct?(ct[0]<10?((ct[0]+1)%10)+' ':'')+ct[1].name:'';b.style.background=ct?ct[1].color:'';b.style.display=ct?'':'none';
+    if(JS.it[id]&&JS.it[id].moved)b.textContent='✔ 已搬 '+b.textContent}
+  for(const [id,e] of have)if(!show.has(id)){const o=JS.ids.indexOf(id)<JS.i?-3:3;e.dataset.o=o;if(!e._rm)e._rm=setTimeout(()=>e.remove(),280)}
+  jpInfo();jpCats();jpPreload();if(!JS.it[JS.ids[JS.i+30]])jpItems(JS.i).then(()=>{});jpSave()}
+function jpInfo(){const el=$('#jpi');if(!el)return;const id=JS.ids[JS.i],it=JS.it[id];
+  el.innerHTML=JS.ids.length?`<b>${(JS.i+1).toLocaleString()}</b> / ${JS.ids.length.toLocaleString()}　${it?esc(it.name)+'　<span class="mu">'+fmtB(it.size)+(it.w?'・'+it.w+'×'+it.h:'')+'</span>':''}`:''}
+function jpCats(){const el=$('#jpc');if(!el)return;const cur=JS.it[JS.ids[JS.i]],ci=cur?cur.cat:0;
+  el.innerHTML=JS.cats.map((c,k)=>`<button class="jpcat ${c.id===ci?'on':''}" data-c="${c.id}" style="--cc:${c.color||'#888'}"><kbd>${k<10?(k+1)%10:''}</kbd><span>${esc(c.name)}</span><small>${c.wait?c.wait.toLocaleString():''}</small></button>`).join('')||'<div class="mu" style="padding:8px">還沒有分類，按下面「＋ 新增分類」</div>';
+  el.onclick=e=>{const b=e.target.closest('[data-c]');if(b)jpTag(+b.dataset.c)}}
+function jpStep(d){if(!JS.ids.length)return;const n=Math.max(0,Math.min(JS.ids.length-1,JS.i+d));if(n===JS.i){if(d>0)toast('最後一張了，按「▶ 開始移動」把分好的搬過去');return}JS.i=n;jpDraw()}
+async function jpTag(cat){const id=JS.ids[JS.i];if(id==null)return;const it=JS.it[id]||(JS.it[id]={id});if(it.moved)return toast('這張已經搬過了（要改到隔離區復原）');
+  const old=it.cat||0,c=JS.cats.find(x=>x.id===cat);it.cat=cat;if(c&&old!==cat){c.wait=(c.wait||0)+1;const o=JS.cats.find(x=>x.id===old);if(o)o.wait=Math.max(0,(o.wait||0)-1)}
+  if(JS.i<JS.ids.length-1)JS.i++;jpDraw();if(old!==cat){JS.pend+=old?0:1;jpPendT()}
+  const r=await api('/api/jpg',{a:'tag',id,cat});if(!r.ok){it.cat=old;toast(r.message||'記不起來');jpDraw()}}
+async function jpAddCat(){const n=(prompt('新的分類名字（例如：風景、家人、刪除）')||'').trim();if(!n)return;const r=await api('/api/vc_cat',{a:'add',name:n});toast(r.message||'');if(!r.ok)return;
+  const c=await api('/api/vc_state');JS.cats=(c&&c.cats)||JS.cats;jpCats()}
+async function jpPend(){const r=await api('/api/jpg?a=pend&folder='+encodeURIComponent(JP.folder||''));if(!r.ok||!$('#jpmv'))return;JS.pend=r.n;JS.mv=r.mv||{};jpPendT();
+  if(JS.mvWas&&!JS.mv.run){const c=await api('/api/vc_state');JS.cats=(c&&c.cats)||JS.cats;toast('✔ '+(JS.mv.msg||'搬好了'),4000);jpList(true)}JS.mvWas=!!JS.mv.run}
+function jpPendT(){const b=$('#jpmv');if(!b)return;if(JS.mv&&JS.mv.run){b.textContent=`🚚 搬檔中 ${(JS.mv.ok||0).toLocaleString()}／${(JS.mv.total||0).toLocaleString()}`;b.classList.remove('acc');return}
+  b.textContent='▶ 開始移動'+(JS.pend?`（${JS.pend.toLocaleString()}）`:'');b.classList.toggle('acc',JS.pend>0)}
+async function jpMove(){if(JS.mv&&JS.mv.run){if(confirm('正在搬，要停下來嗎？（已經搬好的不會退回）'))api('/api/jpg',{a:'stop'});return}
+  if(!JS.pend)return toast('還沒有分好的圖片');
+  if(!confirm(`把 ${JS.pend.toLocaleString()} 張分好的圖片搬進各分類的資料夾？\n\n同一顆硬碟裡搬（瞬間完成），搬了可以在「隔離區」復原。`))return;
+  const r=await api('/api/jpg',{a:'move',folder:JP.folder});toast(r.message||'');if(r.ok){JS.mvWas=true;JS.mv={run:true,ok:0,total:r.n};jpPendT();JS.pT=0}}
 // ---- 分頁（新功能加在這裡）
-const TABS=[['home','📊 總覽',rDash],['vc','🎞 分類',rVc],['tools','工具',rTools,'sm'],['set','設定',rSet,'sm']];
+const TABS=[['home','📊 總覽',rDash],['vc','🎞 分類',rVc],['jpg','🖼 JPG',rJpg],['tools','工具',rTools,'sm'],['set','設定',rSet,'sm']];
 // 工具（卡片）：(代號, 圖示, 名稱, 說明, 畫面)
 const TOOLS=[['整理照片影片',[['wiz','🚀','整理精靈','建議的順序，一步一步：每一步還剩多少、一鍵去做',a=>rWiz(a)],['dpl','🧭','重複資料夾最佳解','七萬多組重複：哪些資料夾整包被複製、該留哪邊、能不能合併',a=>rDpl(a)],['pk','📦','資料夾包','你以前整理過的資料夾（2020-日本旅遊…）整包看、整包放到已篩選',a=>rPk(a)],['dup','🔁','重複檔','內容一模一樣的，⭐ 建議保留哪一份',a=>rDup(a)],['ddir','📁','重複資料夾','哪兩個資料夾有很多一樣的（備份、複製好幾次）',a=>rDdir(a)],['hl','🩺','損毀檢查','打不開／部分損毀／0 位元組；修復、救出',a=>rHl(a)],
     ['find','🔎','搜尋篩選','日期、來源、相機、定位、大小、長度…',a=>rFind(a)],['q','📦','隔離區','搬走的檔案都在這，可以復原',a=>rQ(a)],['junk','🧹','雜物清理','空資料夾、0 位元組、暫存雜檔、最大的檔',a=>rJunk(a)],['sim','🖼','相似照片','不是一模一樣、但幾乎一樣的（改過大小、重新壓縮、連拍）',a=>{if(!a&&SIMK!=='photo'){SIMK='photo';SIMO=0}return rSim(a)}],['burst','📸','連拍精選','一秒拍好幾張的，自動挑最清楚的留下',a=>{if(!a&&SIMK!=='burst'){SIMK='burst';SIMO=0}return rSim(a)}],['simv','🎬','相似影片','內容一樣但被轉檔、重新壓縮、改解析度的影片',a=>{if(!a&&SIMK!=='video'){SIMK='video';SIMO=0}return rSim(a)}],['mtf','🕒','修正修改日期','檔案的「修改日期」改成真正的拍攝日期（檔案總管照日期排就對了，可改回）',a=>rMtf(a)],['ren','📝','依日期改檔名','IMG_1234.jpg → 2023-05-01 14.30.05.jpg（留在原資料夾，可復原）',a=>rRen(a)],['osrc','🏷','依來源整理','截圖、抖音、LINE、修圖、救援的…各放一個資料夾（先預覽）',a=>rOsrc(a)],['org','📅','依日期整理','照拍攝日期搬進「年／月」資料夾（先預覽）',a=>rOrg(a)],['tl','🗓','時間軸','照年、月看照片影片（那年今天也在總覽）',a=>rTl(a)],['geo','🗺','照片地圖','有 GPS 的照片影片在地圖上看：去過哪裡、那裡拍了什麼',a=>rGeo(a)],['slim','🗜','影片瘦身','很大的舊編碼影片轉成 H.265：🎯 自動找 SSIM ≥ 0.985 最省的設定（原檔進轉檔後隔離區）',a=>rSlim(a)],['br','📂','瀏覽資料夾','一層一層看資料夾裡有什麼（縮圖、播放、最愛）',a=>rBr(a)],['evt','🧳','活動','照時間自動分成一次一次的出遊、聚會；可以整理成一個資料夾',a=>rEvt(a)],['fav','⭐','最愛','你標成最愛的照片影片（重複、相似時優先留這份）',a=>rFav(a)],['cams','📱','用過的手機相機','每一台手機／相機拍了多少、從哪年用到哪年',a=>rCams(a)],['bak','💾','備份檢查','哪些照片影片只有一份（硬碟壞了就沒了）、哪些別顆硬碟也有',a=>rBak(a)],['rep','📄','匯出報告','一頁看完：硬碟、種類、重複、損毀、分類、去過的地方…（可存 PDF）',a=>rRep(a)]]],
@@ -196,7 +309,7 @@ function ovClose(real){if(OVS.includes(real))history.back();else real()}
 addEventListener('popstate',e=>{if(OVS.length){const f=OVS.pop();try{f()}catch(x){}return}
   const t=(e.state&&e.state.t)||'home';if(t!==CUR){if(CUR==='vc'){document.onkeydown=null;onresize=null}go(t,true)}});
 function histInit(){try{history.replaceState({t:'home'},'');if(CUR!=='home')history.pushState({t:CUR},'')}catch(e){}}
-function show(){clearInterval(TIMER);$('#v').onclick=null;document.body.classList.toggle('vcmode',CUR==='vc');if(CUR!=='vc'){document.onkeydown=null;onresize=null;try{if(VI.pq){VI.pq=false;const b=$('#vcpqb');if(b)b.remove()}}catch(e){}}
+function show(){clearInterval(TIMER);$('#v').onclick=null;document.body.classList.toggle('vcmode',CUR==='vc'||CUR==='jpg');try{const w_=document.getElementById('msw'),m_=CUR==='jpg'?'jpg':'fc';if(w_){w_.dataset.m=m_;w_.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.m===m_))}}catch(e){}if(CUR!=='vc'){document.onkeydown=null;onresize=null;try{if(VI.pq){VI.pq=false;const b=$('#vcpqb');if(b)b.remove()}}catch(e){}}
   let fn;if(CUR.startsWith('tool:')){const t=TOOL(CUR.slice(5));if(t){fn=t[4];$('#sub').classList.add('on');$('#subT').textContent=t[1]+' '+t[2]}}
   if(!fn){$('#sub').classList.remove('on');fn=(TABS.find(x=>x[0]===CUR)||TABS[0])[2]}
   fn();TIMER=setInterval(()=>{if(!document.hidden)fn(true)},2000);scrollTo(0,0)}
@@ -1931,7 +2044,7 @@ function bindSet(sb){
     toast(r.ok?'✔ 已儲存':(r.message||'沒存到'));const s=SETD.settings.concat(SETD.lab).find(x=>x.k===t.dataset.k);if(r.ok&&s)s.v=v}}
 // ---- 🆕 線上更新（照 TikLive：選擇或拖曳更新包 →「開始更新」；下載資料夾有新的會自動出現；退回前一版）
 let UPTOK='';
-async function rUpd(again,T){if(again)return;T=T||$('#v');const P='__PREFIX__';
+async function rUpd(again,T){if(again)return;if(location.pathname.startsWith('/fc/')){location.href='/#tool/upd';return}T=T||$('#v');const P='__PREFIX__';
   T.innerHTML=`<div class="ssec" style="padding:12px 14px"><div class="mu">更新時背景工作不會中斷。選擇或拖曳更新包（${P}_V版本.zip）→ 先看改了什麼 → 按「開始更新」；完成後電腦上的程式會自動換成新版，這個網頁也會重新載入。</div>
     <div style="margin-top:8px"><b>目前版本：V${esc(VER0)}</b></div>
     <div class="drop" id="upDrop">把 ${P}_V版本.zip 拖到這裡，或 <button class="pill" id="upPick">選擇更新包…</button><input type="file" id="upF" accept=".zip" style="display:none"></div>

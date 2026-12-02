@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.6.70'
+APP_VERSION = '0.6.71'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -6189,8 +6189,8 @@ def fc_root():
 
 # ============================================================ V0.5.70 🎛 三段切換＋📊 一頁總覽（電腦版；資料跟網頁同一份 vs_dash）
 DZC = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']; DZG = '#5b6573'
-MODE_COL = {'vs': '#4dc9ff', 'fc': '#9085e9', 'h265': '#ff9f43'}
-MODE_DASH = {'vs': 70, 'fc': 71, 'h265': 72}
+MODE_COL = {'vs': '#4dc9ff', 'fc': '#9085e9', 'jpg': '#ff7eb6', 'h265': '#ff9f43'}                  # V0.6.71 四段：fc＝MP4（影片快速分類）、jpg＝圖片快速分類
+MODE_DASH = {'vs': 70, 'fc': 71, 'jpg': 75, 'h265': 72}
 
 
 _EV_PRESS = QEvent.Type.MouseButtonPress if hasattr(QEvent, 'Type') else QEvent.MouseButtonPress
@@ -6219,11 +6219,11 @@ def _dzp(a, b): return round(a * 1000 / b) / 10 if b else 0
 
 
 class ModeSwitch(QFrame):
-    """左上角三段切換：🎬 SortCut／🗂 FileCompare／🗜 H265（選中的那段塗上那邊的顏色）."""
+    """左上角四段切換：🎬 VideoSift／🎞 MP4／🖼 JPG／🗜 H265（選中的那段塗上那邊的顏色；V0.6.71 原本三段）."""
     def __init__(self, on_mode):
         super().__init__(); self.setObjectName('msw'); self.on_mode = on_mode; self.m = 'vs'; self.bs = {}
         h = QHBoxLayout(self); h.setContentsMargins(3, 3, 3, 3); h.setSpacing(2); self.h = h; self.lab = {}
-        for k, ic, n, tip in (('vs', '🎬', 'VideoSift', '10 秒剪輯、分級'), ('fc', '🗂', 'FileCompare', '16 格分類整理'), ('h265', '🗜', 'H265', 'SSIM 轉檔瘦身')):
+        for k, ic, n, tip in (('vs', '🎬', 'VideoSift', '10 秒剪輯、分級'), ('fc', '🎞', 'MP4', '影片 16 格快速分類（所有影片格式）'), ('jpg', '🖼', 'JPG', '圖片快速分類（所有圖片格式）'), ('h265', '🗜', 'H265', 'SSIM 轉檔瘦身')):
             b = QPushButton(f'{ic}\n{n}'); b.setCheckable(True); b.setToolTip(f'{n}：{tip}'); b.setCursor(Qt.PointingHandCursor); b.setMinimumHeight(40)
             b.clicked.connect(lambda _=False, k=k: self.on_mode(k)); h.addWidget(b, 1); self.bs[k] = b; self.lab[k] = (ic, n)
         self.set(self.m)
@@ -8693,7 +8693,7 @@ class NavList(QListWidget):
               ('③ 畫質降容量（SSIM）', '#f0ad4e', [(72, 'H265 總覽', '📊'), (74, '檔案總覽（哪裡最大・搜尋）', '🗺'), (1, '轉檔（H.265）', '🔁'), (57, '影片瘦身（畫質目標）', '🗜'), (14, '滾動式參數', '📈'), (13, '碼率測試', '🧪')]),
               ('④ 隔離區・壞掉的檔（待修）', '#ff6b6b', [(49, '損毀檢查', '🩺'), (66, 'SortCut 讀不了的影片', '⚠'), (51, '隔離區', '🧺'), (52, '雜物清理', '🧹'), (25, 'HotZone 保管區', '🛟')]),
               ('⑤ 重複檔案', '#b48cff', [(47, '重複檔', '🔁'), (48, '重複資料夾', '📁'), (46, '重複資料夾最佳解', '🧭'), (24, 'HotZone 重複檔', '👯')]),
-              ('⑥ 照片分類與找圖', '#ff7eb6', [(53, '相似／連拍', '🖼'), (54, '依日期整理', '📅'), (55, '時間軸', '🗓'), (56, '照片地圖', '🗺'), (59, '活動', '🧳'), (60, '最愛', '⭐'),
+              ('⑥ 照片分類與找圖', '#ff7eb6', [(75, 'JPG 圖片快速分類', '🖼'), (53, '相似／連拍', '🖼'), (54, '依日期整理', '📅'), (55, '時間軸', '🗓'), (56, '照片地圖', '🗺'), (59, '活動', '🧳'), (60, '最愛', '⭐'),
                                        (26, 'HotZone 圖片分類', '🎨'), (27, '生圖比較', '🖼')]),
               ('HotZone 檔案與硬碟', '#43d9ff', [(11, 'HotZone 總管', '🔥'), (20, 'HotZone 總覽', '📋'), (21, 'HotZone 檔案總管', '🗂'), (22, '搜尋', '🔍'), (23, '空間分析', '📊'),
                                           (28, '影片工具', '🎬'), (29, '傳輸佇列', '⇅'), (30, '資料夾同步', '⇄'), (31, '熱處理', '♨'), (32, '磁碟', '💽')]),
@@ -8786,7 +8786,8 @@ class NavList(QListWidget):
         n = str(name)
         if n.startswith('②'): return 'vs'
         if n.startswith('③'): return 'h265'
-        if n[:1] in '①④⑤⑥' or n.startswith('HotZone'): return 'fc'
+        if n.startswith('⑥'): return 'jpg'                                     # V0.6.71 照片的工具放 JPG
+        if n[:1] in '①④⑤' or n.startswith('HotZone'): return 'fc'
         return ''
 
     def page_mode(self, pg):
@@ -9263,6 +9264,10 @@ class Main(QMainWindow):
         self.dash = DashPage(self); self.stack.addWidget(self.dash)                       # 第 18 個：📊 一頁總覽（SortCut／FileCompare／H265，V0.5.70）
         self.rsp = RSplitPage(self); self.stack.addWidget(scroll_wrap(self.rsp))           # 第 19 個：🚚 R 碟清空搬移（V0.5.85）
         self.explore = ExplorePage(self); self.stack.addWidget(self.explore)                 # 第 20 個：🗺 檔案總覽（V0.6.19）
+        try:
+            import vs_jpgpage as JPGP; self.jpgp = JPGP.JpgPage(self)
+        except Exception: ENG.log.err('🖼 JPG 頁'); self.jpgp = QLabel('🖼 JPG 圖片快速分類載入失敗（LOG 有原因）')
+        self.stack.addWidget(self.jpgp)                                                   # 第 21 個：🖼 JPG 圖片快速分類（V0.6.71）
         self.stack.setMinimumWidth(420); self.stat.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.nav.setCurrentRow(0)
         self.b_bg.clicked.connect(lambda: self.nav.setCurrentRow(2)); self.b_hide.clicked.connect(self.to_tray); self.b_perf.toggled.connect(self.perf)
@@ -10181,6 +10186,15 @@ class Main(QMainWindow):
             try: self.ptitle.setText('🚚 多步搬硬碟')
             except Exception: pass
             ENG.log.w('畫面：切到「🚚 R 碟清空搬移」'); self.rsp.refresh(); return
+        if i == 75 and hasattr(self, 'jpgp'):                                    # V0.6.71 🖼 JPG 圖片快速分類
+            self.stack.setCurrentIndex(21)
+            if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
+            if self._cover_ready: ENG.cfg.set('last_page', int(i))
+            try: self.ptitle.setText('🖼 JPG 圖片快速分類')
+            except Exception: pass
+            ENG.log.w('畫面：切到「🖼 JPG 圖片快速分類」')
+            if hasattr(self.jpgp, 'refresh'): self.jpgp.refresh()
+            return
         if i == 74 and hasattr(self, 'explore'):                                 # V0.6.19 🗺 檔案總覽
             self.stack.setCurrentIndex(20)
             if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)

@@ -1,0 +1,359 @@
+"""🖼 JPG 圖片快速分類：電腦版畫面（V0.6.71）。資料、搬檔都在 fc_jpg（手機同一套）.
+
+中間一張大圖、左右各兩張越來越小越淡（Cover Flow，滑動有動畫）；右邊分類按鈕（數字鍵 1～9、0）。
+按分類只「記下來」→ 馬上跳下一張；← 回上一張（看得到剛剛選了哪一類，要改就再按別的分類）；→ 不改往前。
+「▶ 開始移動」才一次搬。後面 20 張先在背景解碼好，按再快也不會等。
+"""
+import os, sys, threading, time
+from concurrent.futures import ThreadPoolExecutor
+
+from PySide6.QtCore import Qt, QObject, Signal, QTimer, QRectF, QVariantAnimation, QEasingCurve, QSize
+from PySide6.QtGui import QPainter, QColor, QImage, QImageReader, QFont, QPainterPath, QPen
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QComboBox, QScrollArea, QFrame, QDialog, QListWidget, QListWidgetItem,
+                               QInputDialog, QMessageBox, QSizePolicy)
+
+
+def fce(win):
+    """整理（FileCompare）的引擎；還沒開就先開."""
+    try:
+        if getattr(win, 'fcp', None) is not None: win.fcp.ensure()
+    except Exception: pass
+    F = sys.modules.get('fc_app'); return getattr(F, 'ENG', None) if F else None
+
+
+class _Bridge(QObject):
+    done = Signal(object, object)                                              # (fid, QImage or None)
+    call = Signal(object)
+
+
+class Flow(QWidget):
+    """Cover Flow：pos 是浮點數（動畫時在兩張之間），中間＝pos，左右各兩張."""
+    clicked = Signal(int)
+
+    def __init__(self, page):
+        super().__init__(); self.page = page; self.pos = 0.0; self.setMinimumSize(300, 240); self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.an = QVariantAnimation(self); self.an.setDuration(230); self.an.setEasingCurve(QEasingCurve.OutCubic); self.an.valueChanged.connect(self._set)
+        self.setCursor(Qt.PointingHandCursor); self._sx = None
+
+    def _set(self, v): self.pos = float(v); self.update()
+
+    def go(self, i, anim=True):
+        self.an.stop()
+        if anim and abs(i - self.pos) <= 3: self.an.setStartValue(float(self.pos)); self.an.setEndValue(float(i)); self.an.start()
+        else: self.pos = float(i); self.update()
+
+    def _rect_for(self, o):
+        W, H = self.width(), self.height(); cw = W * 0.58; ch = H * 0.92
+        a = abs(o); s = 1.0 - 0.3 * min(a, 1) - 0.2 * max(0.0, min(a - 1, 1)) - 0.1 * max(0.0, a - 2)
+        dx = (0.56 * min(a, 1) + 0.36 * max(0.0, min(a - 1, 1)) + 0.3 * max(0.0, a - 2)) * cw * (1 if o > 0 else -1)
+        w, h = cw * s, ch * s; return QRectF(W / 2 + dx - w / 2, H / 2 - h / 2, w, h), max(0.0, 1.0 - 0.45 * min(a, 1) - 0.29 * max(0.0, min(a - 1, 1)) - 0.26 * max(0.0, a - 2))
+
+    def paintEvent(self, e):
+        p = QPainter(self); p.setRenderHint(QPainter.SmoothPixmapTransform); p.setRenderHint(QPainter.Antialiasing)
+        bgp = QPainterPath(); bgp.addRoundedRect(QRectF(self.rect()), 14, 14); p.fillPath(bgp, QColor('#0b0e13'))
+        P = self.page; ids = P.ids
+        if not ids:
+            p.setPen(QColor('#8a94a3')); f = p.font(); f.setPixelSize(15); p.setFont(f)
+            p.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, P.empty_msg); p.end(); return
+        c = int(round(self.pos)); order = sorted(range(c - 3, c + 4), key=lambda k: -abs(k - self.pos))   # 遠的先畫（壓在下面）
+        for k in order:
+            if not (0 <= k < len(ids)): continue
+            o = k - self.pos
+            if abs(o) > 2.9: continue
+            r, op = self._rect_for(o)
+            if op <= 0.01: continue
+            img = P.img.get(ids[k]); p.setOpacity(op)
+            if img is not None and not img.isNull():
+                iw, ih = img.width(), img.height(); sc = min(r.width() / iw, r.height() / ih); w, h = iw * sc, ih * sc
+                t = QRectF(r.center().x() - w / 2, r.center().y() - h / 2, w, h)
+                if abs(o) > 0.5: p.fillRect(t.adjusted(4, 8, 4, 8), QColor(0, 0, 0, 120))
+                p.drawImage(t, img)
+                if abs(o) > 0.05: p.fillRect(t, QColor(0, 0, 0, int(min(1.0, abs(o)) * 60)))
+            else:
+                t = r.adjusted(r.width() * 0.2, r.height() * 0.2, -r.width() * 0.2, -r.height() * 0.2); p.fillRect(t, QColor('#1a2029'))
+                p.setPen(QColor('#6c7685')); p.drawText(t, Qt.AlignCenter, '讀取中…' if img is None else '看不了這張')
+            ct = P.cat_of(ids[k])
+            if ct:
+                n, col = ct; f = p.font(); f.setBold(True); f.setPixelSize(15 if abs(o) < 0.5 else 20); p.setFont(f)
+                fm = p.fontMetrics(); tw = fm.horizontalAdvance(n) + 26; th = fm.height() + 10
+                br = QRectF(r.center().x() - tw / 2, r.top() + 8, tw, th); pp = QPainterPath(); pp.addRoundedRect(br, th / 2, th / 2)
+                p.fillPath(pp, QColor(col)); p.setPen(QColor('#ffffff')); p.drawText(br, Qt.AlignCenter, n)
+        p.end()
+
+    def mousePressEvent(self, e): self._sx = e.position().x()
+
+    def mouseReleaseEvent(self, e):
+        x = e.position().x(); sx = self._sx; self._sx = None
+        if sx is not None and abs(x - sx) > 60: self.clicked.emit(1 if x < sx else -1); return
+        W = self.width()
+        if x < W * 0.25: self.clicked.emit(-1)
+        elif x > W * 0.75: self.clicked.emit(1)
+
+    def wheelEvent(self, e):
+        d = e.angleDelta().y() or e.angleDelta().x()
+        if d: self.clicked.emit(-1 if d > 0 else 1)
+
+
+class JpgPage(QWidget):
+    def __init__(self, win):
+        super().__init__(); self.win = win; self.E = None; self.ids = []; self.i = 0; self.it = {}; self.img = {}; self.cats = []; self.gen = -1
+        self.pend = 0; self.mv = {}; self.mv_was = False; self.empty_msg = '選好資料夾，按「▶ 開始篩選」'; self.loading = False
+        self.pool = ThreadPoolExecutor(4); self.want = set(); self.br = _Bridge(); self.br.done.connect(self._got); self.br.call.connect(lambda f: f())
+        self.setFocusPolicy(Qt.StrongFocus)
+        v = QVBoxLayout(self); v.setContentsMargins(8, 6, 8, 6); v.setSpacing(6)
+        top = QHBoxLayout(); v.addLayout(top)
+        self.b_dir = QPushButton('📁 選資料夾 ▾'); self.b_dir.setToolTip('一層一層往下選（包含所有子資料夾）'); self.b_dir.setMinimumWidth(260)
+        self.b_dir.setStyleSheet('QPushButton{text-align:left;padding:7px 12px;font-size:14px;font-weight:600}'); top.addWidget(self.b_dir, 3)
+        self.flt = QComboBox(); [self.flt.addItem(a, b) for a, b in (('還沒分類的', 'todo'), ('全部', 'all'), ('分好、還沒搬的', 'wait'))]; top.addWidget(self.flt)
+        self.b_go = QPushButton('▶ 開始篩選'); self.b_go.setObjectName('pill'); top.addWidget(self.b_go)
+        self.msg = QLabel(''); self.msg.setObjectName('muted'); top.addWidget(self.msg, 2)
+        self.b_mv = QPushButton('▶ 開始移動'); self.b_mv.setToolTip('把分好的一次搬進各分類的資料夾（同一顆硬碟，瞬間完成；可以在隔離區復原）'); top.addWidget(self.b_mv)
+        mid = QHBoxLayout(); v.addLayout(mid, 1)
+        self.flow = Flow(self); mid.addWidget(self.flow, 1)
+        side = QVBoxLayout(); mid.addLayout(side)
+        self.sa = QScrollArea(); self.sa.setWidgetResizable(True); self.sa.setFixedWidth(240); self.sa.setFrameShape(QFrame.NoFrame)
+        self.cw = QWidget(); self.cl = QVBoxLayout(self.cw); self.cl.setContentsMargins(0, 0, 4, 0); self.cl.setSpacing(5); self.sa.setWidget(self.cw); side.addWidget(self.sa, 1)
+        self.b_add = QPushButton('＋ 新增分類'); side.addWidget(self.b_add)
+        bot = QHBoxLayout(); v.addLayout(bot)
+        self.b_prev = QPushButton('◀'); self.b_next = QPushButton('▶'); self.info = QLabel(''); self.info.setAlignment(Qt.AlignCenter)
+        for b in (self.b_prev, self.b_next): b.setFixedWidth(56); b.setObjectName('pill')
+        bot.addWidget(self.b_prev); bot.addWidget(self.info, 1); bot.addWidget(self.b_next)
+        self.b_dir.clicked.connect(self.pick); self.b_go.clicked.connect(self.start); self.b_mv.clicked.connect(self.move)
+        self.b_prev.clicked.connect(lambda: self.step(-1)); self.b_next.clicked.connect(lambda: self.step(1)); self.b_add.clicked.connect(self.add_cat)
+        self.flow.clicked.connect(self.step)
+        self.tm = QTimer(self); self.tm.timeout.connect(self._tick); self.tm.start(1500)
+        self.flt.currentIndexChanged.connect(lambda _i: self._cfg(fl=self.flt.currentData()))
+        for w_ in self.findChildren(QPushButton) + [self.flt]: w_.setFocusPolicy(Qt.NoFocus)          # 數字鍵、方向鍵、空白鍵都給這頁（不要被按鈕吃掉）
+
+    # ---- 設定（記在 SortCut 的設定：上次的資料夾、看到第幾張）
+    def _c(self):
+        try:
+            import app as A_; return A_.ENG.cfg
+        except Exception: return None
+
+    def _cfg(self, **kw):
+        c = self._c()
+        if c is None: return {}
+        d = dict(c.get('jpg_ui') or {})
+        if kw: d.update(kw); c.set('jpg_ui', d)
+        return d
+
+    def _bg(self, fn, cb=None):
+        def w():
+            try: r = fn()
+            except Exception as ex: r = ex
+            if cb is not None: self.br.call.emit(lambda: cb(r) if not isinstance(r, Exception) else self.msg.setText(f'⚠ {r}'))
+        threading.Thread(target=w, daemon=True).start()
+
+    def refresh(self):
+        """切到這頁."""
+        self.E = fce(self.win)
+        if self.E is None: self.msg.setText('🗂 整理還在準備，等幾秒…'); QTimer.singleShot(1500, self.refresh); return
+        d = self._cfg(); self._dirt(d.get('folder') or '')
+        i_ = self.flt.findData(d.get('fl') or 'todo'); self.flt.blockSignals(True); self.flt.setCurrentIndex(max(0, i_)); self.flt.blockSignals(False)
+        self.load_cats(); self._pend()
+        import fc_jpg as J
+        s = J.state(self.E)
+        if not self.ids and s['folder'] and s['folder'] == d.get('folder') and (s['count'] or s['run']):
+            self.loading = s['run']
+            if not s['run']: self.relist(keep=True)
+        elif not self.ids and d.get('folder'): self.empty_msg = f'上次看到 {d["folder"]}\n按「▶ 開始篩選」接著看'; self.flow.update()
+        self.setFocus()
+
+    def _dirt(self, p):
+        P = [x for x in str(p or '').replace('/', '\\').split('\\') if x]
+        self.b_dir.setText(('📁 ' + '  ›  '.join(P) if P else '📁 選資料夾') + '   ▾'); self.b_dir.setToolTip(p or '選資料夾')
+
+    def load_cats(self):
+        if self.E is None: return
+        self._bg(lambda: self.E.vc.cats(), self._cats)
+
+    def _cats(self, C):
+        self.cats = list(C or [])
+        while self.cl.count():
+            w = self.cl.takeAt(0).widget()
+            if w: w.deleteLater()
+        cur = (self.it.get(self.ids[self.i]) or {}).get('cat') if self.ids else 0
+        for k, c in enumerate(self.cats):
+            n = f"{(k + 1) % 10 if k < 10 else ' '}  {c['name']}" + (f"　{c.get('wait'):,}" if c.get('wait') else '')
+            b = QPushButton(n); b.setCursor(Qt.PointingHandCursor); col = c.get('color') or '#888'
+            on = c['id'] == cur
+            b.setStyleSheet(f'QPushButton{{text-align:left;padding:10px 10px;font-size:14.5px;font-weight:600;border-radius:10px;border:1px solid rgba(127,140,160,.35);border-left:6px solid {col};'
+                            f'background:{col + "55" if on else "rgba(127,140,160,.08)"}}}QPushButton:hover{{background:{col}33}}')
+            b.setFocusPolicy(Qt.NoFocus); b.clicked.connect(lambda _=False, cid=c['id']: self.tag(cid)); self.cl.addWidget(b)
+        if not self.cats: l_ = QLabel('還沒有分類，按下面「＋ 新增分類」'); l_.setWordWrap(True); l_.setObjectName('muted'); self.cl.addWidget(l_)
+        self.cl.addStretch(1)
+
+    def cat_of(self, fid):
+        c = (self.it.get(fid) or {}).get('cat')
+        if not c: return None
+        for k, x in enumerate(self.cats):
+            if x['id'] == c: return (f"{(k + 1) % 10 if k < 10 else ''} {x['name']}".strip(), x.get('color') or '#888')
+        return None
+
+    # ---- 選資料夾
+    def pick(self):
+        import fc_jpg as J
+        d = QDialog(self); d.setWindowTitle('📁 選資料夾（一層一層往下選）'); d.resize(560, 620); v = QVBoxLayout(d)
+        lab = QLabel(''); lab.setWordWrap(True); v.addWidget(lab); L = QListWidget(); v.addWidget(L, 1)
+        h = QHBoxLayout(); v.addLayout(h); b_up = QPushButton('⬆ 上一層'); b_use = QPushButton('✔ 選這個資料夾'); b_use.setDefault(True); h.addWidget(b_up); h.addStretch(1); h.addWidget(b_use)
+        st = {'p': '', 'up': ''}
+
+        def show(p):
+            r = J.dirs(p); L.clear()
+            if not r.get('ok'): lab.setText('⚠ ' + str(r.get('message'))); r = J.dirs('')
+            st['p'] = r['path']; st['up'] = r['up']; lab.setText(('📁 ' + r['path']) if r['path'] else '💽 選硬碟（雙擊打開）')
+            for d_ in r['dirs']:
+                it = QListWidgetItem(('📁 ' if r['path'] else '💽 ') + d_['n']); it.setData(Qt.UserRole, d_['p']); L.addItem(it)
+            b_up.setEnabled(bool(r['path'])); b_use.setEnabled(bool(r['path'])); b_use.setText(f'✔ 選這個（含 {len(r["dirs"])} 個子資料夾）' if r['path'] else '✔ 選這個資料夾')
+
+        L.itemDoubleClicked.connect(lambda it: show(it.data(Qt.UserRole))); b_up.clicked.connect(lambda: show(st['up']))
+        b_use.clicked.connect(d.accept)
+        show(self._cfg().get('folder') or '')
+        if d.exec() and st['p']:
+            self._cfg(folder=st['p'], i=0); self._dirt(st['p']); self.start()
+
+    def start(self):
+        import fc_jpg as J
+        f = self._cfg().get('folder') or ''
+        if not f: return self.pick()
+        if self.E is None: self.E = fce(self.win)
+        if self.E is None: return
+        r = J.load(self.E, f, self.flt.currentData() or 'todo')
+        if not r.get('ok'): self.msg.setText('⚠ ' + str(r.get('message'))); return
+        self._cfg(i=0); self.loading = True; self.ids = []; self.empty_msg = '讀圖片中…'; self.msg.setText('⏳ ' + r['message']); self.flow.update()
+
+    def relist(self, keep=False):
+        import fc_jpg as J
+        s = J.state(self.E, True); self.ids = list(s.get('ids') or []); self.gen = s['gen']; self.it = {}; self.img = {}; self.want = set()
+        i0 = int(self._cfg().get('i') or 0) if keep else 0; self.i = i0 if 0 <= i0 < len(self.ids) else 0
+        self.msg.setText(s.get('msg') or ''); self.empty_msg = '這個資料夾沒有圖片 🎉' if not self.ids else ''
+        self.flow.go(self.i, False); self._need(); self._show()
+
+    def _tick(self):
+        if not self.isVisible() or self.E is None: return
+        import fc_jpg as J
+        if self.loading:
+            s = J.state(self.E); self.msg.setText(('⏳ ' if s['run'] else '') + str(s['msg']))
+            if not s['run']: self.loading = False; self.relist()
+        t = getattr(self, '_pt', 0)
+        if time.time() - t > (2 if self.mv.get('run') else 10): self._pt = time.time(); self._pend()
+
+    def _pend(self):
+        import fc_jpg as J
+        f = self._cfg().get('folder') or ''
+        self._bg(lambda: (len(J.pending(self.E, f)), {k: v for k, v in self.E.vc.mv.items() if k != 'err'}), self._pend_got)
+
+    def _pend_got(self, r):
+        n, mv = r; self.pend = n; self.mv = mv
+        if self.mv_was and not mv.get('run'): self.win.msg('🖼 ' + str(mv.get('msg') or '搬好了'), 6000); self.load_cats(); self.relist(keep=True)
+        self.mv_was = bool(mv.get('run')); self._mvt()
+
+    def _mvt(self):
+        if self.mv.get('run'): self.b_mv.setText(f"🚚 搬檔中 {self.mv.get('ok', 0):,}／{self.mv.get('total', 0):,}"); return
+        self.b_mv.setText('▶ 開始移動' + (f'（{self.pend:,}）' if self.pend else ''))
+        self.b_mv.setStyleSheet('QPushButton{background:#2f9bff;color:white;font-weight:700;padding:6px 14px;border-radius:9px}' if self.pend else '')
+
+    # ---- 圖片：後面 20 張先解碼
+    def _need(self):
+        if self.E is None or not self.ids: return
+        lo, hi = max(0, self.i - 3), min(len(self.ids), self.i + 21)
+        need = [x for x in self.ids[lo:hi + 40] if x not in self.it]
+        if need: self._bg(lambda need=need[:200]: __import__('fc_jpg').items(self.E, need), self._items)
+        for fid in self.ids[self.i:hi] + self.ids[lo:self.i]:
+            if fid in self.img or fid in self.want: continue
+            self.want.add(fid); self.pool.submit(self._load, fid, self.gen)
+        if len(self.img) > 90:
+            keep = set(self.ids[max(0, self.i - 6):self.i + 30])
+            for k in [k for k in self.img if k not in keep]: self.img.pop(k, None)
+
+    def _items(self, d):
+        for k, v in (d or {}).items():
+            o = self.it.get(int(k)) or {}; v = dict(v)
+            if o.get('cat_local'): v['cat'] = o['cat']; v['cat_local'] = True
+            self.it[int(k)] = v
+        self.flow.update(); self._show()
+
+    def _load(self, fid, gen):
+        img = None
+        try:
+            import fc_jpg as J
+            p, _ct = J.img_path(self.E, fid, 1600)
+            if p:
+                rd = QImageReader(p); rd.setAutoTransform(True); sz = rd.size()
+                if sz.isValid() and (sz.width() > 2000 or sz.height() > 2000): rd.setScaledSize(sz.scaled(QSize(2000, 2000), Qt.KeepAspectRatio))
+                im = rd.read(); img = im if not im.isNull() else QImage()
+            else: img = QImage()
+        except Exception: img = QImage()
+        if gen == self.gen: self.br.done.emit(fid, img)
+
+    def _got(self, fid, img):
+        self.want.discard(fid); self.img[fid] = img
+        if self.ids and fid in self.ids[max(0, self.i - 3):self.i + 4]: self.flow.update()
+
+    # ---- 動作
+    def _show(self):
+        if not self.ids: self.info.setText(''); self._cats(self.cats); return
+        it = self.it.get(self.ids[self.i]) or {}
+        self.info.setText(f"<b>{self.i + 1:,}</b> / {len(self.ids):,}　{it.get('name', '')}　<span style='color:#8a94a3'>{_fb(it.get('size', 0))}{('・%d×%d' % (it['w'], it['h'])) if it.get('w') else ''}</span>")
+        self._cats(self.cats); self._cfg(i=self.i)
+
+    def step(self, d):
+        if not self.ids: return
+        n = max(0, min(len(self.ids) - 1, self.i + int(d)))
+        if n == self.i:
+            if d > 0: self.win.msg('🖼 最後一張了：按「▶ 開始移動」把分好的搬過去', 4000)
+            return
+        self.i = n; self.flow.go(n); self._need(); self._show()
+
+    def tag(self, cid):
+        if not self.ids or self.E is None: return
+        fid = self.ids[self.i]; it = self.it.setdefault(fid, {'id': fid})
+        if it.get('moved'): self.win.msg('這張已經搬過了（要改到隔離區復原）', 4000); return
+        old = it.get('cat') or 0; it['cat'] = cid; it['cat_local'] = True
+        for c in self.cats:
+            if c['id'] == cid and old != cid: c['wait'] = (c.get('wait') or 0) + 1
+            if c['id'] == old and old != cid: c['wait'] = max(0, (c.get('wait') or 0) - 1)
+        if not old: self.pend += 1; self._mvt()
+        if self.i < len(self.ids) - 1: self.i += 1; self.flow.go(self.i); self._need()
+        else: self.flow.update()
+        self._show()
+
+        def done(r):
+            if not (r or {}).get('ok'): it['cat'] = old; self.win.msg('⚠ ' + str((r or {}).get('message') or '記不起來'), 5000); self.flow.update(); self._show()
+        self._bg(lambda: self.E.vc.tag(fid, cid), done)
+
+    def add_cat(self):
+        if self.E is None: return
+        n, ok = QInputDialog.getText(self, '＋ 新增分類', '分類名字（例如：風景、家人、刪除）：')
+        if not ok or not str(n).strip(): return
+        r = self.E.vc.cat_add(str(n).strip()); self.win.msg(r.get('message', ''), 4000); self.load_cats()
+
+    def move(self):
+        import fc_jpg as J
+        if self.E is None: return
+        if self.mv.get('run'):
+            if QMessageBox.question(self, '搬檔中', '正在搬，要停下來嗎？（已經搬好的不會退回）') == QMessageBox.Yes: self.E.vc.mv['cancel'] = True
+            return
+        if not self.pend: self.win.msg('還沒有分好的圖片', 3000); return
+        if QMessageBox.question(self, '▶ 開始移動', f'把 {self.pend:,} 張分好的圖片搬進各分類的資料夾？\n\n同一顆硬碟裡搬（瞬間完成），搬了可以在「隔離區」復原。') != QMessageBox.Yes: return
+        r = J.move(self.E, self._cfg().get('folder') or ''); self.win.msg(r.get('message', ''), 5000)
+        if r.get('ok'): self.mv_was = True; self.mv = {'run': True, 'ok': 0, 'total': r.get('n', 0)}; self._mvt(); self._pt = 0
+
+    def keyPressEvent(self, e):
+        k = e.key()
+        if k == Qt.Key_Left: return self.step(-1)
+        if k in (Qt.Key_Right, Qt.Key_Space): return self.step(1)
+        t = e.text()
+        if t and t in '0123456789':
+            j = 9 if t == '0' else int(t) - 1
+            if j < len(self.cats): return self.tag(self.cats[j]['id'])
+        super().keyPressEvent(e)
+
+    def showEvent(self, e):
+        super().showEvent(e); QTimer.singleShot(0, self.setFocus)
+
+
+def _fb(b):
+    b = float(b or 0)
+    return f'{b / 1e9:.2f} GB' if b >= 1e9 else f'{b / 1e6:.1f} MB' if b >= 1e6 else f'{b / 1e3:.0f} KB'

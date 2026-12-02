@@ -1,0 +1,136 @@
+"""🖼 JPG 圖片快速分類（V0.6.71，不准 import Qt；電腦版、手機共用）.
+
+流程：最上面選資料夾（先選硬碟，一層一層往下）→「開始篩選」→ 這個資料夾（含所有子資料夾）裡的圖片排成一排
+→ 中間一張大圖、左右各兩張越來越淡（Cover Flow）→ 按右邊分類（或數字鍵）只「記下來」、馬上跳下一張
+→ 告一段落按「▶ 開始移動」才一次搬進各分類的資料夾（跟 MP4 影片快速分類同一套分類、同一套搬檔、可以在隔離區復原）。
+圖片不用先做預覽：瀏覽器／Qt 看得懂的格式（JPG、PNG、GIF、WEBP、BMP）小於 4 MB 直接給原檔；太大的、HEIC、TIFF 用 FFmpeg 縮成 1600 寬（快取）。
+"""
+import os, string, threading, time
+
+import fc_fcore as fcore
+
+IMG = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic', '.heif', '.tif', '.tiff', '.jfif'}
+NATIVE = {'.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.jfif': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp'}
+RAW_MAX = 4_000_000                                                             # 原檔小於這個直接給（不用等縮圖）
+SKIP = {'$recycle.bin', 'system volume information', 'recycler', '$windows.~bt', 'windows', 'program files', 'program files (x86)', 'programdata', 'appdata'}
+
+
+def drives():
+    """這台電腦有哪些硬碟（Windows：C:\\、D:\\…）."""
+    if os.name != 'nt': return ['/']
+    return [f'{L}:\\' for L in string.ascii_uppercase if os.path.exists(f'{L}:\\')]
+
+
+def dirs(path=''):
+    """下拉選單用：這一層有哪些子資料夾（空白＝列硬碟）."""
+    path = str(path or '').strip()
+    if not path: return {'ok': True, 'path': '', 'up': '', 'dirs': [{'n': d, 'p': d} for d in drives()], 'drive': True}
+    p = os.path.normpath(path)
+    if os.name == 'nt' and len(p) == 2 and p[1] == ':': p += '\\'
+    if not os.path.isdir(fcore.lp(p)): return {'ok': False, 'message': f'找不到資料夾 {p}（硬碟沒接上？）'}
+    D = []
+    try:
+        with os.scandir(fcore.lp(p)) as it:
+            for e in it:
+                try:
+                    if e.is_dir(follow_symlinks=False) and not e.name.startswith('.') and e.name.lower() not in SKIP: D.append(e.name)
+                except OSError: pass
+    except OSError as ex: return {'ok': False, 'message': f'讀不到 {p}：{ex}'}
+    up = os.path.dirname(p.rstrip('\\/')) if os.path.dirname(p.rstrip('\\/')) != p.rstrip('\\/') else ''
+    if (os.name == 'nt' and len(p) <= 3) or p in ('/', ''): up = ''
+    return {'ok': True, 'path': p, 'up': up, 'dirs': [{'n': n, 'p': os.path.join(p, n)} for n in sorted(D, key=str.lower)[:3000]]}
+
+
+def _job(E):
+    return E.__dict__.setdefault('_jpg_job', {'run': False, 'folder': '', 'n': 0, 'ids': [], 'msg': '', 't': 0, 'gen': 0})
+
+
+def load(E, folder, flt='todo', order='path'):
+    """開始篩選：背景把這個資料夾（含子資料夾）的圖片登記進整理的資料庫，再排出清單（還沒分類的）."""
+    folder = os.path.normpath(str(folder or '').strip())
+    if not folder or not os.path.isdir(fcore.lp(folder)): return {'ok': False, 'message': '先選一個資料夾'}
+    J = _job(E)
+    if J['run'] and J['folder'] == folder: return {'ok': True, 'message': '已經在讀了'}
+    J.update(run=True, folder=folder, n=0, ids=[], msg='讀資料夾…', t=time.time(), gen=J['gen'] + 1, flt=flt, order=order)
+    threading.Thread(target=_load_job, args=(E, folder, flt, order, J['gen']), name='FcJpgLoad', daemon=True).start()
+    E.log.w(f'🖼 JPG 圖片快速分類：開始篩選 {folder}')
+    return {'ok': True, 'message': f'讀 {folder} 的圖片…'}
+
+
+def _load_job(E, folder, flt, order, gen):
+    J = _job(E); B = []; n = 0; t_ = time.time()
+    try:
+        root = next((r for r in E.fc_list('roots') if fcore.under(folder, r)), folder)       # 在「要整理的資料夾」裡：跟著它（之後全部重新掃描不會打架）
+        for p, size, mt, ext in fcore.walk(folder):
+            if J['gen'] != gen: return
+            if str(ext).lower() not in IMG or not size: continue
+            B.append((p, root, size, mt, ext.lower(), 'photo', t_)); n += 1
+            if len(B) >= 2000: E.db.xm(E.UPSERT, B); B = []; J['n'] = n; J['msg'] = f'找到 {n:,} 張…'
+        if B: E.db.xm(E.UPSERT, B)
+        J['n'] = n; J['msg'] = '排清單…'
+        ids = list_ids(E, folder, flt, order)
+        if J['gen'] != gen: return
+        J['ids'] = list(ids); J['msg'] = f'{len(ids):,} 張' + ('還沒分類' if flt == 'todo' else '')
+        E.log.w(f'🖼 JPG：{folder} 有 {n:,} 張圖片，{len(ids):,} 張要分（{time.time() - t_:.1f} 秒）')
+        try: E.fc_kick()
+        except Exception: pass
+    except Exception as ex:
+        J['msg'] = f'讀不了：{ex}'; E.log.err('🖼 JPG 篩選')
+    finally:
+        if J['gen'] == gen: J['run'] = False
+
+
+def list_ids(E, folder, flt='todo', order='path'):
+    """這個資料夾（含子資料夾）裡的圖片；不跳過重複的、半壞的（你要每一張都看到）."""
+    W = {'todo': 't.fid IS NULL', 'all': '1', 'wait': 't.moved=0'}.get(flt, 't.fid IS NULL')
+    fo = fcore.like_esc(os.path.normpath(folder).rstrip('\\/'))
+    O = {'path': 'f.path', 'taken': 'COALESCE(f.taken, f.mtime), f.path', 'size': 'f.size DESC, f.path'}.get(order, 'f.path')
+    ext = ','.join("'%s'" % e for e in sorted(IMG))
+    R = E.db.q(f"SELECT f.id FROM files f LEFT JOIN vc_tag t ON t.fid=f.id WHERE f.kind='photo' AND f.state='' AND f.size>0 AND LOWER(f.ext) IN ({ext}) "
+               f"AND (f.path LIKE ? ESCAPE '^' OR f.path LIKE ? ESCAPE '^') AND {W} ORDER BY {O}", (fo + '\\%', fo + '/%'))
+    return [int(r[0]) for r in R]
+
+
+def state(E, with_ids=False):
+    J = _job(E); out = {'ok': True, 'run': J['run'], 'folder': J['folder'], 'n': J['n'], 'msg': J['msg'], 'count': len(J['ids']), 'gen': J['gen']}
+    if with_ids: out['ids'] = J['ids']
+    return out
+
+
+def items(E, ids):
+    """一批圖片的名字、大小、目前分到哪類（回上一張時要看得到你選了什麼）."""
+    ids = [int(x) for x in ids][:400]
+    if not ids: return {}
+    q = ','.join('?' * len(ids))
+    T = {r[0]: (r[1], r[2]) for r in E.db.q(f'SELECT fid, cat, moved FROM vc_tag WHERE fid IN ({q})', ids)}
+    out = {}
+    for r in E.db.q(f'SELECT id, path, size, w, h, taken, mtime FROM files WHERE id IN ({q})', ids):
+        c, mv = T.get(r[0], (0, 0))
+        out[int(r[0])] = {'id': r[0], 'name': os.path.basename(r[1]), 'dir': os.path.dirname(r[1]), 'size': r[2] or 0, 'w': r[3] or 0, 'h': r[4] or 0, 't': r[5] or r[6] or 0, 'cat': c or 0, 'moved': mv or 0}
+    return out
+
+
+def img_path(E, fid, w=1600):
+    """給畫面看的圖：(路徑, MIME)。瀏覽器看得懂的小檔直接原檔；其他用 FFmpeg 縮好的（快取）."""
+    f = E.fc_file(int(fid))
+    if not f or not f.get('path'): return None, ''
+    ext = os.path.splitext(f['path'])[1].lower(); w = max(320, min(1600, int(w or 1600)))
+    if ext in NATIVE and (f.get('size') or 0) <= RAW_MAX and os.path.isfile(fcore.lp(f['path'])): return fcore.lp(f['path']), NATIVE[ext]
+    p = E.fc_thumb(int(fid), w)
+    if p: return p, 'image/jpeg'
+    if ext in NATIVE and os.path.isfile(fcore.lp(f['path'])): return fcore.lp(f['path']), NATIVE[ext]   # 縮不了（沒有 FFmpeg）：大檔也直接給
+    return None, ''
+
+
+def pending(E, folder=''):
+    """分好、還沒搬的圖片（這個資料夾裡的；空白＝全部）."""
+    R = E.db.q("SELECT t.fid, f.path FROM vc_tag t JOIN files f ON f.id=t.fid WHERE t.moved=0 AND f.kind='photo' AND f.state=''")
+    return [int(r[0]) for r in R if not folder or fcore.under(r[1], folder)]
+
+
+def move(E, folder=''):
+    """▶ 開始移動：把分好、還沒搬的圖片一次搬進各分類的資料夾（背景）."""
+    ids = pending(E, folder)
+    if not ids: return {'ok': False, 'message': '沒有分好、還沒搬的圖片'}
+    ok = E.vc.move_start(ids); E.log.w(f'🖼 JPG：開始移動 {len(ids):,} 張（{folder or "全部"}）')
+    return {'ok': ok, 'n': len(ids), 'message': f'🚚 開始移動 {len(ids):,} 張（背景做，可以繼續分）' if ok else '已經在搬了，等一下再按'}

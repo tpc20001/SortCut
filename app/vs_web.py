@@ -430,10 +430,20 @@ class WebServer:
             back = ''                                                             # V0.5.68 「← SortCut」換成左上角三段切換（下面）
             back += '<style>#sysbar button[data-t="up"],button[data-t="up"]{display:none!important}main{padding-bottom:64px}#vsback.inh{position:static!important;margin-right:8px;padding:4px 10px!important;font-size:12px!important;box-shadow:none!important;flex:0 0 auto}body.vcmode #vsback.inh .vbl{display:none}</style>'   # 更新在 SortCut 裡管
             back += hint_js
+            back += ("<script>(function(){const A='/'+'api/cloud_upd';"                 # V0.6.71 MP4／JPG 頁也看得到「有新版」（之前只有 VideoSift 那邊有）
+                     "const vt=x=>String(x||'').split('.').map(n=>+n||0),cmp=(a,b)=>{a=vt(a);b=vt(b);for(let i=0;i<3;i++){if((a[i]||0)!==(b[i]||0))return (a[i]||0)-(b[i]||0)}return 0};"
+                     "async function ub(){try{const j=await (await fetch(A,{credentials:'same-origin'})).json();const r=j.r||{},I=r.info||{},nv=I.version;let el=document.getElementById('fcUpd');"
+                     "let sk='';try{sk=JSON.parse(localStorage.getItem('vs_updSkip')||'\"\"')}catch(e){}"
+                     "if(!(r.ok&&nv&&cmp(nv,j.cur)>0)||sk===nv){if(el)el.remove();return}"
+                     "if(!el){el=document.createElement('div');el.id='fcUpd';el.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:calc(6px + env(safe-area-inset-top,0px));z-index:80;display:flex;gap:8px;align-items:center;padding:7px 10px 7px 14px;border-radius:999px;background:#173a2a;border:1px solid #2f7a4f;color:#e8fff1;font:600 13.5px system-ui,sans-serif;box-shadow:0 4px 18px #0008;max-width:calc(100% - 16px)';document.body.appendChild(el)}"
+                     "el.innerHTML='<span style=\"white-space:nowrap;overflow:hidden;text-overflow:ellipsis\">☁ 有新版 V'+nv+'</span><button id=\"fcUpdGo\" style=\"border:0;border-radius:999px;padding:5px 12px;background:#2ecc71;color:#06210f;font-weight:800\">⬇ 更新</button><button id=\"fcUpdNo\" style=\"border:0;background:none;color:inherit;opacity:.7\">✕</button>';"
+                     "document.getElementById('fcUpdGo').onclick=async()=>{const x=await (await fetch(A,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({a:'go'})})).json();try{toast(x.message||'',6000)}catch(e){}el.remove()};"
+                     "document.getElementById('fcUpdNo').onclick=()=>{try{localStorage.setItem('vs_updSkip',JSON.stringify(nv))}catch(e){}el.remove()}}catch(e){}}"
+                     "setTimeout(ub,5000);setInterval(ub,10*60*1000)})();</script>")
             import vs_dashui as DZ                                                # V0.5.68 🎛 三段切換＋📊 一頁總覽（跟 SortCut 網頁同一份）
             msw = ('<div class="msw" id="msw" data-m="fc" role="tablist" aria-label="切換"><i class="msw-k"></i>' + ''.join(
                 f'<button type="button" role="tab" data-m="{k}" class="{"on" if k == "fc" else ""}" title="{n}：{t}"><b>{ic}</b><span>{n}</span></button>'
-                for k, ic, n, t in (('vs', '🎬', 'VideoSift', '10 秒剪輯、分級'), ('fc', '🗂', 'FileCompare', '16 格分類整理'), ('h265', '🗜', 'H265', 'SSIM 轉檔瘦身'))) + '</div>')
+                for k, ic, n, t in DZ.MODES) + '</div>')
             h = h.replace('<header><div class="bar"><div class="logo">', '<header><div class="bar">' + msw + '<div class="logo" style="margin-left:10px">', 1)
             back += ('<style>' + DZ.CSS + 'header .bar .msw{margin-right:4px}@media (max-width:620px){header .bar .logo{display:none}header .bar>.msw{width:100%!important}#sysFab .lvb{height:auto;padding:4px 9px;margin:0;color:var(--lc)!important;border-color:var(--lc)!important}#sysFab .lvb .lvbars{display:none}}</style><script>' + DZ.JS +
                      "(function(){try{const T=TABS.find(t=>t[0]==='home');if(T){const old=T[2];window.dzFull=()=>old(false);"

@@ -342,7 +342,7 @@ class WebServer:
         try: return fn(req)
         finally:
             dt = time.time() - t0
-            if dt > 3 and name not in ('fc_thumb', 'vc_thumb', 'vc_img', 'play', 'update_up', 'update', 'report'):
+            if dt > 3 and name not in ('fc_thumb', 'vc_thumb', 'vc_img', 'jpg_img', 'play', 'update_up', 'update', 'report'):
                 try: self.E().log.w(f'⏱ 手機網頁比較慢：{name}　{dt:.1f} 秒')         # 找「畫面空白／很慢」用（V0.2.59）
                 except Exception: pass
 
@@ -1102,6 +1102,31 @@ class WebServer:
         try:
             g = E.vc.grid(int(req.q('id', '0') or 0), build=False); p = (g.get('sheets') or [])[int(req.q('s', '0') or 0)]
             return Resp(200, Path(p).read_bytes(), 'image/jpeg', {'Cache-Control': 'private, max-age=3600'})
+        except Exception: return Resp(404, b'no image', 'text/plain')
+
+    def api_jpg(self, req):
+        """🖼 JPG 圖片快速分類（V0.6.71）：dirs（選資料夾）／st（讀到哪、清單）／items（名字、分到哪）／load（開始篩選）／tag（記下分類）／move（▶ 開始移動）／stop."""
+        import fc_jpg as J
+        E = self.E()
+        if req.method == 'GET':
+            a = req.q('a', 'st')
+            if a == 'dirs': return jresp(J.dirs(req.q('p', '')))
+            if a == 'items': return jresp({'ok': True, 'items': J.items(E, [x for x in req.q('ids', '').split(',') if x.strip().isdigit()])})
+            if a == 'pend': return jresp({'ok': True, 'n': len(J.pending(E, req.q('folder', ''))), 'mv': {k: v for k, v in E.vc.mv.items() if k != 'err'}})
+            return jresp(J.state(E, req.q('ids', '') == '1'))
+        d = req.json() or {}; a = d.get('a')
+        if a == 'load': return jresp(J.load(E, d.get('folder', ''), d.get('flt', 'todo'), d.get('order', 'path')))
+        if a == 'tag': return jresp(E.vc.tag(int(d.get('id') or 0), int(d.get('cat') or 0)))
+        if a == 'move': return jresp(J.move(E, d.get('folder', '')))
+        if a == 'stop': E.vc.mv['cancel'] = True; return jresp({'ok': True, 'message': '停止中…'})
+        return jresp({'ok': False, 'message': '不認得的動作'}, 400)
+
+    def api_jpg_img(self, req):
+        import fc_jpg as J
+        try: p, ct = J.img_path(self.E(), int(req.q('id', '0') or 0), int(req.q('w', '1600') or 1600))
+        except Exception: p, ct = None, ''
+        if not p: return Resp(404, b'no image', 'text/plain')
+        try: return Resp(200, Path(p).read_bytes(), ct, {'Cache-Control': 'private, max-age=86400'})
         except Exception: return Resp(404, b'no image', 'text/plain')
 
     def api_vc_tag(self, req):
