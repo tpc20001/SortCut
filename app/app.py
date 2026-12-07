@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.6.75'
+APP_VERSION = '0.6.76'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -4594,8 +4594,9 @@ class RSplitPage(QWidget):
         if j_ >= 0: self.mode.setCurrentIndex(j_)
         for i, cb in enumerate((self.src, self.t1, self.t2)):
             cb.blockSignals(True); cb.clear()
+            if cb is self.t2: cb.addItem('—（不用第二顆，全部搬到 ①）', '-')                 # V0.6.76 整顆搬到另一顆就好
             for d in self._D: cb.addItem(f"{d['X']}:（{d['label'] or '沒有名稱'}）用了 {fmt_b(d['used'])}／{fmt_b(d['total'])}・剩 {fmt_b(d['free'])}", d['X'])
-            w_ = V[cb] or (want[i] if i < len(want) else '') or (big[i - 1] if 0 < i <= len(big) else '')
+            w_ = V[cb] or (want[i] if i < len(want) else ('-' if i == 2 and P.get('tgts') else '')) or (big[i - 1] if 0 < i <= len(big) else '')
             j = cb.findData(w_)
             if j >= 0: cb.setCurrentIndex(j)
             cb.blockSignals(False)
@@ -4606,16 +4607,15 @@ class RSplitPage(QWidget):
         if self.t1.currentData() == S:
             for j in range(self.t1.count()):
                 if self.t1.itemData(j) != S: self.t1.setCurrentIndex(j); break
-        if self.t2.currentData() in (S, self.t1.currentData()):
-            for j in range(self.t2.count()):
-                if self.t2.itemData(j) not in (S, self.t1.currentData()): self.t2.setCurrentIndex(j); break
+        if self.t2.currentData() in (S, self.t1.currentData()): self.t2.setCurrentIndex(max(0, self.t2.findData('-')))
 
     def _plan(self):
         S, A, B = self.src.currentData(), self.t1.currentData(), self.t2.currentData()
-        if not (S and A and B) or len({S, A, B}) != 3: return QMessageBox.information(self, '選硬碟', '來源和兩顆目的要是三顆不同的硬碟')
-        self.b_plan.setEnabled(False); self.b_plan.setText('🔍 計算中…（檔案多要等一下）'); ENG.log.w(f'🚚 電腦按了「先算一下」：{S}: → {A}: ＋ {B}:')
+        if B == '-': B = ''
+        if not (S and A) or len({x for x in (S, A, B) if x}) != len([x for x in (S, A, B) if x]): return QMessageBox.information(self, '選硬碟', '來源和目的要是不同的硬碟')
+        self.b_plan.setEnabled(False); self.b_plan.setText('🔍 計算中…（檔案多要等一下）'); ENG.log.w(f'🚚 電腦按了「先算一下」：{S}: → {A}:' + (f' ＋ {B}:' if B else '（只搬到一顆）'))
         M = self.mode.currentData() or 'auto'
-        bg(lambda: self.o().plan(S, [A, B], M), self._planned, lambda ex: self._planned({'ok': False, 'message': str(ex)}))
+        bg(lambda: self.o().plan(S, [A, B] if B else [A], M), self._planned, lambda ex: self._planned({'ok': False, 'message': str(ex)}))
 
     def _planned(self, r):
         self.b_plan.setEnabled(True); self.b_plan.setText('🔍 先算一下怎麼分（只讀，不會動檔案）')
