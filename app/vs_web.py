@@ -611,6 +611,18 @@ class WebServer:
             except Exception: pass
         self._ui(go)
 
+    def api_bdcmp(self, req):
+        """V0.6.77 🔁 兩邊比對（舊資料包 vs 硬碟，只比檔名＋大小）：GET 看；POST {a: start|stop|del}."""
+        import vs_bdcmp as BD
+        E = self.E()
+        if req.method == 'GET':
+            return jresp(BD.view(E, req.q('kind', ''), req.q('top', ''), int(req.q('off', '0') or 0), int(req.q('lim', '200') or 200), req.q('q', '')))
+        d = req.json() or {}; a = d.get('a')
+        if a == 'start': return jresp(BD.start(E, d.get('left'), d.get('right')))
+        if a == 'stop': return jresp(BD.stop(E))
+        if a == 'del': return jresp(BD.delete(E, d.get('kinds') or ['same'], d.get('top') or ''))
+        return jresp({'ok': False, 'message': '不認得的動作'}, 400)
+
     def api_rsplit(self, req):
         """V0.5.85 🚚 R 碟清空搬移：GET 看進度；POST {a: plan|start|pause|resume|reset, src, t1, t2}."""
         import vs_rsplit as RS

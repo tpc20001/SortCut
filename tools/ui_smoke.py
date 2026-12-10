@@ -128,6 +128,20 @@ def main():
         if not r_.get('ok') or next(c for c in P.cats if c['id'] == a0)['color'] != '#ff7a00': raise RuntimeError('JPG：換顏色沒成功')
         print(f"  🖼 分類順序：{[c['name'] for c in P.cats]}", flush=True)
     step('🖼 JPG 圖片快速分類', jpg)
+    def bdc():                                                                  # V0.6.77 🔁 兩邊比對
+        import vs_bdcmp as BD
+        d = Path(tempfile.mkdtemp()); (d / 'L' / 'a').mkdir(parents=True); (d / 'R' / 'x').mkdir(parents=True)
+        for i in range(10):
+            (d / 'L' / 'a' / f'f{i}.mp4').write_bytes(os.urandom(1000 + i))
+            if i < 7: (d / 'R' / 'x' / f'f{i}.mp4').write_bytes((d / 'L' / 'a' / f'f{i}.mp4').read_bytes())
+        A.ENG.cfg.set('bdcmp_ui', {'left': str(d / 'L'), 'right': str(d / 'R')}); w._page(76); pump(0.5); w.bdp._go()
+        for _ in range(50):
+            pump(0.2)
+            if not BD._job(A.ENG)['run']: break
+        w.bdp.refresh(True); pump(0.5); shot(w, 'bdcmp'); j = BD.view(A.ENG)
+        print(f"  🔁 兩邊比對：{j.get('pct_n')}%", flush=True)
+        if j.get('pct_n') != 70.0: raise RuntimeError(f"兩邊比對應該 70%，得到 {j.get('pct_n')}")
+    step('🔁 兩邊比對', bdc)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的
         import cProfile, pstats, io
         w._page(0); pump(2.0); pr = cProfile.Profile(); c0 = time.process_time(); pr.enable(); pump(10.0); pr.disable()

@@ -991,7 +991,7 @@ const TOOLS=[['重複與相似',[['dupes','🔍','找重複的影片','大小一
   ['整理',[['rand','🎲','隨機抽一部沒看過的','不知道從哪部開始'],['stats','📊','整理成果統計','省了多少空間、每天分級幾部'],['health','🩺','影片庫健康檢查','壞掉、超短、沒畫面的']]],
   ['HotZone',[['hz','🔥','HotZone','搬檔佇列、熱區、索引、硬碟協調員']]],
   ['🆕 新功能',[['report','📈','分級報表','今天／7 天分級、剪輯、省下的空間、14 天長條圖'],['cre','👥','依作者／主播','從檔名猜作者：每個人幾部、分級了多少'],['sched','🕑','背景工作時段','轉檔、預覽圖…只在幾點到幾點做'],['csv','📤','清單匯出 CSV','檔案總管目前的資料夾＋篩選，存成 Excel 表格'],['space','💽','硬碟空間地圖','每顆硬碟 S／A／E／F／未分級 各佔多少、還剩多少'],['empty','🧹','空資料夾清理','找出一個檔都沒有的資料夾，勾選刪掉'],['week','📆','每週回顧','這 7 天分了幾部（跟前 7 天比）、上傳、剪輯、省下的空間'],['unplug','🔌','拔硬碟前看一下','每顆硬碟現在有沒有在讀寫，✅ 才拔'],['bmall','🔖','所有時間書籤','每部影片標的書籤一次列出，一按從那裡開始播'],['spr','⏱','分級衝刺','倒數 10～45 分鐘專心分級，看分了幾部、有沒有破紀錄'],['upb','📋','上傳看板','還沒傳 → 排隊中 → 今天傳好的，一按排進複製'],['upold','🧺','清理上傳資料夾','上傳資料夾裡放很久的複本丟到資源回收筒'],['mon','📅','依月份','每個月幾部、分級了多少，點一下只看那個月'],['pcs','🖥','硬碟在哪台電腦','每顆硬碟的紀錄最後是哪台電腦寫的'],['rule','⚡','規則分級','還沒分級的，用條件一次標好（可預覽、可復原）'],['flow','🚀','建議的新流程','怎麼把這些新功能串起來用（一步一步）'],['find','⌘','快速找','打幾個字找影片、資料夾、功能（跟電腦 Ctrl+K 一樣）'],['fprog','📂','各資料夾分級進度','哪個資料夾還有最多可以審的，點了直接去'],['chk','🩺','新功能自我檢查','資料庫、設定、上傳資料夾有沒有問題']]],
-  ['電腦',[['rsplit','🚚','多步搬硬碟（D⇄H）','照順序搬：A 選的 → C、A 剩下 → B、B 原本的 → A；看進度、暫停、搬的時候冷凍'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
+  ['電腦',[['bdcmp','🔁','兩邊比對（舊資料包 vs 硬碟）','左邊一包舊資料（例如百度網盘下載的）、右邊現在的硬碟：只比檔名＋大小，看幾 % 已經有了；右邊有的可以一鍵刪左邊'],['rsplit','🚚','多步搬硬碟（D⇄H）','照順序搬：A 選的 → C、A 剩下 → B、B 原本的 → A；看進度、暫停、搬的時候冷凍'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
 const TLAB={unplug:'unplug_check',bmall:'bookmarks',week:'weekly',spr:'sprint',upb:'copy_to',upold:'copy_to',find:'cmdk',fprog:'folder_prog',rule:'rules',report:'report',cre:'creators',sched:'bg_sched',csv:'list_csv',space:'space_map',empty:'empty_dirs',mon:'months',pcs:'pc_overview'};   // V0.2.53 🆕 工具對應的實驗開關
 function labOn(k){return !!(S.state&&S.state.lab&&S.state.lab[k])}
 function toolName(k){for(const [,L] of TOOLS)for(const x of L)if(x[0]===k)return x[1]+' '+x[2];return '工具'}
@@ -1060,6 +1060,47 @@ function mqPanel(j,D){const Q=j.mq||{},M=j.mqs||{},FZ=j.freeze||{},st=Q.state||'
     if(st==='swap')h+=`<button class="rsGo" data-mq="mq_swapped">✔ 代號換好了</button>`;
     if(st!=='run')h+=`<button class="pill" data-mq="mq_cancel" style="width:100%;margin-top:6px">✖ 取消這個計畫（搬好的不會變回去）</button>`}
   return h+'</div>'}
+async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=LS.get('bdc',{left:'',right:'',kind:'',top:''});let off=0,q='',T=null;   // V0.6.77 🔁 兩邊比對：舊資料包（左）vs 硬碟（右），只比檔名＋大小
+  const K={same:['✅','右邊有（同名同大小）','#2ecc71'],gone:['🗑','右邊以前有、已經刪掉的','#f0ad4e'],only:['❓','只有左邊有','#e5484d']};
+  const save=()=>LS.set('bdc',B);
+  const pick=w=>addRoot(B[w]||'',{title:w==='left'?'⬅ 左邊：舊資料包（例如百度網盘下載的那包）':'➡ 右邊：現在的硬碟（例如 O:\\）',ok:p=>{B[w]=p;save();draw()}});
+  const bar=(t,v,tt)=>{const s=KS=>KS.reduce((a,k)=>a+(v[k]?v[k][1]:0),0),all=s(['same','gone','only'])||1;return `<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line)">${['same','gone','only'].map(k=>`<i title="${K[k][1]}" style="width:${100*(v[k]?v[k][1]:0)/all}%;background:${K[k][2]}"></i>`).join('')}</div>`};
+  async function draw(){if(!$('#tb'))return clearInterval(T);const j=await api(U('/api/bdcmp',{kind:B.kind||'',top:B.top||'',off,lim:200,q}));if(!$('#tb'))return;
+    const D=j.del,busy=j.run||(D&&D.run);
+    let h=`<div class="si rsCardB"><div class="mu" style="font-size:12.5px;margin-bottom:6px">只比 <b>檔名＋大小</b>（最快，不讀內容）。右邊<b>只讀</b>、絕對不動。</div>
+     <div class="rsRow"><label>⬅ 左邊（舊資料包）</label><button class="pill" id="bdL" style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${B.left?'📂 '+esc(B.left):'選資料夾…'}</button></div>
+     <div class="rsRow"><label>➡ 右邊（現在的硬碟）</label><button class="pill" id="bdR" style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${B.right?'💽 '+esc(B.right):'選硬碟…'}</button></div>
+     <div class="row" style="gap:6px;margin-top:6px">${j.run?`<button class="pill er" id="bdStop" style="flex:1">⏹ 停</button>`:`<button class="pill acc" id="bdGo" style="flex:1"${busy?' disabled':''}>🔁 開始比對</button>`}</div>
+     ${j.msg?`<div class="mu" style="margin-top:6px">${j.run?'⏳ ':''}${esc(j.msg)}</div>`:''}</div>`;
+    if(j.tot){const t=j.tot,big=j.pct_b>=70;
+      h+=`<div class="si rsCardB"><div class="row" style="align-items:baseline;gap:10px"><b style="font-size:34px;color:${big?'#2ecc71':'#f0ad4e'}">${j.pct_b}%</b><span>的容量右邊已經有（同名同大小）</span></div>
+       <div class="mu" style="font-size:12.5px;margin:2px 0 8px">算數量是 ${j.pct_n}%；連「以前刪掉的」一起算：容量 ${j.pct_b_g}%、數量 ${j.pct_n_g}%</div>${bar('',t)}
+       <div style="margin-top:8px">${['same','gone','only'].map(k=>`<button class="mi" data-k="${k}" style="text-align:left${B.kind===k?';outline:2px solid '+K[k][2]:''}">${K[k][0]} ${K[k][1]}　<b>${N(t[k][0])}</b> 個・${fmtB(t[k][1])}</button>`).join('')}</div>
+       <div class="mu" style="font-size:12px;margin-top:6px">左邊 ${N(j.nl)} 個檔・右邊 ${N(j.nr)} 個檔・比了 ${j.sec} 秒・${esc(j.left)} ⇄ ${esc(j.right)}</div>
+       ${big?`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(46,204,113,.12);border:1px solid #2ecc71">✔ 超過七成：這包大部分右邊已經有了。</div>`:''}
+       <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill wa" id="bdDel"${busy?' disabled':''}>🗑 刪左邊「✅ 右邊有」的（${N(t.same[0])} 個・${fmtB(t.same[1])}）</button><button class="pill" id="bdDelG"${busy||!t.gone[0]?' disabled':''}>＋ 連「🗑 以前刪掉的」也刪</button></div>
+       ${D?`<div class="mu" style="margin-top:6px">${D.run?'⏳ ':''}${esc(D.msg||'')}</div>`:''}</div>`;
+      h+=`<div class="si rsCardB"><b>📁 每個資料夾（左邊最外層）</b><div class="mu" style="font-size:12px">點一下只看那個資料夾的清單</div>${(j.top||[]).map(([n,v])=>{const a=v.same[1]+v.gone[1]+v.only[1]||1;return `<button class="mi" data-top="${esc(n)}" style="display:block;text-align:left${B.top===n?';outline:2px solid #2f9bff':''}"><div class="row"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n)}</span><b>${Math.round(100*v.same[1]/a)}%</b><span class="mu" style="margin-left:6px">${fmtB(a)}</span></div>${bar('',v)}</button>`}).join('')}</div>`;
+      h+=`<div class="si rsCardB"><div class="row" style="gap:6px"><b class="grow">📄 清單${B.kind?'：'+K[B.kind][0]+' '+K[B.kind][1]:''}${B.top?'・📁 '+esc(B.top):''}（${N(j.count)}）</b>${B.kind||B.top?`<button class="pill" id="bdClr">✕ 全部</button>`:''}</div>
+       <input id="bdQ" placeholder="🔍 找檔名" value="${esc(q)}" style="width:100%;margin:6px 0">
+       ${(j.rows||[]).map(r=>`<div style="padding:4px 0;border-bottom:1px solid var(--line);font-size:12.5px;word-break:break-all">${K[r[2]][0]} ${esc(r[0])}<span class="mu">　${fmtB(r[1])}${r[3]&&r[3]!==r[0]?'　→ 右邊 '+esc(r[3]):''}</span></div>`).join('')}
+       <div class="row" style="gap:6px;margin-top:6px">${off?`<button class="pill" id="bdPrev">◀ 上一頁</button>`:''}<span class="grow"></span>${off+200<j.count?`<button class="pill" id="bdNext">下一頁 ▶</button>`:''}</div></div>`}
+    tb.innerHTML=h;
+    const qi=$('#bdQ');if(qi)qi.onchange=()=>{q=qi.value.trim();off=0;draw()};
+    clearInterval(T);if(busy)T=setInterval(()=>{if(!$('#tb'))return clearInterval(T);draw()},1500)}
+  tb.onclick=async e=>{const b=e.target.closest('button');if(!b)return;
+    if(b.id==='bdL')return pick('left');if(b.id==='bdR')return pick('right');
+    if(b.id==='bdGo'){if(!B.left||!B.right)return toast('左邊、右邊都要選');const r=await api('/api/bdcmp',{a:'start',left:B.left,right:B.right});toast(r.message||'');off=0;B.kind='';B.top='';save();return draw()}
+    if(b.id==='bdStop'){await api('/api/bdcmp',{a:'stop'});return draw()}
+    if(b.dataset.k){B.kind=B.kind===b.dataset.k?'':b.dataset.k;off=0;save();return draw()}
+    if(b.dataset.top!=null){B.top=B.top===b.dataset.top?'':b.dataset.top;off=0;save();return draw()}
+    if(b.id==='bdClr'){B.kind='';B.top='';off=0;save();return draw()}
+    if(b.id==='bdPrev'){off=Math.max(0,off-200);return draw()}if(b.id==='bdNext'){off+=200;return draw()}
+    if(b.id==='bdDel'||b.id==='bdDelG'){const g=b.id==='bdDelG';const ks=g?['same','gone']:['same'];
+      if(!confirm(`永久刪掉左邊${B.top?'「'+B.top+'」裡':''}${g?'「✅ 右邊有」和「🗑 以前刪掉的」':'「✅ 右邊有」'}的檔？\n\n• 不經過資源回收筒（為了空出空間）\n• ✅ 的每個檔會順手抽查頭中尾跟右邊一樣才刪，對不上的留著\n• 「❓ 只有左邊有」的絕對不刪\n• 右邊完全不動`))return;
+      if(g&&prompt('「🗑 以前刪掉的」右邊已經沒有了，刪了就真的沒了。確定請打：刪除')!=='刪除')return toast('沒有刪');
+      const r=await api('/api/bdcmp',{a:'del',kinds:ks,top:B.top||''});toast(r.message||'',5000);return draw()}};
+  draw()}
 async function tRsplit(){const tb=$('#tb');let arm=0,sel=null,lastJ=null;   // V0.5.85 🚚 R 碟清空搬移（V0.5.87 速度拉桿、🧠 智能、每個檔的進度）
   const dopt=(D,v,ex)=>D.filter(d=>!ex.includes(d.X)).map(d=>`<option value="${d.X}"${d.X===v?' selected':''}>${d.X}:${d.label?' '+esc(d.label):''}　已用 ${fmtB(d.used)}／${fmtB(d.total)}・剩 ${fmtB(d.free)}</option>`).join('');
   const N=n=>(+n||0).toLocaleString(),SP=b=>fmtB(b)+'/s',sec=s=>{s=Math.round(s||0);return s<60?s+' 秒':s<3600?Math.floor(s/60)+' 分 '+(s%60)+' 秒':rsT(s)};
@@ -1268,7 +1309,7 @@ function toolUse(k){try{const U_=LS.get('toolUse',{})||{};const now=Date.now();c
 function topTools(n){const U_=LS.get('toolUse',{})||{},now=Date.now(),M={};TOOLS.forEach(g=>g[1].forEach(x=>M[x[0]]=x));
   return Object.entries(U_).filter(([k])=>M[k]).map(([k,o])=>[k,o.n*Math.pow(.5,(now-o.t)/(14*864e5))]).filter(x=>x[1]>.6).sort((a,b)=>b[1]-a[1]).slice(0,n).map(([k])=>M[k])}
 function viewTool(k){toolUse(k);V().innerHTML=`<div class="tlh"><button class="back" onclick="history.back()">‹</button><b>${toolName(k)}</b>${k==='ops'?'<a class="pill" href="/fc/?go=tool:ops" style="margin-left:auto;text-decoration:none">🧾 整理的操作紀錄 ›</a>':''}</div><div id="tb"></div>`;
-  const fn=({unplug:tUnplug,bmall:tBmAll,week:tWeek,spr:tSpr,upb:tUpB,upold:tUpOld,flow:tFlow,find:tFind,fprog:tFprog,chk:tChk,rule:tRule,report:tReport,cre:tCre,sched:tSched,csv:tCsv,space:tSpace,empty:tEmpty,mon:tMon,pcs:tPcs,learn:tLearn,hz:tHz,dupes:tDupes,sim:tSim,like:tLike,stats:tStats,health:tHealth,conv:tConv,ops:tOps,log:tLog,upd:tUpd,rsplit:tRsplit,explore:tExplore})[k];if(fn)fn()}
+  const fn=({unplug:tUnplug,bmall:tBmAll,week:tWeek,spr:tSpr,upb:tUpB,upold:tUpOld,flow:tFlow,find:tFind,fprog:tFprog,chk:tChk,rule:tRule,report:tReport,cre:tCre,sched:tSched,csv:tCsv,space:tSpace,empty:tEmpty,mon:tMon,pcs:tPcs,learn:tLearn,hz:tHz,dupes:tDupes,sim:tSim,like:tLike,stats:tStats,health:tHealth,conv:tConv,ops:tOps,log:tLog,upd:tUpd,rsplit:tRsplit,bdcmp:tBdcmp,explore:tExplore})[k];if(fn)fn()}
 let LG=[];
 function showGroups(G,sim,msg){LG=G;const el=$('#tres');if(!el)return;$('#lmsg')&&($('#lmsg').textContent=msg||'');
   el.innerHTML=G.length?`<div class="row" style="margin:8px 0"><button class="pill wa" onclick="keepBig()">🏷 每組只留最大的：其他標 F</button></div>`+G.map((g,gi)=>`<div class="panel"><div class="mu">第 ${gi+1} 組</div><div class="list">${g.map(x=>`<div class="it" onclick="openFile(${x.id})">

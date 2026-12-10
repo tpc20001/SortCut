@@ -1,0 +1,217 @@
+"""🔁 兩邊比對（V0.6.77，不准 import Qt；電腦版、手機共用）.
+
+左邊＝一包舊資料（例如百度網盘整包下載下來的資料夾），右邊＝現在的硬碟（例如 O:\\）。
+看左邊每個檔「右邊是不是已經有了」：
+  ✅ same   右邊有同名、同大小的檔
+  🗑 gone   右邊沒有，但 SortCut／整理以前看過同名同大小的（已經刪掉的）
+  ❓ only   只有左邊有
+只比「檔名＋大小」（使用者：最快、七成以上對得上就確定）；內容像不像以後再說。
+刪左邊時：✅ 每個檔順手抽查頭中尾各 64 KB 跟右邊那個一樣才刪（保險、很快）；🗑 沒有東西可以比，要另外勾才刪。
+只讀右邊、絕不動右邊。
+"""
+import json, os, threading, time
+
+CHUNK = 65536
+SKIP_DIRS = {'$recycle.bin', 'system volume information', 'recycler', 'msocache', '$windows.~bt', '$windows.~ws', 'config.msi'}
+KINDS = ('same', 'gone', 'only')
+
+
+def _job(E):
+    return E.__dict__.setdefault('_bdc', {'run': False, 'stage': '', 'msg': '', 'n': 0, 'gen': 0, 'del': None})
+
+
+def _path(E):
+    return os.path.join(str(E.data), 'bdcmp.json')
+
+
+def load_res(E):
+    J = _job(E)
+    if J.get('res') is None:
+        try: J['res'] = json.load(open(_path(E), encoding='utf-8'))
+        except Exception: J['res'] = None
+    return J.get('res')
+
+
+def _walk(root, J, gen, label):
+    """(相對路徑, 大小, 修改時間)；跳過系統資料夾."""
+    out = []; stack = ['']; last = 0
+    while stack:
+        if J['gen'] != gen: return None
+        rel_d = stack.pop()
+        try: it = list(os.scandir(os.path.join(root, rel_d) if rel_d else root))
+        except Exception: continue
+        for e in it:
+            rel = os.path.join(rel_d, e.name) if rel_d else e.name
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    if e.name.lower() not in SKIP_DIRS: stack.append(rel)
+                    continue
+                if not e.is_file(follow_symlinks=False): continue
+                st = e.stat(follow_symlinks=False); out.append((rel, st.st_size, st.st_mtime))
+            except Exception: continue
+        if time.time() - last > 0.5: last = time.time(); J['n'] = len(out); J['msg'] = f'讀{label}：{len(out):,} 個檔…'
+    return out
+
+
+def _history(E):
+    """以前看過的（名字小寫, 大小）：SortCut 的影片紀錄（含不見了的）、操作紀錄、整理的紀錄."""
+    H = set()
+    try:
+        for n, s in E.db.q('SELECT name, size FROM files WHERE size>0'): H.add((str(n).lower(), int(s)))
+    except Exception: pass
+    try:
+        for n, s in E.db.q('SELECT name, size FROM oplog WHERE size>0'): H.add((str(n).lower(), int(s)))
+    except Exception: pass
+    try:
+        import sys
+        F = sys.modules.get('fc_app'); FE = getattr(F, 'ENG', None) if F else None
+        if FE is not None:
+            for p, s in FE.db.q('SELECT path, size FROM files WHERE size>0'): H.add((os.path.basename(str(p)).lower(), int(s)))
+    except Exception: pass
+    return H
+
+
+def start(E, left, right):
+    left = os.path.normpath(str(left or '').strip()); right = os.path.normpath(str(right or '').strip())
+    if os.name == 'nt':
+        if len(left) == 2 and left[1] == ':': left += '\\'
+        if len(right) == 2 and right[1] == ':': right += '\\'
+    if not os.path.isdir(left) or not os.path.isdir(right): return {'ok': False, 'message': '左邊、右邊都要選一個存在的資料夾'}
+    nl, nr = os.path.normcase(left).rstrip('\\/'), os.path.normcase(right).rstrip('\\/')
+    if nl == nr or nl.startswith(nr + os.sep) or nr.startswith(nl + os.sep): return {'ok': False, 'message': '左邊和右邊不能是同一個，也不能一個包住另一個'}
+    J = _job(E)
+    if J['run']: return {'ok': False, 'message': '已經在比了'}
+    J.update(run=True, stage='walk', msg='開始…', n=0, gen=J['gen'] + 1, left=left, right=right, t0=time.time())
+    threading.Thread(target=_run, args=(E, left, right, J['gen']), name='VsBdCmp', daemon=True).start()
+    E.log.w(f'🔁 兩邊比對：開始 左={left} 右={right}')
+    return {'ok': True, 'message': '開始比對（只讀，不會動任何檔）'}
+
+
+def _run(E, left, right, gen):
+    J = _job(E)
+    try:
+        L = _walk(left, J, gen, '左邊')
+        if L is None: return
+        J['nl'] = len(L)
+        R = _walk(right, J, gen, '右邊')
+        if R is None: return
+        J['msg'] = '比對中…'; J['stage'] = 'match'
+        by_ns = {}
+        for rel, sz, _mt in R: by_ns.setdefault((os.path.basename(rel).lower(), sz), rel)
+        H = _history(E); rows = []
+        for rel, sz, mt in sorted(L, key=lambda x: x[0].lower()):
+            nm = os.path.basename(rel).lower(); m = by_ns.get((nm, sz)); k = 'same'
+            if m is None: k = 'gone' if (nm, sz) in H else 'only'
+            rows.append([rel, sz, k, m or ''])
+        res = {'left': left, 'right': right, 't': time.time(), 'sec': round(time.time() - J['t0']), 'nl': len(L), 'nr': len(R), 'rows': rows}; _summ(res)
+        if J['gen'] != gen: return
+        tmp = _path(E) + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False)
+        os.replace(tmp, _path(E)); J['res'] = res
+        J['msg'] = f"比完了：{res['pct_b']}% 的容量右邊已經有（{time.time() - J['t0']:.0f} 秒）"
+        E.log.w(f"🔁 兩邊比對：左 {len(L):,} 個、右 {len(R):,} 個；同名同大小 {tot['same'][0]:,}、以前刪過 {tot['gone'][0]:,}、只有左邊 {tot['only'][0]:,}；容量 {res['pct_b']}%")
+    except Exception as ex:
+        J['msg'] = f'比對失敗：{ex}'; E.log.err('🔁 兩邊比對')
+    finally:
+        if J['gen'] == gen: J['run'] = False; J['stage'] = ''
+
+
+def _summ(res):
+    """總表、比例、每個最外層資料夾（刪完重算）."""
+    tot = {k: [0, 0] for k in KINDS}; top = {}
+    for rel, sz, k, _m in res['rows']:
+        tot[k][0] += 1; tot[k][1] += sz
+        t_ = rel.split(os.sep)[0] if os.sep in rel else '（最外層的檔）'
+        d = top.setdefault(t_, {k_: [0, 0] for k_ in KINDS}); d[k][0] += 1; d[k][1] += sz
+    n = len(res['rows']) or 1; b = sum(v[1] for v in tot.values()) or 1
+    res.update(tot=tot, nl=len(res['rows']), pct_n=round(100 * tot['same'][0] / n, 1), pct_b=round(100 * tot['same'][1] / b, 1),
+               pct_n_g=round(100 * (tot['same'][0] + tot['gone'][0]) / n, 1), pct_b_g=round(100 * (tot['same'][1] + tot['gone'][1]) / b, 1),
+               top=sorted(([k_, v] for k_, v in top.items()), key=lambda x: -sum(y[1] for y in x[1].values())))
+
+
+def stop(E):
+    J = _job(E); J['gen'] += 1; J['run'] = False; J['stage'] = ''; J['msg'] = '停了'
+    D = J.get('del')
+    if D: D['stop'] = True
+    return {'ok': True, 'message': '停了'}
+
+
+def view(E, kind='', top='', off=0, lim=200, q=''):
+    """畫面要的：進度、總表、每個最外層資料夾的比例、清單（一頁一頁）."""
+    J = _job(E); R = load_res(E)
+    out = {'ok': True, 'run': J['run'], 'stage': J['stage'], 'msg': J['msg'], 'n': J.get('n', 0), 'del': {k: v for k, v in (J.get('del') or {}).items() if k != 'stop'} or None}
+    if not R: return out
+    out.update({k: R[k] for k in ('left', 'right', 't', 'sec', 'nl', 'nr', 'tot', 'pct_n', 'pct_b', 'pct_n_g', 'pct_b_g')}); out['top'] = R['top'][:300]
+    rows = R['rows']
+    if kind in KINDS: rows = [r for r in rows if r[2] == kind]
+    if top: rows = [r for r in rows if (r[0].split(os.sep)[0] if os.sep in r[0] else '（最外層的檔）') == top]
+    if q: q_ = q.lower(); rows = [r for r in rows if q_ in r[0].lower()]
+    out['count'] = len(rows); out['rows'] = rows[int(off):int(off) + max(1, min(1000, int(lim)))]
+    return out
+
+
+def _same(a, b, sz):
+    """頭、中、尾各 64 KB 一樣＝同一個檔（大小已經一樣）."""
+    try:
+        with open(a, 'rb') as fa, open(b, 'rb') as fb:
+            for pos in sorted({0, max(0, sz // 2 - CHUNK // 2), max(0, sz - CHUNK)}):
+                fa.seek(pos); fb.seek(pos)
+                if fa.read(CHUNK) != fb.read(CHUNK): return False
+        return True
+    except Exception: return False
+
+
+def delete(E, kinds=('same',), top=''):
+    """刪左邊：✅ 抽查內容跟右邊一樣才刪；🗑 要另外勾（沒有東西可以比）。永久刪（為了空出空間）、刪完清空資料夾."""
+    J = _job(E); R = load_res(E)
+    if J['run'] or (J.get('del') or {}).get('run'): return {'ok': False, 'message': '正在跑，等一下'}
+    if not R: return {'ok': False, 'message': '先比對'}
+    kinds = [k for k in kinds if k in ('same', 'gone')]
+    if not kinds: return {'ok': False, 'message': '沒有選要刪哪些'}
+    rows = [r for r in R['rows'] if r[2] in kinds and (not top or (r[0].split(os.sep)[0] if os.sep in r[0] else '（最外層的檔）') == top)]
+    if not rows: return {'ok': False, 'message': '沒有符合的檔'}
+    D = J['del'] = {'run': True, 'total': len(rows), 'done': 0, 'ok': 0, 'ok_b': 0, 'skip': 0, 'fail': 0, 'msg': '開始刪…', 'stop': False}
+    threading.Thread(target=_del_run, args=(E, R, rows, D), name='VsBdDel', daemon=True).start()
+    E.log.w(f"🔁 兩邊比對：開始刪左邊 {len(rows):,} 個（{','.join(kinds)}{'，只有 ' + top if top else ''}）")
+    return {'ok': True, 'message': f'開始刪 {len(rows):,} 個（✅ 每個順手抽查頭中尾跟右邊一樣才刪）'}
+
+
+def _del_run(E, R, rows, D):
+    left, right = R['left'], R['right']; dirs = set(); gone = set(); last = 0
+    try:
+        for rel, sz, k, m in rows:
+            if D['stop']: D['msg'] = '停了'; break
+            a = os.path.join(left, rel)
+            try:
+                if not os.path.isfile(a) or os.path.getsize(a) != sz: D['skip'] += 1; continue
+                if k == 'same':
+                    b = os.path.join(right, m)
+                    if not (os.path.isfile(b) and os.path.getsize(b) == sz and _same(a, b, sz)): D['skip'] += 1; continue
+                os.remove(a); D['ok'] += 1; D['ok_b'] += sz; dirs.add(os.path.dirname(a)); gone.add(rel)
+                try: E.oplog('bdcmp_del', src=a, size=sz, detail=f'兩邊比對：{k}' + (f'（右邊 {m}）' if m else ''))
+                except Exception: pass
+            except Exception as ex:
+                D['fail'] += 1; E.log.w(f'🔁 刪不掉 {a}：{ex}')
+            finally:
+                D['done'] += 1
+                if time.time() - last > 0.5: last = time.time(); D['msg'] = f"刪了 {D['ok']:,} 個（{D['ok_b'] / 1e9:.1f} GB）、跳過 {D['skip']:,}"
+        root_n = os.path.normcase(os.path.normpath(left))
+        for d in sorted(dirs, key=len, reverse=True):                                  # 刪完變空的資料夾一路往上清（不刪左邊最外層本身）
+            p = d
+            while os.path.normcase(os.path.normpath(p)) != root_n and os.path.normcase(p).startswith(root_n):
+                try: os.rmdir(p)
+                except OSError: break
+                p = os.path.dirname(p)
+        R['rows'] = [r for r in R['rows'] if r[0] not in gone]
+        _summ(R)
+        try:
+            tmp = _path(E) + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f: json.dump(R, f, ensure_ascii=False)
+            os.replace(tmp, _path(E))
+        except Exception: pass
+        D['msg'] = f"刪好了：{D['ok']:,} 個、空出 {D['ok_b'] / 1e9:.1f} GB；跳過 {D['skip']:,} 個（內容對不上或檔案變了，留著）" + (f"、失敗 {D['fail']:,}" if D['fail'] else '')
+        E.log.w('🔁 兩邊比對：' + D['msg'])
+    except Exception as ex:
+        D['msg'] = f'刪到一半出錯：{ex}'; E.log.err('🔁 兩邊比對刪檔')
+    finally:
+        D['run'] = False
