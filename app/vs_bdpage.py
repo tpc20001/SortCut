@@ -1,5 +1,5 @@
 """🔁 兩邊比對：電腦版畫面（V0.6.77）。比對、刪檔都在 vs_bdcmp（手機同一套）."""
-import os
+import os, time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QTableWidget, QTableWidgetItem, QHeaderView,
@@ -39,6 +39,7 @@ class BdCmpPage(QWidget):
         for k, (a, b) in K.items():
             c = QCheckBox(f'{a} {b}'); c.setChecked(True); c.setStyleSheet(f'QCheckBox{{color:{COL[k]};font-weight:700}}'); c.toggled.connect(lambda _on: self.rebuild()); r3.addWidget(c); self.ck[k] = c
         r3.addStretch(1); self.b_csv = QPushButton('📤 匯出清單（CSV）'); r3.addWidget(self.b_csv); self.b_csv.clicked.connect(self._csv)
+        self.b_rep = QPushButton('📚 之前的報告'); r3.addWidget(self.b_rep); self.b_rep.clicked.connect(self._reports)   # V0.6.92
         self.tr = QTreeWidget(); self.tr.setHeaderLabels(['名稱', '大小', '個數', '右邊對到的']); self.tr.setColumnWidth(0, 520); self.tr.setColumnWidth(1, 100); self.tr.setColumnWidth(2, 70)
         self.tr.setContextMenuPolicy(Qt.CustomContextMenu); self.tr.customContextMenuRequested.connect(self._menu)
         self.tr.itemExpanded.connect(self._expand); self.tr.itemDoubleClicked.connect(lambda it, _c: self._open(it, 'open')); v.addWidget(self.tr, 1)
@@ -46,6 +47,17 @@ class BdCmpPage(QWidget):
         self.b_l.clicked.connect(lambda: self._pick('left')); self.b_r.clicked.connect(lambda: self._pick('right')); self.b_go.clicked.connect(self._go)
         self.b_del.clicked.connect(lambda: self._del(False)); self.b_delg.clicked.connect(lambda: self._del(True))
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1500); self._sig = None; self._tops = None
+
+    def _reports(self):
+        """V0.6.92 之前的報告：選一份打開."""
+        import vs_bdcmp as BD
+        from PySide6.QtWidgets import QMenu
+        R = BD.reports(self.E); m = QMenu(self)
+        if not R: m.addAction('（還沒有，比完一次就會留一份）').setEnabled(False)
+        for x in R:
+            m.addAction(f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(x['t'] or 0))}　{x['pct_b']}%　{x['left']} ⇄ {x['right']}",
+                        lambda rid=x['id']: (self.win.msg(BD.open_report(self.E, rid).get('message', ''), 4000), self.refresh(True)))
+        m.exec(self.b_rep.mapToGlobal(self.b_rep.rect().bottomLeft()))
 
     def _c(self):
         return dict(self.E.cfg.get('bdcmp_ui') or {})
@@ -85,7 +97,8 @@ class BdCmpPage(QWidget):
                          + ('　<b style="color:#2ecc71">✔ 超過七成</b>' if j['pct_b'] >= 70 else '')
                          + f"<br><span style='color:#8a94a3'>數量 {j['pct_n']}%；連以前刪掉的 {j['pct_n_g']}%；再加 🔄 轉過檔 <b>{j.get('pct_n_c')}%</b>；再加 📁 有資料夾 {j.get('pct_n_d')}%</span><br>"
                          + '　'.join(f"{K[k][0]} {K[k][1]} <b>{t.get(k, [0, 0])[0]:,}</b> 個・{_fb(t.get(k, [0, 0])[1])}" for k in K)
-                         + f"<br><span style='color:#8a94a3'>左邊 {j['nl']:,} 個・右邊 {j['nr']:,} 個・{j['left']} ⇄ {j['right']}</span>")
+                         + f"<br><span style='color:#8a94a3'>左邊 {j['nl']:,} 個・右邊 {j['nr']:,} 個・{j['left']} ⇄ {j['right']}・{time.strftime('%m/%d %H:%M', time.localtime(j.get('t') or 0))}</span>"
+                         + (lambda P: f"<br>📈 比上次（{time.strftime('%m/%d', time.localtime(P['t'] or 0))}）：容量 <b style='color:{'#2ecc71' if j['pct_b'] >= P['pct_b'] else '#e5484d'}'>{j['pct_b'] - P['pct_b']:+.1f}%</b>・數量（含轉過檔）<b>{(j.get('pct_n_c') or 0) - (P.get('pct_n_c') or 0):+.1f}%</b>" if P else '')(j.get('prev')))
         self.bar.setValue(int(j['pct_b'] * 10)); self.b_del.setText(f"🗑 刪左邊「✅ 右邊有」的（{t['same'][0]:,} 個・{_fb(t['same'][1])}）")
         sig = (j.get('t'), j.get('nl'))
         if sig != self._sig or force: self._sig = sig; self.rebuild()

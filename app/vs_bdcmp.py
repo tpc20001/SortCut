@@ -131,7 +131,7 @@ def _run(E, left, right, gen):
         if J['gen'] != gen: return
         tmp = _path(E) + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False)
-        os.replace(tmp, _path(E)); J['res'] = res
+        os.replace(tmp, _path(E)); J['res'] = res; _keep(E, res)
         J['msg'] = f"比完了：同名同大小 {res['pct_b']}%（容量）；連以前刪掉、轉過檔的算數量 {res['pct_n_c']}%（{time.time() - J['t0']:.0f} 秒）"
         E.log.w(f"🔁 兩邊比對：左 {len(L):,} 個、右 {len(R):,} 個；同名同大小 {res['tot']['same'][0]:,}、以前刪過 {res['tot']['gone'][0]:,}、轉過檔 {res['tot']['conv'][0]:,}、右邊有資料夾 {res['tot']['dir'][0]:,}、只有左邊 {res['tot']['only'][0]:,}；容量 {res['pct_b']}%")
     except Exception as ex:
@@ -154,6 +154,66 @@ def _summ(res):
                top=sorted(([k_, v] for k_, v in top.items()), key=lambda x: -sum(y[1] for y in x[1].values())))
 
 
+HIST_MAX = 20
+
+
+def _hdir(E): return os.path.join(str(E.data), 'bdcmp_hist')
+
+
+def _keep(E, res):
+    """V0.6.92 每次比完留一份報告（最多 20 份，舊的刪掉）."""
+    try:
+        d = _hdir(E); os.makedirs(d, exist_ok=True); p = os.path.join(d, f"{int(res['t'])}.json")
+        with open(p + '.tmp', 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False)
+        os.replace(p + '.tmp', p)
+        F = sorted(x for x in os.listdir(d) if x.endswith('.json'))
+        for x in F[:-HIST_MAX]: os.remove(os.path.join(d, x))
+        _RP.clear()
+    except Exception: E.log.err('🔁 留報告')
+
+
+_RP = {}
+
+
+def reports(E):
+    """之前的報告（新的在上面）：時間、兩邊、百分比."""
+    d = _hdir(E); out = []
+    try: F = sorted((x for x in os.listdir(d) if x.endswith('.json')), reverse=True)
+    except Exception: F = []
+    for x in F:
+        r = _RP.get(x)
+        if r is None:
+            try:
+                R = json.load(open(os.path.join(d, x), encoding='utf-8'))
+                if 'pct_n_c' not in R: _summ(R)
+                r = _RP[x] = {'id': x[:-5], 't': R.get('t'), 'left': R.get('left'), 'right': R.get('right'), 'nl': R.get('nl'), 'nr': R.get('nr'),
+                              'pct_b': R.get('pct_b'), 'pct_n': R.get('pct_n'), 'pct_n_c': R.get('pct_n_c'), 'tot': R.get('tot')}
+            except Exception: continue
+        out.append(r)
+    return out
+
+
+def prev_of(E, R):
+    """同樣兩邊、上一次的報告（比這次多對上幾 %）."""
+    if not R: return None
+    for r in reports(E):
+        if r['left'] == R.get('left') and r['right'] == R.get('right') and (r['t'] or 0) < (R.get('t') or 0) - 1: return r
+    return None
+
+
+def open_report(E, rid):
+    """看之前的某一份：變成現在的結果（樹狀圖、清單都用它）."""
+    J = _job(E)
+    if J.get('run'): return {'ok': False, 'message': '正在比對，先等它比完'}
+    p = os.path.join(_hdir(E), f'{int(rid)}.json')
+    try: R = json.load(open(p, encoding='utf-8'))
+    except Exception as ex: return {'ok': False, 'message': f'讀不到這份：{ex}'}
+    if 'pct_n_c' not in R: _summ(R)
+    with open(_path(E) + '.tmp', 'w', encoding='utf-8') as f: json.dump(R, f, ensure_ascii=False)
+    os.replace(_path(E) + '.tmp', _path(E)); J['res'] = R
+    return {'ok': True, 'message': '打開 ' + time.strftime('%m/%d %H:%M', time.localtime(R.get('t') or 0)) + ' 的報告'}
+
+
 def stop(E):
     J = _job(E); J['gen'] += 1; J['run'] = False; J['stage'] = ''; J['msg'] = '停了'
     D = J.get('del')
@@ -165,9 +225,14 @@ def view(E, kind='', top='', off=0, lim=200, q=''):
     """畫面要的：進度、總表、每個最外層資料夾的比例、清單（一頁一頁）."""
     J = _job(E); R = load_res(E)
     out = {'ok': True, 'run': J['run'], 'stage': J['stage'], 'msg': J['msg'], 'n': J.get('n', 0), 'del': {k: v for k, v in (J.get('del') or {}).items() if k != 'stop'} or None}
-    if not R: return out
+    if not R:
+        try: out['nrep'] = len(reports(E))
+        except Exception: pass
+        return out
     if 'pct_n_c' not in R or 'conv' not in R.get('tot', {}): _summ(R)
     out.update({k: R.get(k) for k in ('left', 'right', 't', 'sec', 'nl', 'nr', 'tot', 'pct_n', 'pct_b', 'pct_n_g', 'pct_b_g', 'pct_n_c', 'pct_n_d')}); out['top'] = R['top'][:300]
+    try: out['prev'] = prev_of(E, R); out['nrep'] = len(reports(E))
+    except Exception: pass
     rows = R['rows']
     if kind in KINDS: rows = [r for r in rows if r[2] == kind]
     if top: rows = [r for r in rows if (r[0].split(os.sep)[0] if os.sep in r[0] else '（最外層的檔）') == top]

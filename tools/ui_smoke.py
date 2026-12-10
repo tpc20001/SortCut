@@ -148,6 +148,15 @@ def main():
         P.ck['same'].setChecked(False); pump(0.5); it = P.tr.topLevelItem(0); it.setExpanded(True); pump(0.5)
         if it.childCount() != 3: raise RuntimeError(f'兩邊比對：只看 ❓ 應該 3 個，得到 {it.childCount()}')
         shot(w, 'bdcmp_tree')
+        (d / 'R' / 'x' / 'f7.mp4').write_bytes((d / 'L' / 'a' / 'f7.mp4').read_bytes()); time.sleep(1.1); w.bdp._go()          # V0.6.92 第二次比：留報告、比上次多幾 %
+        for _ in range(50):
+            pump(0.2)
+            if not BD._job(A.ENG)['run']: break
+        j = BD.view(A.ENG); R = BD.reports(A.ENG)
+        print(f"  📚 報告 {len(R)} 份；比上次 {j.get('pct_n')} vs {(j.get('prev') or {}).get('pct_n')}", flush=True)
+        if len(R) < 2 or not j.get('prev') or j['prev'].get('pct_n') != 70.0 or j.get('pct_n') != 80.0: raise RuntimeError('兩邊比對：報告／比上次不對')
+        r = BD.open_report(A.ENG, R[-1]['id']); w.bdp.refresh(True); pump(0.3)
+        if not r.get('ok') or BD.view(A.ENG).get('pct_n') != 70.0: raise RuntimeError(f'兩邊比對：打開舊報告不對 {r}')
     step('🔁 兩邊比對', bdc)
     def xfer():                                                                 # V0.6.83 🚛 穩定搬檔：兩筆排隊、搬移後來源清掉
         import vs_xfer as XF

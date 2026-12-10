@@ -1093,11 +1093,13 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
      <div class="rsRow"><label>➡ 右邊（現在的硬碟）</label><button class="pill" id="bdR" style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${B.right?'💽 '+esc(B.right):'選硬碟…'}</button></div>
      <div class="row" style="gap:6px;margin-top:6px">${j.run?`<button class="pill er" id="bdStop" style="flex:1">⏹ 停</button>`:`<button class="pill acc" id="bdGo" style="flex:1"${busy?' disabled':''}>🔁 開始比對</button>`}</div>
      ${j.msg?`<div class="mu" style="margin-top:6px">${j.run?'⏳ ':''}${esc(j.msg)}</div>`:''}</div>`;
+    if(j.nrep){h+=`<details class="si rsCardB" id="bdRep"${B.repOpen?' open':''}><summary>📚 之前的報告（${j.nrep} 份）</summary><div id="bdRepL" class="mu">讀取中…</div></details>`}   // V0.6.92
     if(j.tot){const t=j.tot,big=j.pct_b>=70;
       h+=`<div class="si rsCardB"><div class="row" style="align-items:baseline;gap:10px"><b style="font-size:34px;color:${big?'#2ecc71':'#f0ad4e'}">${j.pct_b}%</b><span>的容量右邊已經有（同名同大小）</span></div>
        <div class="mu" style="font-size:12.5px;margin:2px 0 8px">算數量是 ${j.pct_n}%；連「以前刪掉的」：數量 ${j.pct_n_g}%；再加「🔄 轉過檔」：<b>${j.pct_n_c??'—'}%</b>；再加「📁 有資料夾」：${j.pct_n_d??'—'}%</div>${bar('',t)}
        <div style="margin-top:8px">${KK.map(k=>`<button class="mi" data-k="${k}" title="樹狀圖只看這一種" style="text-align:left">${K[k][0]} ${K[k][1]}　<b>${N((t[k]||[0,0])[0])}</b> 個・${fmtB((t[k]||[0,0])[1])}</button>`).join('')}</div>
-       <div class="mu" style="font-size:12px;margin-top:6px">左邊 ${N(j.nl)} 個檔・右邊 ${N(j.nr)} 個檔・比了 ${j.sec} 秒・${esc(j.left)} ⇄ ${esc(j.right)}</div>
+       <div class="mu" style="font-size:12px;margin-top:6px">左邊 ${N(j.nl)} 個檔・右邊 ${N(j.nr)} 個檔・比了 ${j.sec} 秒・${esc(j.left)} ⇄ ${esc(j.right)}${j.t?'・'+new Date(j.t*1000).toLocaleString():''}</div>
+       ${j.prev?`<div style="margin-top:4px;font-size:13px">📈 比上次（${new Date(j.prev.t*1000).toLocaleDateString()}）：容量 <b style="color:${j.pct_b>=j.prev.pct_b?'#2ecc71':'#e5484d'}">${j.pct_b>=j.prev.pct_b?'+':''}${(j.pct_b-j.prev.pct_b).toFixed(1)}%</b>・數量（含轉過檔）<b>${(j.pct_n_c-(j.prev.pct_n_c||0))>=0?'+':''}${(j.pct_n_c-(j.prev.pct_n_c||0)).toFixed(1)}%</b></div>`:''}
        ${big?`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(46,204,113,.12);border:1px solid #2ecc71">✔ 超過七成：這包大部分右邊已經有了。</div>`:''}
        <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill wa" id="bdDel"${busy?' disabled':''}>🗑 刪左邊「✅ 右邊有」的（${N(t.same[0])} 個・${fmtB(t.same[1])}）</button><button class="pill" id="bdDelG"${busy||!t.gone[0]?' disabled':''}>＋ 連「🗑 以前刪掉的」也刪</button><button class="pill" id="bdDelC"${busy||!(t.conv&&t.conv[0])?' disabled':''}>＋ 連「🔄 轉過檔」也刪</button></div>
        ${D?`<div class="mu" style="margin-top:6px">${D.run?'⏳ ':''}${esc(D.msg||'')}</div>`:''}</div>`;
@@ -1106,12 +1108,14 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
        <div class="row" style="gap:6px"><input id="bdQ" placeholder="🔍 找檔名（打了就列出全部符合的）" value="${esc(q)}" style="flex:1;margin:4px 0"><a class="pill" href="${U('/api/bdcmp',{a:'csv',kinds:kq()})}" download="兩邊比對.csv" title="勾的那幾種匯出成 Excel 打得開的清單">📤 匯出</a></div>
        <div id="bdTree">${q?flat(j):treeHTML('',0)}</div></div>`}
     tb.innerHTML=h;if(j.tot&&!q&&!TC[kq()+'|'])redrawTree();
+    {const rp=$('#bdRep');if(rp){const fill=async()=>{const r=await api(U('/api/bdcmp',{a:'reports'}));const el=$('#bdRepL');if(!el)return;el.classList.remove('mu');el.innerHTML=(r.reports||[]).map(x=>`<div class="bdrow" style="gap:6px"><span class="grow" style="white-space:normal">${new Date(x.t*1000).toLocaleString()}<br><small class="mu">${esc(x.left||'')} ⇄ ${esc(x.right||'')}</small></span><b style="color:${x.pct_b>=70?'#2ecc71':'#f0ad4e'}">${x.pct_b}%</b><button class="pill" data-rep="${x.id}">看這份</button></div>`).join('')||'沒有'};rp.ontoggle=()=>{B.repOpen=rp.open;save();if(rp.open)fill()};if(rp.open)fill()}}
     const qi=$('#bdQ');if(qi)qi.onchange=()=>{q=qi.value.trim();off=0;draw()};
     clearInterval(T);if(busy)T=setInterval(()=>{if(!$('#tb'))return clearInterval(T);draw()},1500)}
   tb.onchange=e=>{const c=e.target.closest('[data-ck]');if(!c)return;KS=[...tb.querySelectorAll('[data-ck]')].filter(x=>x.checked).map(x=>x.dataset.ck);if(!KS.length){c.checked=true;KS=[c.dataset.ck]}B.kinds=KS;save();redrawTree()};
   tb.onclick=async e=>{const r_=e.target.closest('.bdrow');if(r_){if(r_.dataset.dir!=null){const p=r_.dataset.dir;if(OPEN.has(p))OPEN.delete(p);else{OPEN.add(p);await loadDir(p)}return redrawTree()}if(r_.dataset.rel)return viewFile(r_.dataset.rel)}
     const b=e.target.closest('button');if(!b)return;
     if(b.id==='bdL')return pick('left');if(b.id==='bdR')return pick('right');
+    if(b.dataset.rep){const r=await api('/api/bdcmp',{a:'open_report',id:+b.dataset.rep});toast(r.message||'');off=0;for(const k in TC)delete TC[k];OPEN.clear();return draw()}
     if(b.id==='bdGo'){if(!B.left||!B.right)return toast('左邊、右邊都要選');const r=await api('/api/bdcmp',{a:'start',left:B.left,right:B.right});toast(r.message||'');off=0;for(const k in TC)delete TC[k];OPEN.clear();B.kind='';B.top='';save();return draw()}
     if(b.id==='bdStop'){await api('/api/bdcmp',{a:'stop'});return draw()}
     if(b.dataset.k){KS=[b.dataset.k];B.kinds=KS;save();await draw();redrawTree();$('#bdTree')&&$('#bdTree').scrollIntoView({behavior:'smooth'});return}

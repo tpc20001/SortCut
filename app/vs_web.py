@@ -616,6 +616,7 @@ class WebServer:
         import vs_bdcmp as BD
         E = self.E()
         if req.method == 'GET':
+            if req.q('a') == 'reports': return jresp({'ok': True, 'reports': BD.reports(E)})   # V0.6.92 之前的報告
             if req.q('a') == 'tree': return jresp(BD.tree(E, req.q('d', ''), [x for x in req.q('kinds', 'same,gone,only').split(',') if x]))   # V0.6.78 樹狀圖
             if req.q('a') == 'csv':                                                 # V0.6.78 匯出清單
                 return Resp(200, BD.csv_text(E, [x for x in req.q('kinds', 'same,gone,only').split(',') if x]).encode('utf-8'), 'text/csv; charset=utf-8',
@@ -637,6 +638,7 @@ class WebServer:
             return jresp(BD.view(E, req.q('kind', ''), req.q('top', ''), int(req.q('off', '0') or 0), int(req.q('lim', '200') or 200), req.q('q', '')))
         d = req.json() or {}; a = d.get('a')
         if a == 'start': return jresp(BD.start(E, d.get('left'), d.get('right')))
+        if a == 'open_report': return jresp(BD.open_report(E, d.get('id') or 0))
         if a == 'stop': return jresp(BD.stop(E))
         if a == 'del': return jresp(BD.delete(E, d.get('kinds') or ['same'], d.get('top') or ''))
         if a in ('open', 'reveal'): return jresp(BD.open_file(E, d.get('rel', ''), a))
