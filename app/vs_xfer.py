@@ -351,9 +351,28 @@ def ctl(E, jid, a):
             i = Q.index(J)
             if i: Q[i - 1], Q[i] = Q[i], Q[i - 1]
             msg = '往前排'
+        elif a == 'down':                                                        # V0.6.87
+            i = Q.index(J)
+            if i < len(Q) - 1: Q[i + 1], Q[i] = Q[i], Q[i + 1]
+            msg = '往後排'
+        elif a == 'top':
+            Q.remove(J); Q.insert(0, J); msg = '排到最前面'
         else: return {'ok': False, 'message': '不認得'}
         _saveQ(E, Q)
     _kick(E); return {'ok': True, 'message': msg}
+
+
+def reorder(E, ids):
+    """V0.6.87 拖曳排順序：照 ids 的順序，沒列到的照原本順序接在後面."""
+    G = _G(E)
+    with G['lock']:
+        Q = _Q(E); M = {j['id']: j for j in Q}; out = []
+        for i in ids or []:
+            try: i = int(i)
+            except Exception: continue
+            if i in M and M[i] not in out: out.append(M[i])
+        out += [j for j in Q if j not in out]; _saveQ(E, out)
+    _kick(E); return {'ok': True, 'message': '順序改好了'}
 
 
 def _kick(E):

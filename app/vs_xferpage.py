@@ -144,7 +144,7 @@ class JobCard(QFrame):
         super().__init__(); self.page = page; self.jid = jid; self.setObjectName('xfj')
         v = QVBoxLayout(self); v.setContentsMargins(10, 6, 10, 8); v.setSpacing(3)
         h = QHBoxLayout(); v.addLayout(h)
-        self.n = QLabel(f'#{jid}'); self.n.setStyleSheet('font-weight:800;color:#8a96a8'); self.st = QLabel(); self.rt = QLabel(); self.rt.setTextFormat(Qt.RichText)
+        self.n = QLabel(f'⠿ #{jid}'); self.n.setStyleSheet('font-weight:800;color:#8a96a8'); self.n.setCursor(Qt.OpenHandCursor); self.n.setToolTip('按住拖曳排順序'); self._p0 = None; self.st = QLabel(); self.rt = QLabel(); self.rt.setTextFormat(Qt.RichText)
         self.rt.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred); self.pc = QLabel(); self.pc.setStyleSheet('font-size:22px;font-weight:800')
         h.addWidget(self.n); h.addWidget(self.st); h.addWidget(self.rt, 1); h.addWidget(self.pc)
         self.bar = QProgressBar(); self.bar.setRange(0, 1000); self.bar.setTextVisible(False); self.bar.setMaximumHeight(12); v.addWidget(self.bar)
@@ -152,11 +152,27 @@ class JobCard(QFrame):
         for w in (self.l1, self.l2, self.l3): w.setTextFormat(Qt.RichText); w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred); v.addWidget(w)
         self.l2.setStyleSheet('font-size:12px;color:#9aa4b2'); self.l3.setStyleSheet('font-size:12px;color:#9aa4b2')
         b = QHBoxLayout(); v.addLayout(b); self.bt = {}
-        for k, t in (('pause', '⏸ 暫停'), ('resume', '▶ 繼續'), ('stop', '⏹ 停止'), ('up', '⬆ 往前排'), ('remove', '✕ 拿掉'), ('fails', '⚠ 看沒成功的')):
+        for k, t in (('pause', '⏸ 暫停'), ('resume', '▶ 繼續'), ('stop', '⏹ 停止'), ('top', '⏫ 最前面'), ('up', '⬆ 往前'), ('down', '⬇ 往後'), ('remove', '✕ 拿掉'), ('fails', '⚠ 看沒成功的')):
             x = QPushButton(t); x.clicked.connect(lambda _c=False, k=k: self.page.ctl(self.jid, k)); b.addWidget(x); self.bt[k] = x
         b.addStretch(1); self.fail = []
 
-    def set(self, j, first):
+    def mousePressEvent(self, e):                                               # V0.6.87 拖曳排順序
+        if e.button() == Qt.LeftButton: self._p0 = e.position().toPoint()
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._p0 is not None and (e.position().toPoint() - self._p0).manhattanLength() > 12:
+            from PySide6.QtGui import QDrag
+            from PySide6.QtCore import QMimeData
+            self._p0 = None; md = QMimeData(); md.setData('application/x-sortcut-xfer', str(self.jid).encode())
+            dr = QDrag(self); dr.setMimeData(md); dr.setPixmap(self.grab().scaledToWidth(min(420, self.width()))); dr.exec(Qt.MoveAction)
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._p0 = None; super().mouseReleaseEvent(e)
+
+    def set(self, j, first, last=False):
         s = ST.get(j['state'], (j['state'], '#555')); act = j['state'] in ('run', 'pause')
         self.setStyleSheet(f"#xfj{{border:1px solid #3a4656;border-left:5px solid {s[1] if j['state'] != 'wait' else '#455a75'};border-radius:10px}}")
         self.st.setText(s[0]); self.st.setStyleSheet(f'background:{s[1]};color:white;font-weight:700;padding:2px 9px;border-radius:9px')
@@ -171,10 +187,34 @@ class JobCard(QFrame):
         self.l2.setText((f"💽 寫進硬碟 {j['lat'] if j.get('lat') is not None else '—'} ms・" + (f"限速 {j['lim']} MB/s" if j.get('lim') else '不限速') + (f"（上限 {j['cap']}）" if j.get('cap') else '')
                          + (f"・<b style='color:#f0ad4e'>{j['note']}</b>" if j.get('note') else '') + (f"　📄 {os.path.basename(j['cur'])}" if j.get('cur') else '')) if act else '')
         self.l2.setVisible(act); self.l3.setText(str(j.get('msg') or ''))
-        vis = {'pause': j['state'] == 'run', 'resume': j['state'] in ('pause', 'stop', 'fail'), 'stop': j['state'] in ('run', 'pause', 'wait'), 'up': j['state'] == 'wait' and not first,
+        vis = {'pause': j['state'] == 'run', 'resume': j['state'] in ('pause', 'stop', 'fail'), 'stop': j['state'] in ('run', 'pause', 'wait'), 'up': j['state'] == 'wait' and not first, 'top': j['state'] == 'wait' and not first, 'down': j['state'] == 'wait' and not last,
                'remove': not act or (j['state'] == 'pause' and not j.get('run')), 'fails': bool(j.get('nfail'))}
         for k, x in self.bt.items(): x.setVisible(vis[k])
         self.bt['fails'].setText(f"⚠ {j.get('nfail', 0)} 個沒成功"); self.fail = j.get('fail') or []
+
+
+class JobArea(QWidget):
+    """傳送清單：卡片拖到另一張上面＝排到它前面."""
+
+    def __init__(self, page):
+        super().__init__(); self.page = page; self.setAcceptDrops(True)
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasFormat('application/x-sortcut-xfer'): e.acceptProposedAction()
+
+    def dragMoveEvent(self, e):
+        if e.mimeData().hasFormat('application/x-sortcut-xfer'): e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        try: jid = int(bytes(e.mimeData().data('application/x-sortcut-xfer')).decode())
+        except Exception: return
+        y = e.position().toPoint().y(); ids = list(getattr(self.page, '_order', None) or []); tgt = None
+        for k in ids:
+            c = self.page.cards.get(k)
+            if c is not None and c.isVisible() and y < c.geometry().center().y(): tgt = k; break
+        if jid not in ids: return
+        ids.remove(jid); ids.insert(ids.index(tgt) if tgt in ids else len(ids), jid)
+        e.acceptProposedAction(); r = self.page.XF.reorder(self.page.E, ids); self.page.win.msg(r.get('message', ''), 2000); self.page.refresh()
 
 
 class XferPage(QWidget):
@@ -221,7 +261,7 @@ class XferPage(QWidget):
         self.go.clicked.connect(self._go); dv.addWidget(self.go)
         jh = QHBoxLayout(); v.addLayout(jh); jh.addWidget(QLabel('<b>📋 傳送清單</b>　<small style="color:#9aa4b2">同一顆硬碟一筆一筆來、不同硬碟同時傳；硬碟塞住自動降速</small>')); jh.addStretch(1)
         self.clr = QPushButton('🧹 清掉做完的'); self.clr.clicked.connect(lambda: self.ctl(0, 'clear_done')); jh.addWidget(self.clr)
-        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame); self.jw = QWidget(); self.jl = QVBoxLayout(self.jw); self.jl.setContentsMargins(0, 0, 0, 0)
+        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame); self.jw = JobArea(self); self.jl = QVBoxLayout(self.jw); self.jl.setContentsMargins(0, 0, 0, 0)
         self.empty = QLabel('還沒有。上面拉好一筆按「開始傳送」就會出現在這裡；正在傳的時候也可以一直加。'); self.empty.setStyleSheet('color:#8a96a8;padding:16px'); self.empty.setAlignment(Qt.AlignCenter)
         self.jl.addWidget(self.empty); self.jl.addStretch(1); sc.setWidget(self.jw); v.addWidget(sc, 1)
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1500); self._dsig = None
@@ -469,7 +509,7 @@ class XferPage(QWidget):
             self._order = ids
             for c in self.cards.values(): self.jl.removeWidget(c)
             for i, k in enumerate(ids): self.jl.insertWidget(i, self.cards[k])
-        for i, x in enumerate(J): self.cards[x['id']].set(x, i == 0)
+        for i, x in enumerate(J): self.cards[x['id']].set(x, i == 0, i == len(J) - 1)
         self.empty.setVisible(not J); self.clr.setVisible(any(x['state'] == 'done' for x in J))
 
     def showEvent(self, e):

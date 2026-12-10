@@ -656,6 +656,7 @@ class WebServer:
         if a == 'toggle': return jresp(XF.toggle(E, d.get('src', ''), d.get('rel', ''), bool(d.get('on'))))
         if a == 'dedup': return jresp(XF.dedup(E))
         if a == 'only': return jresp(XF.only(E, d.get('src', ''), d.get('rel', '')))
+        if a == 'reorder': return jresp(XF.reorder(E, d.get('ids') or []))
         if a == 'check_all': return jresp(XF.check_all(E, d.get('src', '')))
         if a == 'ctl': return jresp(XF.ctl(E, d.get('id'), d.get('op')))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
