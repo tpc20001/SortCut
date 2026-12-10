@@ -399,11 +399,53 @@ def _boss(E):
                     L = G['live'][j['id']] = {'run': True, 'pause': False, 'stop': False, 'msg': '開始掃…', 'done_b': 0, 'done_n': 0, 'skip': 0, 'fail': [],
                                               'total_b': 0, 'total_n': 0, 'scan': True, 'cur': '', 'lat': 0, 'lim': 0, 't0': time.time(), 'hist': collections.deque(maxlen=80)}
                     threading.Thread(target=_run, args=(E, dict(j), L), name=f"VsXfer{j['id']}", daemon=True).start()
-                if started: _saveQ(E, Q)
+                if started: _saveQ(E, Q); G['had_run'] = True
                 anyrun = any(j['state'] in ('run', 'wait') for j in Q)
+            if not anyrun and G.get('had_run'):                                  # V0.6.89 清單全部做完：通知（＋做完後睡眠／關機）
+                G['had_run'] = False; nf = sum(1 for j in Q if j['state'] == 'fail'); nd = sum(1 for j in Q if j['state'] == 'done')
+                _event(E, 'all', f'🚛 穩定搬檔全部做完了：{nd} 筆好了' + (f'、⚠ {nf} 筆有失敗' if nf else ''))
+                _after(E)
             idle = 0 if anyrun else idle + 1
         except Exception: E.log.err('🚛 排程')
         time.sleep(1.0)
+
+
+def _event(E, kind, msg):
+    """V0.6.89 通知：電腦右下角＋手機（api_state 的 xfer.seq 變了就跳）."""
+    G = _G(E); G['ev_seq'] = G.get('ev_seq', 0) + 1; G['ev'] = {'seq': G['ev_seq'], 'kind': kind, 'msg': msg, 't': time.time()}
+    try: E.log.w(msg)
+    except Exception: pass
+
+
+def ev_state(E):
+    """給 api_state／電腦狀態列：最近一則通知、在傳幾筆（還沒用過穩定搬檔就是 None，不去讀設定）."""
+    G = E.__dict__.get('_xferG')
+    if G is None: return None
+    run = sum(1 for L in G['live'].values() if L.get('run'))
+    return {'seq': G.get('ev_seq', 0), 'msg': (G.get('ev') or {}).get('msg', ''), 'kind': (G.get('ev') or {}).get('kind', ''), 'run': run}
+
+
+AFTER = {'': '不動', 'sleep': '😴 睡眠', 'off': '⏻ 關機'}
+
+
+def _after(E):
+    """做完後：睡眠／關機（預設不動；關機前 60 秒，可以在命令列打 shutdown /a 取消）."""
+    a = _CE(E).cfg.get('xfer_after') or ''
+    if a not in ('sleep', 'off') or os.name != 'nt': return
+    _CE(E).cfg.set('xfer_after', '')                                             # 只做一次（下次要再選）
+    import subprocess
+    try:
+        if a == 'off':
+            subprocess.Popen(['shutdown', '/s', '/t', '60', '/c', 'SortCut 穩定搬檔全部做完了，60 秒後關機（要取消：shutdown /a）'], creationflags=0x08000000)
+            _event(E, 'after', '⏻ 穩定搬檔做完了：60 秒後關機')
+        else:
+            _event(E, 'after', '😴 穩定搬檔做完了：10 秒後睡眠')
+            threading.Timer(10, lambda: subprocess.Popen(['rundll32.exe', 'powrprof.dll,SetSuspendState', '0,1,0'], creationflags=0x08000000)).start()
+    except Exception as ex: E.log.w(f'🚛 做完後{AFTER.get(a)}沒成功：{ex}')
+
+
+def set_after(E, a):
+    a = a if a in AFTER else ''; _CE(E).cfg.set('xfer_after', a); return {'ok': True, 'message': f'全部做完後：{AFTER[a]}'}
 
 
 def _set_state(E, jid, state, msg, res=None):
@@ -669,6 +711,7 @@ def _run(E, J, L):
     except Exception as ex:
         final = ('fail', f'出錯：{ex}'); E.log.err('🚛 穩定搬檔')
     finally:
+        if final[0] == 'fail': _event(E, 'fail', f'⚠ 穩定搬檔第 {jid} 筆有失敗：{final[1]}')
         RC.close(); L['stop'] = True; L['run'] = False; L['pause'] = False; L['cur'] = ''; L['msg'] = final[1]; L['t1'] = time.time(); L['scan'] = False
         _set_state(E, jid, *final, res={'skip': L.get('skip', 0), 'nren': L.get('nren', 0), 'ren': L.get('ren', [])[:50], 'fail': (L.get('fail') or [])[:200],
                                         'done_n': L.get('done_n', 0), 'done_b': L.get('done_b', 0), 'total_b': L.get('total_b', 0), 'total_n': L.get('total_n', 0), 'el': round(time.time() - L['t0'])})
@@ -698,7 +741,8 @@ def _label(E, X, p):
 
 def view(E):
     G = _G(E); C = _draft(E); now = time.time()
-    out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'cap': C.get('cap', 0)}, 'jobs': [], 'disks': []}
+    out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'cap': C.get('cap', 0)}, 'jobs': [], 'disks': [],
+           'after': _CE(E).cfg.get('xfer_after') or '', 'win': os.name == 'nt'}
     DR = G.setdefault('dr', {}); it = []; act = _active(E)
     for x in C.get('src', []):
         if x not in DR: _dscan(E, x)

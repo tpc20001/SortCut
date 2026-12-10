@@ -254,7 +254,11 @@ class XferPage(QWidget):
         o.addWidget(QLabel('方式：')); self.mode = QComboBox(); self.mode.addItem('📄 複製（原本的留著）', 'copy'); self.mode.addItem('✂ 搬移（確認好才刪原本的）', 'move'); o.addWidget(self.mode)
         o.addWidget(QLabel('　速度上限：')); self.cap = QComboBox()
         for c_, n_ in ((0, '🧠 自動（塞住就降）'), (50, '50 MB/s'), (100, '100 MB/s'), (200, '200 MB/s')): self.cap.addItem(n_, c_)
-        o.addWidget(self.cap); o.addStretch(1)
+        o.addWidget(self.cap)
+        self.aft = QComboBox()
+        for k_, n_ in (('', '全部做完後：不動'), ('sleep', '全部做完後：😴 睡眠'), ('off', '全部做完後：⏻ 關機（60 秒後）')): self.aft.addItem(n_, k_)
+        self.aft.activated.connect(lambda _i: self.win.msg(self.XF.set_after(self.E, self.aft.currentData()).get('message', ''), 3000))
+        o.addWidget(QLabel('　')); o.addWidget(self.aft); o.addStretch(1)
         self.mode.activated.connect(lambda _i: self._setup(mode=self.mode.currentData())); self.cap.activated.connect(lambda _i: self._setup(cap=self.cap.currentData()))
         self.go = QPushButton('▶ 開始傳送（排進下面的清單）'); self.go.setMinimumHeight(46)
         self.go.setStyleSheet('QPushButton{font-size:16px;font-weight:700;color:white;border:0;border-radius:10px;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #1e7d4a,stop:1 #2f9bff)}QPushButton:disabled{background:#3a4656;color:#8a96a8}')
@@ -503,6 +507,7 @@ class XferPage(QWidget):
                              + (f"　<small>目標剩 {_fb(sm['free'])}</small>" if sm.get('free') is not None else '') + ("　<b style='color:#ff5252'>⚠ 放不下</b>" if sm.get('short') else ''))
         else: self.sum.setText('')
         self.dedup.setVisible(bool(sm.get('ndup'))); self.dedup.setText(f"🚫 取消紅色（{sm.get('ndup', 0)} 項下面已經排過，不要再傳）")
+        if not self.aft.view().isVisible(): self.aft.setCurrentIndex(max(0, self.aft.findData(j.get('after') or '')))
         J = j['jobs']; live = [x for x in J if x['state'] != 'done']; R = [x for x in J if x['state'] == 'run']
         tot = sum((x.get('total_b') or 0) - (x.get('done_b') or 0) for x in live); rate = sum(x.get('rate') or 0 for x in R); eta = max([x.get('eta') or 0 for x in R] or [0])
         vals = [(_fb(tot) if live else '—', f"{len(live)} 筆・{len(R)} 筆在傳" if live else '清單空的'), (f'{rate:.1f} MB/s' if rate else '—', '不同硬碟同時傳' if len(R) > 1 else ''),

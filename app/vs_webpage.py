@@ -548,7 +548,8 @@ async function recentPick(){let j={};try{j=await api(U('/api/new',{a:'recent'}))
   d.innerHTML=`<div><div class="row"><h3 class="grow" style="margin:0">🕘 最近開過的資料夾</h3><button class="pill" data-x>✕</button></div>${R.map(p=>`<button class="mi" data-f="${esc(p)}" style="text-align:left">📁 ${esc(nm(p))}<br><small class="mu">${esc(p)}</small></button>`).join('')||'<div class="mu">還沒有</div>'}</div>`;
   document.body.appendChild(d);const close=layer(d);$('[data-x]',d).onclick=()=>close();
   d.onclick=async e=>{const b=e.target.closest('[data-f]');if(!b)return;S.folder=b.dataset.f;saveView();await close();if(location.hash==='#fx'||!location.hash)loadList(true);else location.hash='fx'}}
-function notifyDiff(a,b){if(!a||!b||!(b.lab&&b.lab.phone_notify))return;const M=[];   // V0.2.72 🔔 狀態變化提醒
+function notifyDiff(a,b){try{if(a&&b&&a.xfer&&b.xfer&&b.xfer.seq>a.xfer.seq&&b.xfer.msg){toast(b.xfer.msg,10000);if(document.hidden&&window.Notification&&Notification.permission==='granted')new Notification('SortCut',{body:b.xfer.msg})}}catch(e){}   // V0.6.89 🚛 穩定搬檔做完／失敗
+  if(!a||!b||!(b.lab&&b.lab.phone_notify))return;const M=[];   // V0.2.72 🔔 狀態變化提醒
   if(b.auto_scan&&a.auto_scan&&b.auto_scan.last_t&&b.auto_scan.last_t!==a.auto_scan.last_t&&b.auto_scan.last_new>0)M.push(`👀 多了 ${b.auto_scan.last_new} 部新影片`);
   if(a.copy&&b.copy&&(a.copy.run||a.copy.q)&&!b.copy.run&&!b.copy.q)M.push(`📤 複製完成：${b.copy.done} 部`+(b.copy.fail?`、失敗 ${b.copy.fail}`:''));
   if(b.auto_rule&&(!a.auto_rule||a.auto_rule.t!==b.auto_rule.t))M.push(`⚡ 自動規則分了 ${b.auto_rule.n} 部`);   // V0.3.31
@@ -1185,12 +1186,14 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
         <div class="row" style="gap:6px"><button class="pill" id="xfDst">📂 選目標</button><input id="xfDp" placeholder="或貼上路徑" style="flex:1;min-width:0"><button class="pill" id="xfDpa">設</button></div></div></div>
       <div class="rsSeg"><span>方式：</span><button data-mode="copy" class="${D.mode!=='move'?'on':''}">📄 複製（原本的留著）</button><button data-mode="move" class="${D.mode==='move'?'on':''}">✂ 搬移（確認好才刪原本的）</button></div>
       <div class="rsSeg"><span>速度上限：</span>${[[0,'🧠 自動（塞住就降）'],[50,'50'],[100,'100'],[200,'200 MB/s']].map(([v,n])=>`<button data-cap="${v}" class="${(+D.cap||0)===v?'on':''}">${n}</button>`).join('')}</div>
+      ${j.win?`<div class="rsSeg"><span>全部做完後：</span>${[['','不動'],['sleep','😴 睡眠'],['off','⏻ 關機（60 秒後）']].map(([v,n])=>`<button data-after="${v}" class="${(j.after||'')===v?'on':''}">${n}</button>`).join('')}</div>`:''}
       <button class="rsGo xfGo" id="xfGo"${D.src.length&&D.dst?'':' disabled'}>▶ 開始傳送（排進下面的清單）</button>`;
     h+=`<div class="tgh">📋 傳送清單${J.some(x=>x.state==='done')?'<button class="pill" id="xfClr" style="float:right;padding:2px 10px;font-size:12px">🧹 清掉做完的</button>':''}</div>`+(J.length?J.map(job).join(''):'<div class="xfEmpty">還沒有。上面拉好一筆按「開始傳送」就會出現在這裡；正在傳的時候也可以一直加。</div>');
     h+=`<details class="rsWarn" style="background:transparent;border-color:rgba(127,127,127,.3)"><summary>❓ 怎麼不卡的</summary><small>用到同一顆硬碟的一筆做完才換下一筆（不會好幾筆擠在同一顆上互卡）；不同硬碟的同時傳。每寫 32 MB 叫 Windows 真的寫進硬碟，量花多久：超過 1.2 秒就把速度砍一半、順了再慢慢加回去（檔案總管卡 100%、回應 10000 ms 就是它先塞滿記憶體再一次灌硬碟）。小檔：邊掃邊傳、一次讀寫完。同一顆硬碟上搬移＝直接改位置、一瞬間。目標已經有同名同大小的跳過；同名不同大小另存「名字 (2)」。</small></details>`;
     if(h===lastH)return;lastH=h;const op=[...tb.querySelectorAll('details')].map(d=>d.open);tb.innerHTML=h;[...tb.querySelectorAll('details')].forEach((d,i)=>{if(op[i])d.open=true})}
   tb.onclick=async e=>{const sp=e.target.closest('[data-act]');if(sp&&!e.target.closest('button')){ACT.v=ACT.v===sp.dataset.act?'':sp.dataset.act;lastH='';return draw()}
     const b=e.target.closest('button');if(!b||b.disabled)return;
+    if(b.dataset.after!==undefined){await post({a:'after',v:b.dataset.after});lastH='';return draw()}
     if(b.dataset.retry){await post({a:'retry',id:+b.dataset.retry});lastH='';return draw()}
     if(b.dataset.more){MORE[b.dataset.more]=(MORE[b.dataset.more]||400)+400;lastH='';return draw()}
     if(b.dataset.only!==undefined){await post({a:'only',src:b.dataset.src,rel:b.dataset.only});ACT.v='';for(const k in TC)delete TC[k];lastH='';return draw()}

@@ -662,6 +662,7 @@ class WebServer:
         if a == 'only': return jresp(XF.only(E, d.get('src', ''), d.get('rel', '')))
         if a == 'reorder': return jresp(XF.reorder(E, d.get('ids') or []))
         if a == 'retry': return jresp(XF.retry(E, d.get('id')))
+        if a == 'after': return jresp(XF.set_after(E, d.get('v', '')))
         if a == 'check_all': return jresp(XF.check_all(E, d.get('src', '')))
         if a == 'ctl': return jresp(XF.ctl(E, d.get('id'), d.get('op')))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
@@ -709,6 +710,12 @@ class WebServer:
         except Exception as ex:
             self.E().log.err('📊 總覽'); return jresp({'ok': False, 'message': f'總覽讀不到：{ex}'})
 
+    def _xfer_ev(self, E):
+        try:
+            import vs_xfer
+            return vs_xfer.ev_state(E)
+        except Exception: return None
+
     def api_state(self, req):
         E = self.E(); I = E.info(); s = E.scan_st; J = E.jobs_view()           # V0.6.67 不再每次強制重算（電腦、手機、網頁版一起看時共用同一份）
         th = [{'id': k, 'name': Path(v.get('path') or '').name, 't0': v.get('t0'), 'pct': v.get('pct')} for k, v in list(E.th_active.items())]
@@ -718,7 +725,7 @@ class WebServer:
                       'jobs': {'cut_active': J['cut_active'], 'conv': J['conv'], 'cv_wait': J['cv_wait'], 'op_active': J['op_active'], 'cuts': J['cuts'][:20]},
                       'offline': sorted((getattr(E, 'offline', None) or {}).keys()), 'db': {k: v for k, v in (getattr(E, 'db_health', None) or {}).items() if k in ('ok', 'msg')},
                       'disks': [{k: d.get(k) for k in ('label', 'media', 'busy', 'th', 'cv', 'note', 'eta')} for d in E.disks_view()], 'lab': L,
-                      'disk_warn': (E.disk_warn() if hasattr(E, 'disk_warn') else []), 'goal': (E.day_goal() if hasattr(E, 'day_goal') else None), 'up_goal': (E.up_goal() if hasattr(E, 'up_goal') else None), 'unpub': (E.unpub_n() if hasattr(E, 'unpub_n') else 0), 'cap2': bool(str((E.cfg.get('lab') or {}).get('caption_tpl2') or '').strip()), 'busy': (E.bg_busy() if hasattr(E, 'bg_busy') else []), 'nag_h': int((E.cfg.get('lab') or {}).get('goal_nag_h') or 21), 'brk': (E.break_check() if hasattr(E, 'break_check') else None), 'sprint': (E.sprint_view() if hasattr(E, 'sprint_view') and (E.cfg.get('lab') or {}).get('sprint') else None),
+                      'disk_warn': (E.disk_warn() if hasattr(E, 'disk_warn') else []), 'goal': (E.day_goal() if hasattr(E, 'day_goal') else None), 'up_goal': (E.up_goal() if hasattr(E, 'up_goal') else None), 'unpub': (E.unpub_n() if hasattr(E, 'unpub_n') else 0), 'cap2': bool(str((E.cfg.get('lab') or {}).get('caption_tpl2') or '').strip()), 'busy': (E.bg_busy() if hasattr(E, 'bg_busy') else []), 'xfer': self._xfer_ev(E), 'nag_h': int((E.cfg.get('lab') or {}).get('goal_nag_h') or 21), 'brk': (E.break_check() if hasattr(E, 'break_check') else None), 'sprint': (E.sprint_view() if hasattr(E, 'sprint_view') and (E.cfg.get('lab') or {}).get('sprint') else None),
                       'auto_scan': ({k: v for k, v in (getattr(E, '_as', None) or {}).items()} if (E.cfg.get('lab') or {}).get('auto_scan') else None),
                       'note_list': [x.strip() for x in re.split(r'[,，、]+', str((E.cfg.get('lab') or {}).get('note_list') or '可剪,好笑,重看,要上傳')) if x.strip()][:12] if (E.cfg.get('lab') or {}).get('note_presets') else [],
                       'still_left': (E.still_left_c() if ((E.cfg.get('lab') or {}).get('still_scan') or (E.cfg.get('lab') or {}).get('smart_card')) else None),

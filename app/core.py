@@ -6568,6 +6568,8 @@ class Engine:
             if getattr(self, 'cut_q', None) or getattr(self, 'cut_cur', None): B.append('初剪')
             if (getattr(self, '_cs', None) or {}).get('run'): B.append('複製到上傳')
             if (getattr(self, '_mv_st', None) or {}).get('run'): B.append('搬硬碟')
+            G_ = self.__dict__.get('_xferG')                                     # V0.6.89 🚛 穩定搬檔在傳也算（☕ 不睡）
+            if G_ and any(L.get('run') for L in G_['live'].values()): B.append('穩定搬檔')
             if (getattr(self, 'scan_st', None) or {}).get('running'): B.append('掃描')
             f_ = self.fc_bg()                                                    # V0.5.61 整理（FileCompare）在做事也算（☕ 不睡、手機「正在做」都看得到）
             if f_ and f_.get('run'): B.append('整理（' + '、'.join(x.split(' ', 1)[-1] for x in f_['run'][:2]) + '）')

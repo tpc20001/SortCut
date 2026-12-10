@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.6.88'
+APP_VERSION = '0.6.89'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -10295,6 +10295,17 @@ class Main(QMainWindow):
                 try:
                     if self.tray: self.tray.showMessage('SortCut', t_[:120])
                 except Exception: pass
+        except Exception: pass
+        try:                                                                    # V0.6.89 🚛 穩定搬檔做完／失敗：訊息列＋右下角
+            import vs_xfer as XF_
+            ev_ = XF_.ev_state(ENG)
+            if ev_ and ev_['seq'] != getattr(self, '_xf_seq', 0):
+                first_ = not hasattr(self, '_xf_seq'); self._xf_seq = ev_['seq']
+                if not first_ and ev_['msg']:
+                    self.msg(ev_['msg'], 20000)
+                    try:
+                        if self.tray: self.tray.showMessage('SortCut', ev_['msg'][:120])
+                    except Exception: pass
         except Exception: pass
         try:                                                                    # V0.4.04 🔔 背景全部做完通知
             if lab_cfg().get('done_notify'):
