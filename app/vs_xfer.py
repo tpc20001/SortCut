@@ -194,18 +194,18 @@ def _active(E):
     out = []
     for j in _Q(E):
         if j['state'] in ('run', 'wait', 'pause', 'stop', 'fail'):
-            for s in j['src']: out.append((_nc(s), {_nc(x) for x in ((j.get('ex') or {}).get(s) or [])}, j['id'], j['state']))
+            for s in j['src']: out.append((_nc(s), {_nc(x) for x in ((j.get('ex') or {}).get(s) or [])}, j['id'], j['state'], s))
     return out
 
 
 def _dup(a, act, root=None, myex=None):
     """這個路徑已經排在下面了嗎 → (第幾筆, 狀態)；'part'＝裡面有一部分排過（上面這一筆已經取消勾選的不算）."""
     a = _nc(a)
-    for s, ex, jid, st in act:
+    for s, ex, jid, st, _o in act:
         if a == s or a.startswith(s.rstrip(os.sep) + os.sep):
             if not _exd(a[len(s):].lstrip(os.sep), ex): return {'job': jid, 'st': st}
     r = _nc(root).rstrip(os.sep) if root else ''
-    for s, ex, jid, st in act:
+    for s, ex, jid, st, _o in act:
         if s.startswith(a.rstrip(os.sep) + os.sep):
             if r and myex and s.startswith(r + os.sep) and _exd(s[len(r) + 1:], myex): continue
             return {'job': jid, 'st': st, 'part': True}
@@ -249,9 +249,9 @@ def dedup(E):
         d = _dup(s, act)
         if d and not d.get('part'): S.remove(s); X.pop(s, None); n += 1; continue
         sn = _nc(s).rstrip(os.sep)
-        for a, ex, jid, st in act:
+        for a, ex, jid, st, orig in act:
             if a.startswith(sn + os.sep):
-                rel = a[len(sn) + 1:]
+                rel = os.path.normpath(orig)[len(os.path.normpath(s).rstrip('\\/')) + 1:]             # 照原本的大小寫
                 if not _exd(rel, {_nc(x) for x in X.get(s, [])}): X.setdefault(s, []).append(rel); n += 1
     C['src'] = S; C['ex'] = X; _CE(E).cfg.set('xfer', C)
     return {'ok': True, 'message': f'取消了 {n} 項重複的（下面已經排過）' if n else '沒有重複的'}
