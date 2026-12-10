@@ -1091,7 +1091,7 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
     let h=`<div class="si rsCardB"><div class="mu" style="font-size:12.5px;margin-bottom:6px">只比 <b>檔名＋大小</b>（最快，不讀內容）。右邊<b>只讀</b>、絕對不動。</div>
      <div class="rsRow"><label>⬅ 左邊（舊資料包）</label><button class="pill" id="bdL" style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${B.left?'📂 '+esc(B.left):'選資料夾…'}</button></div>
      <div class="rsRow"><label>➡ 右邊（現在的硬碟）</label><button class="pill" id="bdR" style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${B.right?'💽 '+esc(B.right):'選硬碟…'}</button></div>
-     <div class="row" style="gap:6px;margin-top:6px">${j.run?`<button class="pill er" id="bdStop" style="flex:1">⏹ 停</button>`:`<button class="pill acc" id="bdGo" style="flex:1"${busy?' disabled':''}>🔁 開始比對</button>${j.tot?`<button class="pill" id="bdVf"${busy?' disabled':''} title="「✅ 右邊有」的每個檔讀頭中尾各 64 KB 跟右邊比（只讀）">🔬 抽查內容</button>`:''}`}</div>
+     <div class="row" style="gap:6px;margin-top:6px">${j.run?`<button class="pill er" id="bdStop" style="flex:1">⏹ 停</button>`:`<button class="pill acc" id="bdGo" style="flex:1"${busy?' disabled':''}>🔁 開始比對</button>${j.tot?`<button class="pill" id="bdVf"${busy?' disabled':''} title="「✅ 右邊有」的每個檔讀頭中尾各 64 KB 跟右邊比（只讀）">🔬 抽查內容</button>`:''}${j.tot&&(j.tot.only||[0])[0]?`<button class="pill" id="bdTx"${busy?' disabled':''} title="左邊有、右邊沒有的，複製到右邊同樣的位置">🚛 只有左邊有 → 搬</button>`:''}`}</div>
      ${j.msg?`<div class="mu" style="margin-top:6px">${j.run?'⏳ ':''}${esc(j.msg)}</div>`:''}</div>`;
     if(j.nrep){h+=`<details class="si rsCardB" id="bdRep"${B.repOpen?' open':''}><summary>📚 之前的報告（${j.nrep} 份）</summary><div id="bdRepL" class="mu">讀取中…</div></details>`}   // V0.6.92
     if(j.tot){const t=j.tot,big=j.pct_b>=70;
@@ -1117,6 +1117,7 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
     const b=e.target.closest('button');if(!b)return;
     if(b.id==='bdL')return pick('left');if(b.id==='bdR')return pick('right');
     if(b.dataset.rep){const r=await api('/api/bdcmp',{a:'open_report',id:+b.dataset.rep});toast(r.message||'');off=0;for(const k in TC)delete TC[k];OPEN.clear();return draw()}
+    if(b.id==='bdTx'){const p=await api('/api/bdcmp',{a:'to_xfer_plan',kinds:['only']});if(!p.ok||!p.n)return toast(p.message||'沒有');if(!confirm(`「❓ 只有左邊有」${N(p.n)} 個檔、${fmtB(p.b)}\n→ 複製到右邊同樣的位置（${p.right}）\n右邊剩 ${p.free!=null?fmtB(p.free):'?'}${p.short?'\n⚠ 放不下！':''}\n\n左邊不動、右邊已經有同名同大小的會跳過。排進穩定搬檔？`))return;const r=await api('/api/bdcmp',{a:'to_xfer',kinds:['only']});toast(r.message||'');if(r.ok)location.hash='tool/xfer';return}
     if(b.id==='bdVf'){const r=await api('/api/bdcmp',{a:'verify'});toast(r.message||'');for(const k in TC)delete TC[k];return draw()}
     if(b.id==='bdGo'){if(!B.left||!B.right)return toast('左邊、右邊都要選');const r=await api('/api/bdcmp',{a:'start',left:B.left,right:B.right});toast(r.message||'');off=0;for(const k in TC)delete TC[k];OPEN.clear();B.kind='';B.top='';save();return draw()}
     if(b.id==='bdStop'){await api('/api/bdcmp',{a:'stop'});return draw()}
@@ -1142,7 +1143,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
       <div class="xfDio">⚡ ${io}</div>
       ${D.size?`<div class="xfUse"><div class="rsMini"><i class="${hot(D.used_pct)}" style="width:${D.used_pct}%"></i></div><small>已用 <b class="${hot(D.used_pct)}">${D.used_pct}%</b>・剩 ${fmtB(D.free)}／${fmtB(D.size)}${D.short?'・<b style="color:#ff6b6b">⚠ 待收比剩的多，放不下</b>':''}</small></div>`:''}</div>`};
   const job=(j,i,Q)=>{const s=ST[j.state]||[j.state,'#555'],pc=j.pct||0,act=j.state==='run'||j.state==='pause';
-    const src=j.src.length===1?short(j.src[0]):short(j.src[0])+` 等 ${j.src.length} 項`;
+    const ns=j.nsrc||j.src.length,src=ns===1?short(j.src[0]):short(j.src[0])+` 等 ${N(ns)} 項`;
     return `<div class="xfJ ${j.state}" data-jid="${j.id}" draggable="true"><div class="xfJh"><span class="xfN" title="按住拖曳排順序">⠿ #${j.id}</span><span class="xfSt" style="background:${s[1]}">${s[0]}</span><b class="xfPc">${pc.toFixed(pc<10?1:0)}<small>%</small></b></div>
       <div class="xfRt"><span title="${esc(j.src.join('\n'))}">${j.mode==='move'?'✂ 搬移':'📄 複製'}　${esc(src)}</span><em>→</em><span title="${esc(j.dst)}">${esc(short(j.dst))}</span></div>
       <div class="rsBar${act?' big':''}"><i style="width:${pc}%"></i></div>

@@ -35,6 +35,8 @@ class BdCmpPage(QWidget):
         self.b_del.setStyleSheet('QPushButton{background:#f0ad4e;color:#222;font-weight:700;padding:6px 14px;border-radius:8px}')
         self.b_delc = QPushButton('＋ 連「🔄 轉過檔」也刪'); self.b_delc.clicked.connect(lambda: self._del(True, True))
         r2.addWidget(self.b_del); r2.addWidget(self.b_delg); r2.addWidget(self.b_delc); r2.addStretch(1)
+        self.b_tx = QPushButton('🚛 「只有左邊有」→ 排進穩定搬檔'); self.b_tx.setToolTip('左邊有、右邊沒有的，複製到右邊同樣的位置（用穩定搬檔排隊傳，不卡硬碟）')
+        self.b_tx.clicked.connect(self._to_xfer); r2.addWidget(self.b_tx)
         r3 = QHBoxLayout(); v.addLayout(r3); r3.addWidget(QLabel('🌳 樹狀圖（大的在上面）　看：')); self.ck = {}      # V0.6.78 勾要看哪幾種、點資料夾展開、點兩下檔案打開
         for k, (a, b) in K.items():
             c = QCheckBox(f'{a} {b}'); c.setChecked(True); c.setStyleSheet(f'QCheckBox{{color:{COL[k]};font-weight:700}}'); c.toggled.connect(lambda _on: self.rebuild()); r3.addWidget(c); self.ck[k] = c
@@ -49,6 +51,15 @@ class BdCmpPage(QWidget):
         self.b_l.clicked.connect(lambda: self._pick('left')); self.b_r.clicked.connect(lambda: self._pick('right')); self.b_go.clicked.connect(self._go)
         self.b_del.clicked.connect(lambda: self._del(False)); self.b_delg.clicked.connect(lambda: self._del(True))
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1500); self._sig = None; self._tops = None
+
+    def _to_xfer(self):
+        import vs_bdcmp as BD
+        p = BD.to_xfer_plan(self.E, ['only'])
+        if not p.get('ok') or not p.get('n'): return self.win.msg(p.get('message') or '沒有「只有左邊有」的', 4000)
+        if QMessageBox.question(self, '🚛 排進穩定搬檔', f"「❓ 只有左邊有」{p['n']:,} 個檔、{_fb(p['b'])}\n→ 複製到右邊同樣的位置（{p['right']}）\n\n右邊剩 {_fb(p['free']) if p['free'] is not None else '?'}"
+                                + ('\n⚠ 放不下！' if p['short'] else '') + '\n\n左邊不動、右邊已經有同名同大小的會跳過。排進去？') != QMessageBox.Yes: return
+        r = BD.to_xfer(self.E, ['only']); self.win.msg(r.get('message', ''), 5000)
+        if r.get('ok'): self.win._page(77)
 
     def _verify(self):
         import vs_bdcmp as BD
@@ -96,7 +107,7 @@ class BdCmpPage(QWidget):
         j = BD.view(self.E, '', '', 0, 1, '')
         D = j.get('del') or {}; busy = j.get('run') or D.get('run')
         self.msg.setText(('⏳ ' if j['run'] else '') + (j.get('msg') or '') + (('\n' + ('⏳ ' if D.get('run') else '') + D['msg']) if D.get('msg') else ''))
-        self.b_go.setEnabled(not busy); self.b_vf.setEnabled(bool(j.get('tot')) and not busy); self.b_del.setEnabled(bool(j.get('tot')) and not busy); self.b_delg.setEnabled(bool(j.get('tot')) and not busy and bool((j.get('tot') or {}).get('gone', [0])[0])); self.b_delc.setEnabled(bool(j.get('tot')) and not busy and bool((j.get('tot') or {}).get('conv', [0])[0]))
+        self.b_go.setEnabled(not busy); self.b_vf.setEnabled(bool(j.get('tot')) and not busy); self.b_tx.setEnabled(bool((j.get('tot') or {}).get('only', [0])[0]) and not busy); self.b_del.setEnabled(bool(j.get('tot')) and not busy); self.b_delg.setEnabled(bool(j.get('tot')) and not busy and bool((j.get('tot') or {}).get('gone', [0])[0])); self.b_delc.setEnabled(bool(j.get('tot')) and not busy and bool((j.get('tot') or {}).get('conv', [0])[0]))
         if not j.get('tot'): self.big.setText(''); self.bar.setValue(0); return
         t = j['tot']; col = '#2ecc71' if j['pct_b'] >= 70 else '#f0ad4e'
         self.big.setText(f"<span style='font-size:30px;font-weight:800;color:{col}'>{j['pct_b']}%</span>　的容量右邊已經有（同名同大小）"

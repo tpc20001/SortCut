@@ -176,7 +176,7 @@ class JobCard(QFrame):
         s = ST.get(j['state'], (j['state'], '#555')); act = j['state'] in ('run', 'pause')
         self.setStyleSheet(f"#xfj{{border:1px solid #3a4656;border-left:5px solid {s[1] if j['state'] != 'wait' else '#455a75'};border-radius:10px}}")
         self.st.setText(s[0]); self.st.setStyleSheet(f'background:{s[1]};color:white;font-weight:700;padding:2px 9px;border-radius:9px')
-        src = _short(j['src'][0]) + (f" 等 {len(j['src'])} 項" if len(j['src']) > 1 else '')
+        ns = j.get('nsrc') or len(j['src']); src = _short(j['src'][0]) + (f" 等 {ns:,} 項" if ns > 1 else '')
         self.rt.setText(f"{'✂ 搬移' if j['mode'] == 'move' else '📄 複製'}　{src}　<span style='color:#8a96a8'>→</span>　{_short(j['dst'])}"); self.rt.setToolTip('\n'.join(j['src']) + '\n→ ' + j['dst'])
         pc = j.get('pct') or 0; self.pc.setText(f"{pc:.1f}<small>%</small>" if pc < 100 else '100<small>%</small>'); self.bar.setValue(int(pc * 10))
         self.bar.setStyleSheet('QProgressBar{background:#2a3340;border-radius:5px}QProgressBar::chunk{border-radius:5px;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #2f9bff,stop:1 #4dd68a)}')

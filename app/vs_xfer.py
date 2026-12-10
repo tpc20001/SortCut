@@ -645,6 +645,26 @@ class _Rec:
         except Exception: pass
 
 
+def enqueue_pairs(E, P, mode='copy', dst='', note=''):
+    """V0.6.94 一對一對排（兩邊比對「只有左邊有」→ 右邊對應的位置）：P=[[來源檔, 目標檔], …]."""
+    G = _G(E); P = [[a, b] for a, b in P if os.path.isfile(a)]
+    if not P: return {'ok': False, 'message': '沒有要傳的檔'}
+    with G['lock']:
+        Q = _Q(E); nid = max([j['id'] for j in Q] + [0]) + 1
+        sd = sorted({_disk(a) for a, _b in P}); dd = _disk(dst or P[0][1])
+        N = {'id': nid, 'src': [a for a, _b in P], 'pairs': P, 'dst': dst or os.path.dirname(P[0][1]), 'mode': mode if mode in ('copy', 'move') else 'copy', 'cap': 0,
+             'sd': sd, 'dd': dd, 'disks': sorted(set(sd) | {dd}), 'state': 'wait', 't': time.time(), 'msg': '排隊中', 'note': note}
+        Q.append(N); _saveQ(E, Q); _rmcsv(E, nid)
+        by = {}
+        for a, _b in P:
+            try: z = os.path.getsize(a)
+            except OSError: z = 0
+            by[_disk(a)] = by.get(_disk(a), 0) + z
+        G['est'][nid] = {'n': len(P), 'b': sum(by.values()), 'by': by, 'scan': False}
+    E.log.w(f'🚛 第 {nid} 筆：{note or "一對一對"} {len(P):,} 個檔'); _kick(E)
+    return {'ok': True, 'message': f'{len(P):,} 個檔排成穩定搬檔第 {nid} 筆', 'id': nid}
+
+
 def retry(E, jid):
     """V0.6.88 只重試失敗的：用同一個目標、同樣方式排一筆新的（只有那幾個檔）."""
     G = _G(E); jid = int(jid)
@@ -816,7 +836,7 @@ def view(E):
         if j['state'] == 'run' and L.get('msg') and L.get('run'): v['msg'] = L['msg']
         RS = j.get('res') or {}; FL = L.get('fail') or RS.get('fail') or []
         v['fail'] = FL[-30:]; v['nfail'] = len(FL); v['nren'] = L.get('nren', RS.get('nren', 0)); v['ren'] = (L.get('ren') or RS.get('ren') or [])[:30]
-        v.pop('res', None); v.pop('pairs', None)
+        v.pop('res', None); v.pop('pairs', None); v['nsrc'] = len(j['src']); v['src'] = j['src'][:5]   # V0.6.94 一對一對的可能上萬個
         if not L and RS:
             for k in ('skip', 'done_n', 'done_b', 'total_b', 'total_n', 'el'): v[k] = RS.get(k, 0)
         v['csv'] = os.path.exists(_csv_path(E, j['id']))
@@ -841,8 +861,8 @@ def view(E):
             hit = ahead & set(j.get('disks') or [])
             v['msg'] = f"等 {','.join(sorted(hit))} 那顆硬碟（前面那筆做完就開始）" if hit else (j.get('msg') if str(j.get('msg') or '').startswith('等 ') else '排隊中')
         out['jobs'].append(v)
-        sd = j.get('sd') or sorted({_disk(s) for s in j['src']}); dd = j.get('dd') or _disk(j['dst'])
-        for s in j['src']: path.setdefault(_disk(s), s)
+        sd = j.get('sd') or sorted({_disk(s) for s in j['src'][:50]}); dd = j.get('dd') or _disk(j['dst'])
+        for s in j['src'][:5]: path.setdefault(_disk(s), s)
         path.setdefault(dd, j['dst'])
         if j['state'] == 'done': continue                                        # 每顆硬碟累計：待傳／待收
         left = max(0, tb - done); frac = left / tb if tb else 1.0; by = es.get('by') or {}

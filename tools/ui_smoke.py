@@ -164,6 +164,14 @@ def main():
         vf = BD.view(A.ENG).get('vf') or {}; w.bdp.refresh(True); pump(0.3); shot(w, 'bdcmp_verify')
         print(f'  🔬 抽查：{vf}', flush=True)
         if vf.get('ok') != 6 or vf.get('bad') != 1: raise RuntimeError(f'兩邊比對：抽查內容應該 6 一樣 1 不一樣，得到 {vf}')
+        import vs_xfer as XF                                                                                                       # V0.6.94「只有左邊有」→ 穩定搬檔
+        r = BD.to_xfer(A.ENG, ['only'])
+        if not r.get('ok'): raise RuntimeError(f'兩邊比對 → 穩定搬檔：{r}')
+        for _ in range(60):
+            pump(0.2)
+            if all(j['state'] == 'done' for j in XF.view(A.ENG)['jobs']): break
+        if not (d / 'R' / 'a' / 'f9.mp4').exists(): raise RuntimeError('兩邊比對 → 穩定搬檔：右邊沒有 a/f9.mp4')
+        XF.ctl(A.ENG, 0, 'clear_done')
     step('🔁 兩邊比對', bdc)
     def xfer():                                                                 # V0.6.83 🚛 穩定搬檔：兩筆排隊、搬移後來源清掉
         import vs_xfer as XF

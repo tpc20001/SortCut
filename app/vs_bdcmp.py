@@ -243,6 +243,33 @@ def verify(E):
     return {'ok': True, 'message': '開始抽查內容（頭中尾各 64 KB，只讀）'}
 
 
+def to_xfer_plan(E, kinds=('only',)):
+    """V0.6.94 左邊這幾類的檔 → 右邊同樣的相對位置；回傳要傳多少、右邊剩多少."""
+    import shutil
+    R = load_res(E)
+    if not R: return {'ok': False, 'message': '先比對一次'}
+    K_ = set(kinds) & {'only', 'dir', 'diff'} or {'only'}
+    P = []; b = 0
+    for rel, sz, k, _m in R['rows']:
+        if k not in K_: continue
+        a = os.path.join(R['left'], rel); t = os.path.join(R['right'], rel)
+        if k == 'diff': t = os.path.splitext(t)[0] + '（左邊的）' + os.path.splitext(t)[1]   # 內容不一樣：另存，不蓋掉右邊的
+        P.append([a, t]); b += sz
+    try: fr = shutil.disk_usage(R['right']).free
+    except Exception: fr = None
+    return {'ok': True, 'pairs': P, 'n': len(P), 'b': b, 'free': fr, 'short': fr is not None and b > fr, 'right': R['right']}
+
+
+def to_xfer(E, kinds=('only',), mode='copy'):
+    """排進 🚛 穩定搬檔（一個檔一個檔放到右邊同樣的位置；右邊已經有同名同大小的會跳過）."""
+    p = to_xfer_plan(E, kinds)
+    if not p.get('ok'): return p
+    if not p['n']: return {'ok': False, 'message': '沒有要傳的'}
+    if p['short']: return {'ok': False, 'message': f"右邊剩 {p['free'] / 1e9:.1f} GB，放不下 {p['b'] / 1e9:.1f} GB"}
+    import vs_xfer as XF
+    return XF.enqueue_pairs(E, p['pairs'], mode, p['right'], '🔁 兩邊比對「只有左邊有」→ 右邊')
+
+
 def stop(E):
     J = _job(E); J['gen'] += 1; J['run'] = False; J['stage'] = ''; J['msg'] = '停了'
     D = J.get('del')
