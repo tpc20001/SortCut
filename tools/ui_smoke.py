@@ -168,6 +168,15 @@ def main():
         if (d / 'B').exists() or not (d / 'O2' / 'B' / 'big.mp4').exists(): raise RuntimeError('穩定搬檔：搬移後來源還在／目標沒有')
         if len(P.cards) != 2: raise RuntimeError('穩定搬檔：清單畫面不是 2 筆')
         XF.ctl(A.ENG, 0, 'clear_done'); XF.setup(A.ENG, src=[])
+        (d / 'O3').mkdir(); XF.setup(A.ENG, add=[str(d / 'A')], dst=str(d / 'O3'), cap=1); XF.enqueue(A.ENG); jid = XF.view(A.ENG)['jobs'][-1]['id']   # V0.6.84 🌳 樹狀圖、紅色＝已排過
+        P._add([str(d)]); pump(1.5); P._tsig = None; P.refresh(); pump(0.3)
+        top = P.src.topLevelItem(0); top.setExpanded(True); pump(0.5)
+        names = {top.child(i).text(0): top.child(i).text(3) for i in range(top.childCount())}
+        print(f'  🌳 樹狀圖：{names}', flush=True)
+        if not any('A' in k and '已排在' in v for k, v in names.items()): raise RuntimeError(f'穩定搬檔：樹狀圖沒有標出已排過的 A：{names}')
+        shot(w, 'xfer_tree'); P._dedup(); pump(0.5)
+        if 'A' not in ((XF._draft(A.ENG).get('ex') or {}).get(str(d)) or []): raise RuntimeError('穩定搬檔：取消紅色沒有把 A 取消勾選')
+        XF.ctl(A.ENG, jid, 'stop'); pump(2.0); XF.ctl(A.ENG, jid, 'remove'); XF.setup(A.ENG, src=[], cap=0)
     step('🚛 穩定搬檔', xfer)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的
         import cProfile, pstats, io

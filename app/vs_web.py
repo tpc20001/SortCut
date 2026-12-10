@@ -646,11 +646,15 @@ class WebServer:
         """V0.6.83 🚛 穩定搬檔：GET 看；POST {a: setup|enqueue|ctl}."""
         import vs_xfer as XF
         E = self.E()
-        if req.method == 'GET': return jresp(XF.view(E))
+        if req.method == 'GET':
+            if req.q('a') == 'tree': return jresp(XF.tree(E, req.q('src', ''), req.q('rel', '')))   # V0.6.84 🌳
+            return jresp(XF.view(E))
         if self.is_ro(req): return jresp({'ok': False, 'message': '👀 這支手機是唯讀登入：只能看，不能改'})
         d = req.json() or {}; a = d.get('a')
         if a == 'setup': return jresp(XF.setup(E, src=d.get('src'), dst=d.get('dst'), mode=d.get('mode'), cap=d.get('cap'), add=d.get('add'), rm=d.get('rm')))
         if a == 'enqueue': return jresp(XF.enqueue(E))
+        if a == 'toggle': return jresp(XF.toggle(E, d.get('src', ''), d.get('rel', ''), bool(d.get('on'))))
+        if a == 'dedup': return jresp(XF.dedup(E))
         if a == 'ctl': return jresp(XF.ctl(E, d.get('id'), d.get('op')))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
 

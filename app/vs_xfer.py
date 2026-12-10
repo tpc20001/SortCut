@@ -22,25 +22,47 @@ LIVE = ('run', 'pause', 'msg', 'done_b', 'done_n', 'skip', 'total_b', 'total_n',
 
 
 def _G(E):
+    """記憶體裡的狀態（每一筆的進度、排程執行緒）。熱更新：從舊引擎接手同一份，正在傳的不停、不變暫停."""
     G = E.__dict__.get('_xferG')
-    if G is None:
-        G = E.__dict__['_xferG'] = {'lock': threading.RLock(), 'live': {}, 'boss': None, 'est': {}}
-        Q = list(E.cfg.get('xferq') or []); ch = False
-        for j in Q:                                                              # 重開：做到一半的變暫停
-            if j.get('state') in ('run', 'wait'): j['state'] = 'pause'; j['msg'] = 'SortCut 重開過，按 ▶ 繼續'; ch = True
-        if ch: E.cfg.set('xferq', Q)
-        for j in Q:
-            if j.get('state') != 'done': _estimate(E, j)
+    if G is not None: return G
+    P = getattr(E, 'prev', None); G = P.__dict__.get('_xferG') if P is not None else None
+    if G is not None:                                                            # V0.6.84 熱更新：接手，傳送不斷
+        if 'E' not in G:                                                         # 從 V0.6.83 接手：舊的排程繼續管它原本那幾筆，新的排程只管之後排的
+            G['legacy_max'] = max([j['id'] for j in (E.cfg.get('xferq') or [])] + [0]); G['boss'] = None
+        G.setdefault('est', {}); G.setdefault('dr', {}); G['E'] = E; E.__dict__['_xferG'] = G; return G
+    G = E.__dict__['_xferG'] = {'lock': threading.RLock(), 'live': {}, 'boss': None, 'est': {}, 'dr': {}, 'E': E}
+    Q = list(E.cfg.get('xferq') or []); ch = False
+    for j in Q:                                                                  # 真的重開：做到一半的變暫停
+        if j.get('state') in ('run', 'wait'): j['state'] = 'pause'; j['msg'] = 'SortCut 重開過，按 ▶ 繼續'; ch = True
+    if ch: E.cfg.set('xferq', Q)
+    for j in Q:
+        if j.get('state') != 'done': _estimate(E, j)
     return G
 
 
-def _Q(E): return list(E.cfg.get('xferq') or [])
+def _CE(E):
+    """寫設定用最新的引擎（熱更新後舊執行緒也寫到新的那份）."""
+    G = E.__dict__.get('_xferG') or _G(E); return G.get('E') or E
 
 
-def _saveQ(E, Q): E.cfg.set('xferq', Q)
+def _reconcile(E, Q):
+    """舊版的執行緒做完了、卻寫到舊引擎的設定（熱更新前的版本）：照它留下的結果補上."""
+    G = _G(E); ch = False
+    for j in Q:
+        L = G['live'].get(j['id'])
+        if j['state'] in ('wait', 'pause') and L is not None and L.get('run'): j['state'] = 'run'; ch = True
+        elif j['state'] == 'run' and L is not None and not L.get('run') and L.get('t1'):
+            m = str(L.get('msg') or ''); j['state'] = 'done' if m.startswith('✅') else 'stop' if m.startswith('⏹') else 'fail'; j['msg'] = m; ch = True
+    return ch
 
 
-def _draft(E): return dict(E.cfg.get('xfer') or {'src': [], 'dst': '', 'mode': 'copy', 'cap': 0})
+def _Q(E): return list(_CE(E).cfg.get('xferq') or [])
+
+
+def _saveQ(E, Q): _CE(E).cfg.set('xferq', Q)
+
+
+def _draft(E): return dict(_CE(E).cfg.get('xfer') or {'src': [], 'dst': '', 'mode': 'copy', 'cap': 0})
 
 
 def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None):
@@ -49,17 +71,22 @@ def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None):
     for x in (add or []):
         x = str(x).strip().strip('"')
         if not x: continue
-        x = os.path.normpath(x)
-        if x not in S: S.append(x)
+        x = os.path.normpath(x); xn = _nc(x).rstrip(os.sep)
+        if any(xn == _nc(y).rstrip(os.sep) or xn.startswith(_nc(y).rstrip(os.sep) + os.sep) for y in S): continue   # 已經包含在裡面了
+        S = [y for y in S if not _nc(y).startswith(xn + os.sep)] + [x]                                                     # 新加的包含舊的：舊的拿掉
     for x in (rm or []):
         if x in S: S.remove(x)
     C['src'] = S
+    G = _G(E); D = G.setdefault('dr', {})
+    for x in S: _dscan(E, x)
+    for x in [x for x in D if x not in S]: D.pop(x, None)
+    if C.get('ex'): C['ex'] = {k: v for k, v in C['ex'].items() if k in S}
     if dst is not None: C['dst'] = os.path.normpath(str(dst).strip().strip('"')) if str(dst).strip() else ''
     if mode in ('copy', 'move'): C['mode'] = mode
     if cap is not None:
         try: C['cap'] = max(0, min(5000, int(cap)))
         except Exception: pass
-    E.cfg.set('xfer', C); return view(E)
+    _CE(E).cfg.set('xfer', C); return view(E)
 
 
 def _disk(p):
@@ -71,9 +98,22 @@ def _disk(p):
     except Exception: return '?'
 
 
-def _walk(top):
-    """scandir 一層一層走（Windows 上大小跟著目錄一起來，不用每個檔再問一次）→ (路徑, 相對資料夾, 大小)."""
-    st = [(top, '')]
+def _nc(r): return os.path.normcase(os.path.normpath(r)) if r else ''
+
+
+def _exd(rel, ex):
+    """rel（相對路徑）自己或上層資料夾有沒有被取消勾選."""
+    if not ex or not rel: return False
+    r = _nc(rel)
+    while r:
+        if r in ex: return True
+        r = os.path.dirname(r)
+    return False
+
+
+def _walk(top, ex=None):
+    """scandir 一層一層走（Windows 上大小跟著目錄一起來，不用每個檔再問一次）→ (路徑, 相對資料夾, 大小)；ex＝取消勾選的（相對路徑）."""
+    ex = {_nc(x) for x in (ex or ())}; st = [(top, '')]
     while st:
         d, rel = st.pop()
         try: it = sorted(os.scandir(d), key=lambda e: e.name.lower())
@@ -81,8 +121,10 @@ def _walk(top):
         sub = []
         for e in it:
             try:
+                r_ = os.path.join(rel, e.name) if rel else e.name
+                if ex and _nc(r_) in ex: continue
                 if e.is_dir(follow_symlinks=False):
-                    if e.name.lower() not in SKIP_DIRS: sub.append((e.path, os.path.join(rel, e.name) if rel else e.name))
+                    if e.name.lower() not in SKIP_DIRS: sub.append((e.path, r_))
                 elif e.is_file(follow_symlinks=False) and not e.name.endswith('.sortcut_part'): yield e.path, rel, e.stat().st_size
             except OSError: pass
         st.extend(reversed(sub))
@@ -100,12 +142,132 @@ def _estimate(E, J):
                 try: z = os.path.getsize(s)
                 except OSError: continue
                 n += 1; b += z; by[k] = by.get(k, 0) + z; continue
-            for _p, _r, z in _walk(s):
+            for _p, _r, z in _walk(s, (J.get('ex') or {}).get(s)):
                 n += 1; b += z; by[k] = by.get(k, 0) + z
                 if n % 2000 == 0: G['est'][jid] = {'n': n, 'b': b, 'by': dict(by), 'scan': True}
         G['est'][jid] = {'n': n, 'b': b, 'by': by, 'scan': False}
     G['est'][jid] = {'n': 0, 'b': 0, 'by': {}, 'scan': True}
     threading.Thread(target=go, name=f'VsXferEst{jid}', daemon=True).start()
+
+
+def _dscan(E, p):
+    """拖進來就開始算：幾個檔、幾個資料夾、多大（邊算邊更新，不用等算完就能按開始）；每個資料夾的大小記下來給樹狀圖用."""
+    G = _G(E); D = G.setdefault('dr', {})
+    if p in D: return
+    R = D[p] = {'n': 0, 'd': 0, 'b': 0, 'scan': True, 'by': {}, 'ok': os.path.exists(p), 'isdir': os.path.isdir(p), 'agg': {'': [0, 0, 0]}}
+
+    def go():
+        try:
+            k = _disk(p); A = R['agg']
+            if os.path.isfile(p): R['n'] = 1; R['b'] = os.path.getsize(p); return
+            st = [(p, '')]
+            while st and p in D:
+                d, rel = st.pop()
+                try: it = os.scandir(d)
+                except OSError: continue
+                with it:
+                    for e in it:
+                        try:
+                            if e.is_dir(follow_symlinks=False):
+                                if e.name.lower() not in SKIP_DIRS:
+                                    r_ = _nc(os.path.join(rel, e.name) if rel else e.name); st.append((e.path, r_)); R['d'] += 1; A.setdefault(r_, [0, 0, 0])
+                                    q = rel
+                                    while True:
+                                        A.setdefault(q, [0, 0, 0])[2] += 1
+                                        if not q: break
+                                        q = os.path.dirname(q)
+                            elif e.is_file(follow_symlinks=False):
+                                z = e.stat().st_size; R['n'] += 1; R['b'] += z; q = rel
+                                while True:
+                                    a = A.setdefault(q, [0, 0, 0]); a[0] += 1; a[1] += z
+                                    if not q: break
+                                    q = os.path.dirname(q)
+                        except OSError: pass
+            R['by'] = {k: R['b']}
+        except Exception: pass
+        finally: R['scan'] = False
+    threading.Thread(target=go, name='VsXferDraft', daemon=True).start()
+
+
+def _active(E):
+    """排在下面還沒做完的（傳送中、排隊、暫停）：[(來源 normcase, 取消勾選的, 第幾筆, 狀態)]."""
+    out = []
+    for j in _Q(E):
+        if j['state'] in ('run', 'wait', 'pause', 'stop', 'fail'):
+            for s in j['src']: out.append((_nc(s), {_nc(x) for x in ((j.get('ex') or {}).get(s) or [])}, j['id'], j['state']))
+    return out
+
+
+def _dup(a, act, root=None, myex=None):
+    """這個路徑已經排在下面了嗎 → (第幾筆, 狀態)；'part'＝裡面有一部分排過（上面這一筆已經取消勾選的不算）."""
+    a = _nc(a)
+    for s, ex, jid, st in act:
+        if a == s or a.startswith(s.rstrip(os.sep) + os.sep):
+            if not _exd(a[len(s):].lstrip(os.sep), ex): return {'job': jid, 'st': st}
+    r = _nc(root).rstrip(os.sep) if root else ''
+    for s, ex, jid, st in act:
+        if s.startswith(a.rstrip(os.sep) + os.sep):
+            if r and myex and s.startswith(r + os.sep) and _exd(s[len(r) + 1:], myex): continue
+            return {'job': jid, 'st': st, 'part': True}
+    return None
+
+
+def tree(E, src, rel=''):
+    """🌳 上面這一筆的樹狀圖（像 TreeSize：大的在上面）；紅色＝下面已經排過（正在傳／排隊中）；ex＝取消勾選."""
+    G = _G(E); C = _draft(E); R = (G.get('dr') or {}).get(src) or {}; A = R.get('agg') or {}
+    ex = {_nc(x) for x in (C.get('ex') or {}).get(src, [])}; act = _active(E); base = os.path.join(src, rel) if rel else src; dirs = []; files = []
+    try:
+        for e in os.scandir(base):
+            try:
+                r_ = os.path.join(rel, e.name) if rel else e.name; nc = _nc(r_)
+                if e.is_dir(follow_symlinks=False):
+                    if e.name.lower() in SKIP_DIRS: continue
+                    a = A.get(nc) or [0, 0, 0]; dirs.append({'n': e.name, 'rel': r_, 'cnt': a[0], 'b': a[1], 'nd': a[2], 'off': _exd(r_, ex), 'dup': _dup(e.path, act, src, ex)})
+                elif e.is_file(follow_symlinks=False):
+                    files.append({'n': e.name, 'rel': r_, 'b': e.stat().st_size, 'off': _exd(r_, ex), 'dup': _dup(e.path, act)})
+            except OSError: pass
+    except OSError as ex_: return {'ok': False, 'message': str(ex_)}
+    dirs.sort(key=lambda x: -x['b']); files.sort(key=lambda x: -x['b'])
+    a = A.get(_nc(rel)) or [0, 0, 0]
+    return {'ok': True, 'src': src, 'rel': rel, 'b': a[1], 'cnt': a[0], 'scan': R.get('scan', False), 'dirs': dirs, 'files': files[:400], 'more': max(0, len(files) - 400)}
+
+
+def toggle(E, src, rel, on):
+    """樹狀圖的勾勾：取消勾選的就不傳."""
+    C = _draft(E); X = dict(C.get('ex') or {}); L = [x for x in (X.get(src) or [])]; nc = _nc(rel)
+    if on:
+        L = [x for x in L if _nc(x) != nc and not _nc(x).startswith(nc + os.sep)]
+        if _exd(rel, {_nc(x) for x in L}): return {'ok': False, 'message': '上層資料夾沒勾，先勾上層'}
+    elif not _exd(rel, {_nc(x) for x in L}): L = [x for x in L if not _nc(x).startswith(nc + os.sep)] + [rel]
+    X[src] = L; C['ex'] = X; _CE(E).cfg.set('xfer', C); return {'ok': True}
+
+
+def dedup(E):
+    """🚫 取消紅色：下面已經排過（正在傳／排隊中）的，上面這一筆就不要再傳一次."""
+    C = _draft(E); act = _active(E); S = list(C.get('src') or []); X = dict(C.get('ex') or {}); n = 0
+    for s in list(S):
+        d = _dup(s, act)
+        if d and not d.get('part'): S.remove(s); X.pop(s, None); n += 1; continue
+        sn = _nc(s).rstrip(os.sep)
+        for a, ex, jid, st in act:
+            if a.startswith(sn + os.sep):
+                rel = a[len(sn) + 1:]
+                if not _exd(rel, {_nc(x) for x in X.get(s, [])}): X.setdefault(s, []).append(rel); n += 1
+    C['src'] = S; C['ex'] = X; _CE(E).cfg.set('xfer', C)
+    return {'ok': True, 'message': f'取消了 {n} 項重複的（下面已經排過）' if n else '沒有重複的'}
+
+
+def _exsum(E, src, ex):
+    """取消勾選的有多大（從樹狀圖記下的資料夾大小算，不用再讀硬碟）."""
+    R = ((_G(E).get('dr') or {}).get(src) or {}); A = R.get('agg') or {}; n = b = 0
+    for x in ex or []:
+        if _exd(os.path.dirname(x), {_nc(y) for y in ex if y != x}): continue
+        a = A.get(_nc(x))
+        if a: n += a[0]; b += a[1]
+        else:
+            try: b += os.path.getsize(os.path.join(src, x)); n += 1
+            except OSError: pass
+    return n, b
 
 
 def enqueue(E):
@@ -123,8 +285,17 @@ def enqueue(E):
         sd = sorted({_disk(s) for s in C['src']}); dd = _disk(C['dst'])
         J = {'id': jid, 'src': C['src'], 'dst': C['dst'], 'mode': C['mode'], 'cap': int(C.get('cap') or 0), 'sd': sd, 'dd': dd,
              'disks': sorted(set(sd) | {dd}), 'state': 'wait', 't': time.time(), 'msg': '排隊中'}
-        Q.append(J); _saveQ(E, Q); C['src'] = []; E.cfg.set('xfer', C)
-    _estimate(E, J)
+        X = {k: v for k, v in (C.get('ex') or {}).items() if k in C['src'] and v}
+        if X: J['ex'] = X
+        Q.append(J); _saveQ(E, Q); C['src'] = []; C['ex'] = {}; _CE(E).cfg.set('xfer', C)
+    DR = G.get('dr') or {}
+    if all(x in DR and not DR[x]['scan'] for x in J['src']):                  # 上面已經算好了：不用再算一次
+        by = {}; n = b = 0
+        for x in J['src']:
+            en, eb = _exsum(E, x, X.get(x)); n += DR[x]['n'] - en; b += DR[x]['b'] - eb; by[_disk(x)] = by.get(_disk(x), 0) + DR[x]['b'] - eb
+        G['est'][jid] = {'n': n, 'b': b, 'by': by, 'scan': False}
+    else: _estimate(E, J)
+    for x in J['src']: DR.pop(x, None)
     E.log.w(f"🚛 穩定搬檔：第 {jid} 筆排進去（{'搬移' if J['mode'] == 'move' else '複製'} {len(J['src'])} 項 → {J['dst']}；硬碟 {','.join(J['disks'])}）")
     _kick(E); return {'ok': True, 'message': f'第 {jid} 筆排進傳送清單'}
 
@@ -178,11 +349,12 @@ def _boss(E):
     while idle < 30:
         try:
             with G['lock']:
-                Q = _Q(E); busy = set(); started = False
+                Q = _Q(E); busy = set(); started = _reconcile(E, Q)
                 for j in Q:
                     if j['state'] == 'run': busy |= set(j.get('disks') or [])
                 for j in Q:
                     if j['state'] != 'wait': continue
+                    if j['id'] <= G.get('legacy_max', 0): busy |= set(j.get('disks') or []); continue   # 舊版排程管的
                     if busy & set(j.get('disks') or []): busy |= set(j.get('disks') or []); continue   # 前面排的先用：後面的不能插隊用同一顆
                     j['state'] = 'run'; j['msg'] = '開始'; busy |= set(j.get('disks') or []); started = True
                     L = G['live'][j['id']] = {'run': True, 'pause': False, 'stop': False, 'msg': '開始掃…', 'done_b': 0, 'done_n': 0, 'skip': 0, 'fail': [],
@@ -331,7 +503,7 @@ def _run(E, J, L):
                         except OSError: continue
                         L['total_n'] += 1; L['total_b'] += z; Qf.put((s, os.path.join(J['dst'], os.path.basename(s)), z)); continue
                     base = os.path.basename(s.rstrip('\\/')) or s[:1]
-                    for p, rel, z in _walk(s):
+                    for p, rel, z in _walk(s, (J.get('ex') or {}).get(s)):
                         if L['stop']: break
                         L['total_n'] += 1; L['total_b'] += z; Qf.put((p, os.path.join(J['dst'], base, rel, os.path.basename(p)), z))
             finally: L['scan'] = False; Qf.put(None)
@@ -404,6 +576,19 @@ def _sample():
 def view(E):
     G = _G(E); C = _draft(E); now = time.time()
     out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'cap': C.get('cap', 0)}, 'jobs': [], 'disks': []}
+    DR = G.setdefault('dr', {}); it = []; act = _active(E)
+    for x in C.get('src', []):
+        if x not in DR: _dscan(E, x)
+        R = DR.get(x) or {}; exl = (C.get('ex') or {}).get(x) or []; en, eb = _exsum(E, x, exl) if exl else (0, 0)
+        it.append({'p': x, 'n': R.get('n', 0) - en, 'd': R.get('d', 0), 'b': R.get('b', 0) - eb, 'off_n': en, 'off_b': eb, 'nex': len(exl), 'scan': R.get('scan', True),
+                   'ok': R.get('ok', True), 'isdir': R.get('isdir', True), 'dup': _dup(x, act, x, {_nc(y) for y in exl})})
+    sm = {'n': sum(i['n'] for i in it), 'd': sum(i['d'] for i in it), 'b': sum(i['b'] for i in it), 'scan': any(i['scan'] for i in it), 'ndup': sum(1 for i in it if i['dup'])}
+    if C.get('dst'):
+        p = C['dst']
+        while p and not os.path.exists(p): p = os.path.dirname(p)
+        try: u = shutil.disk_usage(p); sm['free'] = u.free; sm['short'] = sm['b'] > u.free and not (C.get('mode') == 'move' and all(_disk(i['p']) == _disk(C['dst']) for i in it))
+        except Exception: pass
+    out['draft']['items'] = it; out['draft']['sum'] = sm
     Q = _Q(E); DK = {}; path = {}
     nd = lambda X: DK.setdefault(X, {'X': X, 'send': 0, 'recv': 0, 'n_job': 0, 'run': 0, 'r_rate': 0.0, 'w_rate': 0.0})
     for j in Q:
