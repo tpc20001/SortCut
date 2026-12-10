@@ -176,6 +176,8 @@ input,select,textarea{background:var(--btn);color:var(--text);border:1px solid v
 .ssearch{width:100%;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:inherit;padding:0 8px;font-size:13px;margin-bottom:2px}
 #updBan{background:linear-gradient(90deg,#173a2a,#14301f);border:1px solid #2f7a4f}#mqBan{background:#12283a;border:1px solid #2f9bff}html[data-mode=light] #updBan{background:#e8f7ee;border-color:#6cc08e;color:#14301f}html[data-mode=light] #mqBan{background:#e8f2fd;border-color:#5aa9f5;color:#12283a}   /* V0.6.64 淺色主題也看得清楚 */
 #v:not(.tq) .tcol .tmore,#v.tq .tmoreB,.wsGrid:not(.tcol) .tmoreB{display:none!important}
+.bdck{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:999px;border:1px solid var(--c);font-size:12.5px;cursor:pointer}.bdck input{accent-color:var(--c)}
+.bdrow{display:flex;align-items:center;gap:6px;padding:6px 4px;border-bottom:1px solid var(--line);font-size:13px;cursor:pointer}.bdrow:active{background:var(--line)}.bdtw{width:12px;flex:none;opacity:.7}.bdnm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bdsz{flex:none;font-variant-numeric:tabular-nums;font-weight:600;font-size:12px}.bdn{flex:none;font-size:11px;width:44px;text-align:right}.bdmini{flex:none;display:flex;width:54px;height:7px;border-radius:4px;overflow:hidden;background:var(--line)}.bdmini b{display:block;height:100%}
 .sbody{flex:1;min-width:0}.stt{font-size:19px;margin:2px 2px 12px;color:var(--strong)}
 @media(max-width:600px){.s2{flex-direction:column;gap:6px}.scat{position:static;width:100%;max-height:none;flex-direction:row;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:6px;padding-bottom:4px;scrollbar-width:none}.scat::-webkit-scrollbar{display:none}.scat .ssearch{flex:0 0 120px;margin:0}.scat .sch{display:none}.scat button{flex:none;white-space:nowrap;padding:7px 11px;border-radius:999px}.scat button small{display:none}.scat .scl{flex:none;white-space:nowrap;margin:0!important;padding:7px 11px!important;border-radius:999px!important}.scat .scl small{display:none!important}}   /* V0.6.60 手機直的：設定分類改成上面一排可滑，內容全寬 */
 .ssec{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 14px;margin-bottom:14px}
@@ -1065,7 +1067,25 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
   const save=()=>LS.set('bdc',B);
   const pick=w=>addRoot(B[w]||'',{title:w==='left'?'⬅ 左邊：舊資料包（例如百度網盘下載的那包）':'➡ 右邊：現在的硬碟（例如 O:\\）',ok:p=>{B[w]=p;save();draw()}});
   const bar=(t,v,tt)=>{const s=KS=>KS.reduce((a,k)=>a+(v[k]?v[k][1]:0),0),all=s(['same','gone','only'])||1;return `<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line)">${['same','gone','only'].map(k=>`<i title="${K[k][1]}" style="width:${100*(v[k]?v[k][1]:0)/all}%;background:${K[k][2]}"></i>`).join('')}</div>`};
-  async function draw(){if(!$('#tb'))return clearInterval(T);const j=await api(U('/api/bdcmp',{kind:B.kind||'',top:B.top||'',off,lim:200,q}));if(!$('#tb'))return;
+  let KS=B.kinds||['same','gone','only'];const TC={},OPEN=new Set();   // V0.6.78 🌳 樹狀圖：勾哪幾種、展開了哪些
+  const kq=()=>KS.join(',');
+  async function loadDir(d){const k=kq()+'|'+d;if(!TC[k])TC[k]=await api(U('/api/bdcmp',{a:'tree',d,kinds:kq()}));return TC[k]}
+  const ico=f=>/\.(jpe?g|png|gif|webp|bmp|heic)$/i.test(f)?'🖼':/\.(mp4|mkv|avi|mov|wmv|flv|ts|m4v|webm|rmvb|3gp)$/i.test(f)?'🎬':'📄';
+  const mini=v=>{const a=(v.same[1]+v.gone[1]+v.only[1])||1;return `<i class="bdmini">${['same','gone','only'].map(k=>`<b style="width:${100*v[k][1]/a}%;background:${K[k][2]}"></b>`).join('')}</i>`};
+  function treeHTML(d,dep){const t=TC[kq()+'|'+d];if(!t)return `<div class="mu" style="padding-left:${dep*14}px">讀取中…</div>`;if(!t.ok)return `<div class="mu">${esc(t.message||'')}</div>`;
+    const pad=`padding-left:${dep*14+4}px`;
+    return t.dirs.map(x=>{const p=x.rel,o=OPEN.has(p);return `<div class="bdrow" data-dir="${esc(p)}" style="${pad}"><span class="bdtw">${o?'▾':'▸'}</span>📁 <span class="grow bdnm">${esc(x.name)}</span>${mini(x.tot)}<span class="bdsz">${fmtB(x.b)}</span><span class="mu bdn">${N(x.n)}</span></div>${o?treeHTML(p,dep+1):''}`}).join('')
+      +t.files.map(f=>`<div class="bdrow bdf" data-rel="${esc(f[4])}" style="${pad}"><span class="bdtw"></span><i style="font-style:normal;color:${K[f[2]][2]}">●</i> ${ico(f[0])} <span class="grow bdnm">${esc(f[0])}</span><span class="bdsz">${fmtB(f[1])}</span></div>`).join('')
+      +(t.nfiles>t.files.length?`<div class="mu" style="${pad}">…還有 ${N(t.nfiles-t.files.length)} 個檔</div>`:'')+(!t.dirs.length&&!t.files.length?`<div class="mu" style="${pad}">（這裡沒有勾的那幾種）</div>`:'')}
+  function flat(j){return (j.rows||[]).map(r=>`<div class="bdrow bdf" data-rel="${esc(r[0])}"><i style="font-style:normal;color:${K[r[2]][2]}">●</i> ${ico(r[0])} <span class="grow bdnm" style="white-space:normal;word-break:break-all">${esc(r[0])}</span><span class="bdsz">${fmtB(r[1])}</span></div>`).join('')||'<div class="mu">找不到</div>'}
+  async function redrawTree(){const el=$('#bdTree');if(!el||q)return;await loadDir('');for(const d of [...OPEN])await loadDir(d);el.innerHTML=treeHTML('',0)}
+  function viewFile(rel){const u=U('/api/bdcmp',{a:'file',rel}),img=/\.(jpe?g|png|gif|webp|bmp)$/i.test(rel),vid=/\.(mp4|m4v|webm|mov|mkv)$/i.test(rel);
+    const d=document.createElement('div');d.className='sheet';d.innerHTML=`<div><div class="row"><b class="grow" style="word-break:break-all">${esc(rel)}</b><button class="pill" data-x>✕</button></div>
+     <div style="margin:8px 0;text-align:center">${img?`<img src="${u}" style="max-width:100%;max-height:62vh;border-radius:8px">`:vid?`<video src="${u}" controls autoplay playsinline style="max-width:100%;max-height:62vh;border-radius:8px;background:#000"></video>`:'<div class="mu">這種檔手機看不了，用下面在電腦上打開</div>'}</div>
+     <div class="row" style="gap:6px;flex-wrap:wrap"><button class="pill" data-o="open">🖥 在電腦上打開</button><button class="pill" data-o="reveal">📂 在檔案總管顯示</button><a class="pill" href="${u}" target="_blank">↗ 新分頁</a></div></div>`;
+    document.body.appendChild(d);const close=layer(d);d.onclick=async e=>{if(e.target===d||e.target.closest('[data-x]')){const v=d.querySelector('video');if(v)v.pause();close();return}
+      const b=e.target.closest('[data-o]');if(b){const r=await api('/api/bdcmp',{a:b.dataset.o,rel});toast(r.message||'')}}}
+  async function draw(){if(!$('#tb'))return clearInterval(T);const j=await api(U('/api/bdcmp',{kind:'',top:'',off,lim:q?500:1,q}));if(!$('#tb'))return;
     const D=j.del,busy=j.run||(D&&D.run);
     let h=`<div class="si rsCardB"><div class="mu" style="font-size:12.5px;margin-bottom:6px">只比 <b>檔名＋大小</b>（最快，不讀內容）。右邊<b>只讀</b>、絕對不動。</div>
      <div class="rsRow"><label>⬅ 左邊（舊資料包）</label><button class="pill" id="bdL" style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${B.left?'📂 '+esc(B.left):'選資料夾…'}</button></div>
@@ -1075,31 +1095,32 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
     if(j.tot){const t=j.tot,big=j.pct_b>=70;
       h+=`<div class="si rsCardB"><div class="row" style="align-items:baseline;gap:10px"><b style="font-size:34px;color:${big?'#2ecc71':'#f0ad4e'}">${j.pct_b}%</b><span>的容量右邊已經有（同名同大小）</span></div>
        <div class="mu" style="font-size:12.5px;margin:2px 0 8px">算數量是 ${j.pct_n}%；連「以前刪掉的」一起算：容量 ${j.pct_b_g}%、數量 ${j.pct_n_g}%</div>${bar('',t)}
-       <div style="margin-top:8px">${['same','gone','only'].map(k=>`<button class="mi" data-k="${k}" style="text-align:left${B.kind===k?';outline:2px solid '+K[k][2]:''}">${K[k][0]} ${K[k][1]}　<b>${N(t[k][0])}</b> 個・${fmtB(t[k][1])}</button>`).join('')}</div>
+       <div style="margin-top:8px">${['same','gone','only'].map(k=>`<button class="mi" data-k="${k}" title="樹狀圖只看這一種" style="text-align:left">${K[k][0]} ${K[k][1]}　<b>${N(t[k][0])}</b> 個・${fmtB(t[k][1])}</button>`).join('')}</div>
        <div class="mu" style="font-size:12px;margin-top:6px">左邊 ${N(j.nl)} 個檔・右邊 ${N(j.nr)} 個檔・比了 ${j.sec} 秒・${esc(j.left)} ⇄ ${esc(j.right)}</div>
        ${big?`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(46,204,113,.12);border:1px solid #2ecc71">✔ 超過七成：這包大部分右邊已經有了。</div>`:''}
        <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill wa" id="bdDel"${busy?' disabled':''}>🗑 刪左邊「✅ 右邊有」的（${N(t.same[0])} 個・${fmtB(t.same[1])}）</button><button class="pill" id="bdDelG"${busy||!t.gone[0]?' disabled':''}>＋ 連「🗑 以前刪掉的」也刪</button></div>
        ${D?`<div class="mu" style="margin-top:6px">${D.run?'⏳ ':''}${esc(D.msg||'')}</div>`:''}</div>`;
-      h+=`<div class="si rsCardB"><b>📁 每個資料夾（左邊最外層）</b><div class="mu" style="font-size:12px">點一下只看那個資料夾的清單</div>${(j.top||[]).map(([n,v])=>{const a=v.same[1]+v.gone[1]+v.only[1]||1;return `<button class="mi" data-top="${esc(n)}" style="display:block;text-align:left${B.top===n?';outline:2px solid #2f9bff':''}"><div class="row"><span class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n)}</span><b>${Math.round(100*v.same[1]/a)}%</b><span class="mu" style="margin-left:6px">${fmtB(a)}</span></div>${bar('',v)}</button>`}).join('')}</div>`;
-      h+=`<div class="si rsCardB"><div class="row" style="gap:6px"><b class="grow">📄 清單${B.kind?'：'+K[B.kind][0]+' '+K[B.kind][1]:''}${B.top?'・📁 '+esc(B.top):''}（${N(j.count)}）</b>${B.kind||B.top?`<button class="pill" id="bdClr">✕ 全部</button>`:''}</div>
-       <input id="bdQ" placeholder="🔍 找檔名" value="${esc(q)}" style="width:100%;margin:6px 0">
-       ${(j.rows||[]).map(r=>`<div style="padding:4px 0;border-bottom:1px solid var(--line);font-size:12.5px;word-break:break-all">${K[r[2]][0]} ${esc(r[0])}<span class="mu">　${fmtB(r[1])}${r[3]&&r[3]!==r[0]?'　→ 右邊 '+esc(r[3]):''}</span></div>`).join('')}
-       <div class="row" style="gap:6px;margin-top:6px">${off?`<button class="pill" id="bdPrev">◀ 上一頁</button>`:''}<span class="grow"></span>${off+200<j.count?`<button class="pill" id="bdNext">下一頁 ▶</button>`:''}</div></div>`}
-    tb.innerHTML=h;
+      h+=`<div class="si rsCardB"><div class="row" style="gap:6px;flex-wrap:wrap"><b style="flex-basis:100%">🌳 樹狀圖（大的在上面）</b>${['same','gone','only'].map(k=>`<label class="bdck" style="--c:${K[k][2]}"><input type="checkbox" data-ck="${k}"${KS.includes(k)?' checked':''}> ${K[k][0]} ${k==='same'?'右邊有':k==='gone'?'以前刪掉':'只有左邊'}</label>`).join('')}</div>
+       <div class="mu" style="font-size:12px;margin:4px 0">勾要看哪幾種（例如只勾 ❓ 就只看只有左邊有的）；點資料夾展開，點檔案直接看</div>
+       <div class="row" style="gap:6px"><input id="bdQ" placeholder="🔍 找檔名（打了就列出全部符合的）" value="${esc(q)}" style="flex:1;margin:4px 0"><a class="pill" href="${U('/api/bdcmp',{a:'csv',kinds:kq()})}" download="兩邊比對.csv" title="勾的那幾種匯出成 Excel 打得開的清單">📤 匯出</a></div>
+       <div id="bdTree">${q?flat(j):treeHTML('',0)}</div></div>`}
+    tb.innerHTML=h;if(j.tot&&!q&&!TC[kq()+'|'])redrawTree();
     const qi=$('#bdQ');if(qi)qi.onchange=()=>{q=qi.value.trim();off=0;draw()};
     clearInterval(T);if(busy)T=setInterval(()=>{if(!$('#tb'))return clearInterval(T);draw()},1500)}
-  tb.onclick=async e=>{const b=e.target.closest('button');if(!b)return;
+  tb.onchange=e=>{const c=e.target.closest('[data-ck]');if(!c)return;KS=[...tb.querySelectorAll('[data-ck]')].filter(x=>x.checked).map(x=>x.dataset.ck);if(!KS.length){c.checked=true;KS=[c.dataset.ck]}B.kinds=KS;save();redrawTree()};
+  tb.onclick=async e=>{const r_=e.target.closest('.bdrow');if(r_){if(r_.dataset.dir!=null){const p=r_.dataset.dir;if(OPEN.has(p))OPEN.delete(p);else{OPEN.add(p);await loadDir(p)}return redrawTree()}if(r_.dataset.rel)return viewFile(r_.dataset.rel)}
+    const b=e.target.closest('button');if(!b)return;
     if(b.id==='bdL')return pick('left');if(b.id==='bdR')return pick('right');
-    if(b.id==='bdGo'){if(!B.left||!B.right)return toast('左邊、右邊都要選');const r=await api('/api/bdcmp',{a:'start',left:B.left,right:B.right});toast(r.message||'');off=0;B.kind='';B.top='';save();return draw()}
+    if(b.id==='bdGo'){if(!B.left||!B.right)return toast('左邊、右邊都要選');const r=await api('/api/bdcmp',{a:'start',left:B.left,right:B.right});toast(r.message||'');off=0;for(const k in TC)delete TC[k];OPEN.clear();B.kind='';B.top='';save();return draw()}
     if(b.id==='bdStop'){await api('/api/bdcmp',{a:'stop'});return draw()}
-    if(b.dataset.k){B.kind=B.kind===b.dataset.k?'':b.dataset.k;off=0;save();return draw()}
+    if(b.dataset.k){KS=[b.dataset.k];B.kinds=KS;save();await draw();redrawTree();$('#bdTree')&&$('#bdTree').scrollIntoView({behavior:'smooth'});return}
     if(b.dataset.top!=null){B.top=B.top===b.dataset.top?'':b.dataset.top;off=0;save();return draw()}
     if(b.id==='bdClr'){B.kind='';B.top='';off=0;save();return draw()}
     if(b.id==='bdPrev'){off=Math.max(0,off-200);return draw()}if(b.id==='bdNext'){off+=200;return draw()}
     if(b.id==='bdDel'||b.id==='bdDelG'){const g=b.id==='bdDelG';const ks=g?['same','gone']:['same'];
       if(!confirm(`永久刪掉左邊${B.top?'「'+B.top+'」裡':''}${g?'「✅ 右邊有」和「🗑 以前刪掉的」':'「✅ 右邊有」'}的檔？\n\n• 不經過資源回收筒（為了空出空間）\n• ✅ 的每個檔會順手抽查頭中尾跟右邊一樣才刪，對不上的留著\n• 「❓ 只有左邊有」的絕對不刪\n• 右邊完全不動`))return;
       if(g&&prompt('「🗑 以前刪掉的」右邊已經沒有了，刪了就真的沒了。確定請打：刪除')!=='刪除')return toast('沒有刪');
-      const r=await api('/api/bdcmp',{a:'del',kinds:ks,top:B.top||''});toast(r.message||'',5000);return draw()}};
+      const r=await api('/api/bdcmp',{a:'del',kinds:ks,top:B.top||''});toast(r.message||'',5000);setTimeout(()=>{for(const k in TC)delete TC[k]},4000);return draw()}};
   draw()}
 async function tRsplit(){const tb=$('#tb');let arm=0,sel=null,lastJ=null;   // V0.5.85 🚚 R 碟清空搬移（V0.5.87 速度拉桿、🧠 智能、每個檔的進度）
   const dopt=(D,v,ex)=>D.filter(d=>!ex.includes(d.X)).map(d=>`<option value="${d.X}"${d.X===v?' selected':''}>${d.X}:${d.label?' '+esc(d.label):''}　已用 ${fmtB(d.used)}／${fmtB(d.total)}・剩 ${fmtB(d.free)}</option>`).join('');

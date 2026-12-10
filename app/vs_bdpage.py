@@ -3,9 +3,11 @@ import os
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QTableWidget, QTableWidgetItem, QHeaderView,
-                               QAbstractItemView, QMessageBox, QInputDialog, QProgressBar, QComboBox, QLineEdit)
+                               QAbstractItemView, QMessageBox, QInputDialog, QProgressBar, QComboBox, QLineEdit, QTreeWidget, QTreeWidgetItem, QCheckBox, QMenu)
+from PySide6.QtGui import QColor, QBrush
 
 K = {'same': ('✅', '右邊有（同名同大小）'), 'gone': ('🗑', '右邊以前有、已經刪掉的'), 'only': ('❓', '只有左邊有')}
+COL = {'same': '#2ecc71', 'gone': '#f0ad4e', 'only': '#e5484d'}
 
 
 def _fb(b):
@@ -32,16 +34,16 @@ class BdCmpPage(QWidget):
         self.b_del = QPushButton('🗑 刪左邊「✅ 右邊有」的'); self.b_delg = QPushButton('＋ 連「🗑 以前刪掉的」也刪')
         self.b_del.setStyleSheet('QPushButton{background:#f0ad4e;color:#222;font-weight:700;padding:6px 14px;border-radius:8px}')
         r2.addWidget(self.b_del); r2.addWidget(self.b_delg); r2.addStretch(1)
-        r3 = QHBoxLayout(); v.addLayout(r3)
-        self.kind = QComboBox(); self.kind.addItem('全部', ''); [self.kind.addItem(f'{a} {b}', k) for k, (a, b) in K.items()]
-        self.top = QComboBox(); self.top.addItem('📁 全部資料夾', ''); self.q = QLineEdit(); self.q.setPlaceholderText('🔍 找檔名')
-        r3.addWidget(self.kind); r3.addWidget(self.top, 1); r3.addWidget(self.q, 1)
-        self.tb = QTableWidget(0, 4); self.tb.setHorizontalHeaderLabels(['', '左邊的檔', '大小', '右邊']); self.tb.verticalHeader().setVisible(False)
-        self.tb.setEditTriggers(QAbstractItemView.NoEditTriggers); h = self.tb.horizontalHeader(); h.setSectionResizeMode(1, QHeaderView.Stretch); h.setSectionResizeMode(3, QHeaderView.Stretch)
-        v.addWidget(self.tb, 1)
+        r3 = QHBoxLayout(); v.addLayout(r3); r3.addWidget(QLabel('🌳 樹狀圖（大的在上面）　看：')); self.ck = {}      # V0.6.78 勾要看哪幾種、點資料夾展開、點兩下檔案打開
+        for k, (a, b) in K.items():
+            c = QCheckBox(f'{a} {b}'); c.setChecked(True); c.setStyleSheet(f'QCheckBox{{color:{COL[k]};font-weight:700}}'); c.toggled.connect(lambda _on: self.rebuild()); r3.addWidget(c); self.ck[k] = c
+        r3.addStretch(1); self.b_csv = QPushButton('📤 匯出清單（CSV）'); r3.addWidget(self.b_csv); self.b_csv.clicked.connect(self._csv)
+        self.tr = QTreeWidget(); self.tr.setHeaderLabels(['名稱', '大小', '個數', '右邊對到的']); self.tr.setColumnWidth(0, 520); self.tr.setColumnWidth(1, 100); self.tr.setColumnWidth(2, 70)
+        self.tr.setContextMenuPolicy(Qt.CustomContextMenu); self.tr.customContextMenuRequested.connect(self._menu)
+        self.tr.itemExpanded.connect(self._expand); self.tr.itemDoubleClicked.connect(lambda it, _c: self._open(it, 'open')); v.addWidget(self.tr, 1)
+        self.tr.setToolTip('點 ▸ 展開資料夾；點兩下檔案用電腦的預設程式打開；右鍵「在檔案總管顯示」')
         self.b_l.clicked.connect(lambda: self._pick('left')); self.b_r.clicked.connect(lambda: self._pick('right')); self.b_go.clicked.connect(self._go)
         self.b_del.clicked.connect(lambda: self._del(False)); self.b_delg.clicked.connect(lambda: self._del(True))
-        self.kind.currentIndexChanged.connect(lambda _i: self.refresh(True)); self.top.currentIndexChanged.connect(lambda _i: self.refresh(True)); self.q.returnPressed.connect(lambda: self.refresh(True))
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1500); self._sig = None; self._tops = None
 
     def _c(self):
@@ -59,7 +61,7 @@ class BdCmpPage(QWidget):
 
     def _del(self, g):
         import vs_bdcmp as BD
-        tp = self.top.currentData() or ''
+        tp = ''
         if QMessageBox.question(self, '🗑 刪左邊', f"永久刪掉左邊{('「' + tp + '」裡') if tp else ''}{'「✅ 右邊有」和「🗑 以前刪掉的」' if g else '「✅ 右邊有」'}的檔？\n\n"
                                 '• 不經過資源回收筒（為了空出空間）\n• ✅ 的每個檔會順手抽查頭中尾跟右邊一樣才刪，對不上的留著\n• 「❓ 只有左邊有」的絕對不刪\n• 右邊完全不動') != QMessageBox.Yes: return
         if g:
@@ -72,7 +74,7 @@ class BdCmpPage(QWidget):
         import vs_bdcmp as BD
         c = self._c()
         self.b_l.setText('⬅ 左邊：' + (c.get('left') or '選資料夾…')); self.b_r.setText('➡ 右邊：' + (c.get('right') or '選硬碟…'))
-        j = BD.view(self.E, self.kind.currentData() or '', self.top.currentData() or '', 0, 500, self.q.text().strip())
+        j = BD.view(self.E, '', '', 0, 1, '')
         D = j.get('del') or {}; busy = j.get('run') or D.get('run')
         self.msg.setText(('⏳ ' if j['run'] else '') + (j.get('msg') or '') + (('\n' + ('⏳ ' if D.get('run') else '') + D['msg']) if D.get('msg') else ''))
         self.b_go.setEnabled(not busy); self.b_del.setEnabled(bool(j.get('tot')) and not busy); self.b_delg.setEnabled(bool(j.get('tot')) and not busy and bool((j.get('tot') or {}).get('gone', [0])[0]))
@@ -84,14 +86,50 @@ class BdCmpPage(QWidget):
                          + '　'.join(f"{K[k][0]} {K[k][1]} <b>{t[k][0]:,}</b> 個・{_fb(t[k][1])}" for k in K)
                          + f"<br><span style='color:#8a94a3'>左邊 {j['nl']:,} 個・右邊 {j['nr']:,} 個・{j['left']} ⇄ {j['right']}</span>")
         self.bar.setValue(int(j['pct_b'] * 10)); self.b_del.setText(f"🗑 刪左邊「✅ 右邊有」的（{t['same'][0]:,} 個・{_fb(t['same'][1])}）")
-        tops = [n for n, _v in j.get('top') or []]
-        if tops != self._tops:
-            self._tops = tops; cur = self.top.currentData(); self.top.blockSignals(True); self.top.clear(); self.top.addItem('📁 全部資料夾', '')
-            for n, v in j.get('top') or []:
-                a = sum(x[1] for x in v.values()) or 1; self.top.addItem(f"📁 {n}　{100 * v['same'][1] / a:.0f}%・{_fb(a)}", n)
-            i = self.top.findData(cur); self.top.setCurrentIndex(max(0, i)); self.top.blockSignals(False)
-        sig = (j.get('t'), j.get('count'), self.kind.currentData(), self.top.currentData(), self.q.text())
-        if sig == self._sig and not force: return
-        self._sig = sig; R = j.get('rows') or []; self.tb.setRowCount(len(R))
-        for i, (rel, sz, k, m) in enumerate(R):
-            for c_, x in enumerate((K[k][0], rel, _fb(sz), m)): self.tb.setItem(i, c_, QTableWidgetItem(x))
+        sig = (j.get('t'), j.get('nl'))
+        if sig != self._sig or force: self._sig = sig; self.rebuild()
+
+    def _kinds(self):
+        return [k for k, c in self.ck.items() if c.isChecked()] or list(K)
+
+    def _fill(self, parent, d):
+        import vs_bdcmp as BD
+        t = BD.tree(self.E, d, self._kinds())
+        if not t.get('ok'): return
+        for x in t['dirs']:
+            it = QTreeWidgetItem(['📁 ' + x['name'], _fb(x['b']), f"{x['n']:,}", '']); it.setData(0, Qt.UserRole, ('d', x['rel']))
+            v = x['tot']; a = x['b'] or 1; it.setToolTip(0, '　'.join(f"{K[k][0]} {v[k][0]:,} 個・{100 * v[k][1] / a:.0f}%" for k in K))
+            if v['only'][1] / a > .5: it.setForeground(0, QBrush(QColor(COL['only'])))
+            it.addChild(QTreeWidgetItem(['…'])); it.setChildIndicatorPolicy(QTreeWidgetItem.ShowIndicator)
+            (parent.addChild(it) if parent is not None else self.tr.addTopLevelItem(it))
+        for f in t['files']:
+            it = QTreeWidgetItem([f'● {f[0]}', _fb(f[1]), '', f[3]]); it.setForeground(0, QBrush(QColor(COL[f[2]]))); it.setData(0, Qt.UserRole, ('f', f[4]))
+            (parent.addChild(it) if parent is not None else self.tr.addTopLevelItem(it))
+        if t['nfiles'] > len(t['files']):
+            it = QTreeWidgetItem([f"…還有 {t['nfiles'] - len(t['files']):,} 個檔"]); (parent.addChild(it) if parent is not None else self.tr.addTopLevelItem(it))
+
+    def rebuild(self):
+        self.tr.clear(); self._fill(None, '')
+
+    def _expand(self, it):
+        d = it.data(0, Qt.UserRole)
+        if not d or d[0] != 'd' or it.data(0, Qt.UserRole + 1): return
+        it.setData(0, Qt.UserRole + 1, True); it.takeChildren(); self._fill(it, d[1])
+
+    def _open(self, it, how):
+        import vs_bdcmp as BD
+        d = it.data(0, Qt.UserRole) if it else None
+        if not d or d[0] != 'f': return
+        r = BD.open_file(self.E, d[1], how); self.win.msg(r.get('message', ''), 3000)
+
+    def _menu(self, pos):
+        it = self.tr.itemAt(pos); d = it.data(0, Qt.UserRole) if it else None
+        if not d or d[0] != 'f': return
+        m = QMenu(self); m.addAction('🖥 打開', lambda: self._open(it, 'open')); m.addAction('📂 在檔案總管顯示', lambda: self._open(it, 'reveal')); m.exec(self.tr.viewport().mapToGlobal(pos))
+
+    def _csv(self):
+        import vs_bdcmp as BD
+        p, _f = QFileDialog.getSaveFileName(self, '📤 匯出清單', '兩邊比對.csv', 'CSV (*.csv)')
+        if not p: return
+        try: open(p, 'w', encoding='utf-8', newline='').write(BD.csv_text(self.E, self._kinds())); self.win.msg(f'📤 匯出好了：{p}', 5000)
+        except Exception as ex: self.win.msg(f'匯出失敗：{ex}', 5000)

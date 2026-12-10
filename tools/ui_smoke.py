@@ -141,6 +141,13 @@ def main():
         w.bdp.refresh(True); pump(0.5); shot(w, 'bdcmp'); j = BD.view(A.ENG)
         print(f"  🔁 兩邊比對：{j.get('pct_n')}%", flush=True)
         if j.get('pct_n') != 70.0: raise RuntimeError(f"兩邊比對應該 70%，得到 {j.get('pct_n')}")
+        P = w.bdp
+        if P.tr.topLevelItemCount() < 1: raise RuntimeError('兩邊比對：樹狀圖是空的')
+        it = P.tr.topLevelItem(0); it.setExpanded(True); pump(0.5)
+        if it.childCount() != 10: raise RuntimeError(f'兩邊比對：展開資料夾應該 10 個檔，得到 {it.childCount()}')
+        P.ck['same'].setChecked(False); pump(0.5); it = P.tr.topLevelItem(0); it.setExpanded(True); pump(0.5)
+        if it.childCount() != 3: raise RuntimeError(f'兩邊比對：只看 ❓ 應該 3 個，得到 {it.childCount()}')
+        shot(w, 'bdcmp_tree')
     step('🔁 兩邊比對', bdc)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的
         import cProfile, pstats, io

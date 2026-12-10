@@ -616,11 +616,30 @@ class WebServer:
         import vs_bdcmp as BD
         E = self.E()
         if req.method == 'GET':
+            if req.q('a') == 'tree': return jresp(BD.tree(E, req.q('d', ''), [x for x in req.q('kinds', 'same,gone,only').split(',') if x]))   # V0.6.78 樹狀圖
+            if req.q('a') == 'csv':                                                 # V0.6.78 匯出清單
+                return Resp(200, BD.csv_text(E, [x for x in req.q('kinds', 'same,gone,only').split(',') if x]).encode('utf-8'), 'text/csv; charset=utf-8',
+                            {'Content-Disposition': "attachment; filename*=UTF-8''bdcmp.csv", 'Cache-Control': 'no-store'})
+            if req.q('a') == 'file':                                                # V0.6.78 直接看左邊的檔（支援 Range）
+                p = BD.file_path(E, req.q('rel', ''))
+                if not p: return Resp(404, b'', 'text/plain')
+                total = os.path.getsize(p); a_, b_ = 0, total - 1; code = 200
+                m = re.match(r'bytes=(\d*)-(\d*)', req.headers.get('range') or '')
+                if m:
+                    if m.group(1): a_ = int(m.group(1)); b_ = int(m.group(2)) if m.group(2) else total - 1
+                    elif m.group(2): a_ = max(0, total - int(m.group(2)))
+                    b_ = min(b_, total - 1)
+                    if a_ > b_: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
+                    code = 206
+                import mimetypes
+                ct = CT.get(Path(p).suffix.lower()) or mimetypes.guess_type(p)[0] or 'application/octet-stream'
+                return Resp(code, b'', ct, {'Cache-Control': 'no-store'}, file=(p, a_, b_, total))
             return jresp(BD.view(E, req.q('kind', ''), req.q('top', ''), int(req.q('off', '0') or 0), int(req.q('lim', '200') or 200), req.q('q', '')))
         d = req.json() or {}; a = d.get('a')
         if a == 'start': return jresp(BD.start(E, d.get('left'), d.get('right')))
         if a == 'stop': return jresp(BD.stop(E))
         if a == 'del': return jresp(BD.delete(E, d.get('kinds') or ['same'], d.get('top') or ''))
+        if a in ('open', 'reveal'): return jresp(BD.open_file(E, d.get('rel', ''), a))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
 
     def api_rsplit(self, req):

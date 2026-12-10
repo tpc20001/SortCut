@@ -150,6 +150,60 @@ def view(E, kind='', top='', off=0, lim=200, q=''):
     return out
 
 
+def tree(E, d='', kinds=('same', 'gone', 'only')):
+    """V0.6.78 樹狀圖：d 這一層底下的子資料夾（各類幾個、多大，只算勾的那幾類）和這層的檔."""
+    R = load_res(E)
+    if not R: return {'ok': False, 'message': '先比對'}
+    K_ = set(k for k in kinds if k in KINDS) or set(KINDS); d = str(d or '').strip('\\/').replace('/', os.sep); pre = d + os.sep if d else ''
+    D = {}; F = []
+    for rel, sz, k, m in R['rows']:
+        if k not in K_ or (pre and not rel.startswith(pre)): continue
+        rest = rel[len(pre):]
+        if os.sep in rest:
+            x = D.setdefault(rest.split(os.sep, 1)[0], {k_: [0, 0] for k_ in KINDS}); x[k][0] += 1; x[k][1] += sz
+        else: F.append([rest, sz, k, m, rel])
+    dirs = [{'name': n, 'rel': pre + n, 'tot': v, 'n': sum(a[0] for a in v.values()), 'b': sum(a[1] for a in v.values())} for n, v in D.items()]
+    dirs.sort(key=lambda x: -x['b'])                                           # 像 TreeSize：大的在上面
+    return {'ok': True, 'dir': d, 'left': R['left'], 'dirs': dirs, 'files': sorted(F, key=lambda x: -x[1])[:3000], 'nfiles': len(F)}
+
+
+def csv_text(E, kinds=KINDS):
+    """V0.6.78 匯出清單（Excel 打得開：UTF-8 BOM）."""
+    import csv, io
+    R = load_res(E)
+    if not R: return ''
+    K_ = set(kinds) or set(KINDS); f = io.StringIO(); w = csv.writer(f); L_ = {'same': '右邊有', 'gone': '以前刪掉的', 'only': '只有左邊有'}
+    w.writerow(['類別', '左邊的檔', '大小(bytes)', '右邊對到的檔', '左邊資料夾', '右邊硬碟'])
+    for rel, sz, k, m in R['rows']:
+        if k in K_: w.writerow([L_[k], rel, sz, m, R['left'], R['right']])
+    return '\ufeff' + f.getvalue()
+
+
+def file_path(E, rel):
+    """左邊這個檔的完整路徑（一定要在比對結果裡、在左邊資料夾裡面）."""
+    R = load_res(E)
+    if not R: return None
+    rel = str(rel or '').replace('/', os.sep).strip(os.sep)
+    J = _job(E); S_ = J.get('_rels')
+    if S_ is None or J.get('_rels_t') != R.get('t') or len(S_) != len(R['rows']): S_ = J['_rels'] = set(r[0] for r in R['rows']); J['_rels_t'] = R.get('t')
+    if rel not in S_: return None
+    p = os.path.normpath(os.path.join(R['left'], rel)); root = os.path.normcase(os.path.normpath(R['left']))
+    return p if os.path.normcase(p).startswith(root) and os.path.isfile(p) else None
+
+
+def open_file(E, rel, how='open'):
+    """在這台電腦上打開（用預設程式）或在檔案總管裡選起來."""
+    p = file_path(E, rel)
+    if not p: return {'ok': False, 'message': '找不到這個檔（可能已經刪了或搬走了）'}
+    try:
+        if os.name != 'nt': return {'ok': False, 'message': '只有 Windows 可以'}
+        if how == 'reveal':
+            import subprocess; subprocess.Popen(['explorer', '/select,', p])
+        else: os.startfile(p)                                                     # noqa
+        return {'ok': True, 'message': '已在電腦上打開' if how != 'reveal' else '已在檔案總管選起來'}
+    except Exception as ex: return {'ok': False, 'message': f'打不開：{ex}'}
+
+
 def _same(a, b, sz):
     """頭、中、尾各 64 KB 一樣＝同一個檔（大小已經一樣）."""
     try:
