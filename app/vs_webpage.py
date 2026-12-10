@@ -1144,7 +1144,11 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
       ${act?`<div class="xfLat">💽 寫進硬碟 ${j.lat!=null?j.lat+' ms':'—'}${j.lim?'・限速 '+j.lim+' MB/s':'・不限速'}${j.cap?'（上限 '+j.cap+'）':''}${j.note?'・<b style="color:#f0ad4e">'+esc(j.note)+'</b>':''}</div>`:''}
       ${j.cur?`<div class="xfCur" title="${esc(j.cur)}">📄 ${esc(j.cur.split(/[\\/]/).pop())}<em>${fmtB(j.cur_sz)}</em></div>`:''}
       <div class="xfMsg">${esc(j.msg||'')}</div>
-      ${j.nfail?`<details><summary style="color:#ff6b6b">⚠ ${N(j.nfail)} 個沒成功（原檔都還在）</summary>${j.fail.map(f=>`<div class="rsU">${esc(f[0])}<em>${esc(f[1])}</em></div>`).join('')}</details>`:''}
+      ${!act&&(j.skip||j.nren||j.nfail||j.csv)?`<details class="xfDet"><summary${j.nfail?' style="color:#ff6b6b"':''}>📋 明細：傳好 ${N(j.done_n||0)}${j.skip?'・跳過 '+N(j.skip):''}${j.nren?'・改名 '+N(j.nren):''}${j.nfail?'・⚠ 失敗 '+N(j.nfail)+'（原檔都還在）':''}</summary>
+        ${j.skip?`<div class="xfLat">跳過＝目標已經有同名同大小的${j.mode==='move'?'（確認一樣後刪了來源）':''}</div>`:''}
+        ${j.nren?`<div class="xfLat">改名＝目標已經有同名但不一樣的，另存成「名字 (2)」：</div>${j.ren.map(r=>`<div class="rsU">${esc(r[1].split(/[\\/]/).pop())}<em>${esc(short(r[0]))}</em></div>`).join('')}${j.nren>j.ren.length?`<div class="xfLat">…還有 ${N(j.nren-j.ren.length)} 個（看 CSV）</div>`:''}`:''}
+        ${j.nfail?`<div class="xfLat" style="color:#ff6b6b">失敗：</div>${j.fail.map(f=>`<div class="rsU">${esc(short(f[0]))}<em>${esc(f[1])}</em></div>`).join('')}`:''}
+        <div class="xfBt">${j.nfail?`<button data-retry="${j.id}">🔁 只重試失敗的</button>`:''}${j.csv?`<a class="pill" style="font-size:12px;padding:3px 11px" href="${U('/api/xfer',{a:'csv',id:j.id})}" download>⬇ 明細 CSV</a>`:''}</div></details>`:''}
       <div class="xfBt">${j.state==='run'?`<button data-op="pause" data-id="${j.id}">⏸ 暫停</button>`:''}${['pause','stop','fail'].includes(j.state)?`<button data-op="resume" data-id="${j.id}">▶ 繼續</button>`:''}${['run','pause','wait'].includes(j.state)?`<button data-op="stop" data-id="${j.id}">⏹ 停止</button>`:''}${j.state==='wait'&&i?`<button data-op="top" data-id="${j.id}">⏫ 最前面</button><button data-op="up" data-id="${j.id}">⬆ 往前</button>`:''}${j.state==='wait'&&i<Q.length-1?`<button data-op="down" data-id="${j.id}">⬇ 往後</button>`:''}${!act||j.state==='pause'&&!j.run?`<button data-op="remove" data-id="${j.id}">✕ 拿掉</button>`:''}</div></div>`};
   const OPEN=new Set(),TC={};   // V0.6.84 🌳 樹狀圖（像 TreeSize）：展開了哪些、抓過的
   const tkey=(src,rel)=>src+'|'+rel;
@@ -1187,6 +1191,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
     if(h===lastH)return;lastH=h;const op=[...tb.querySelectorAll('details')].map(d=>d.open);tb.innerHTML=h;[...tb.querySelectorAll('details')].forEach((d,i)=>{if(op[i])d.open=true})}
   tb.onclick=async e=>{const sp=e.target.closest('[data-act]');if(sp&&!e.target.closest('button')){ACT.v=ACT.v===sp.dataset.act?'':sp.dataset.act;lastH='';return draw()}
     const b=e.target.closest('button');if(!b||b.disabled)return;
+    if(b.dataset.retry){await post({a:'retry',id:+b.dataset.retry});lastH='';return draw()}
     if(b.dataset.more){MORE[b.dataset.more]=(MORE[b.dataset.more]||400)+400;lastH='';return draw()}
     if(b.dataset.only!==undefined){await post({a:'only',src:b.dataset.src,rel:b.dataset.only});ACT.v='';for(const k in TC)delete TC[k];lastH='';return draw()}
     if(b.dataset.chkall!==undefined){await post({a:'check_all',src:b.dataset.chkall});ACT.v='';for(const k in TC)delete TC[k];lastH='';return draw()}

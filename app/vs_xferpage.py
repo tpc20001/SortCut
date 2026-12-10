@@ -152,7 +152,7 @@ class JobCard(QFrame):
         for w in (self.l1, self.l2, self.l3): w.setTextFormat(Qt.RichText); w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred); v.addWidget(w)
         self.l2.setStyleSheet('font-size:12px;color:#9aa4b2'); self.l3.setStyleSheet('font-size:12px;color:#9aa4b2')
         b = QHBoxLayout(); v.addLayout(b); self.bt = {}
-        for k, t in (('pause', '⏸ 暫停'), ('resume', '▶ 繼續'), ('stop', '⏹ 停止'), ('top', '⏫ 最前面'), ('up', '⬆ 往前'), ('down', '⬇ 往後'), ('remove', '✕ 拿掉'), ('fails', '⚠ 看沒成功的')):
+        for k, t in (('pause', '⏸ 暫停'), ('resume', '▶ 繼續'), ('stop', '⏹ 停止'), ('top', '⏫ 最前面'), ('up', '⬆ 往前'), ('down', '⬇ 往後'), ('remove', '✕ 拿掉'), ('fails', '📋 明細'), ('retry', '🔁 只重試失敗的'), ('csv', '⬇ 明細 CSV')):
             x = QPushButton(t); x.clicked.connect(lambda _c=False, k=k: self.page.ctl(self.jid, k)); b.addWidget(x); self.bt[k] = x
         b.addStretch(1); self.fail = []
 
@@ -188,9 +188,9 @@ class JobCard(QFrame):
                          + (f"・<b style='color:#f0ad4e'>{j['note']}</b>" if j.get('note') else '') + (f"　📄 {os.path.basename(j['cur'])}" if j.get('cur') else '')) if act else '')
         self.l2.setVisible(act); self.l3.setText(str(j.get('msg') or ''))
         vis = {'pause': j['state'] == 'run', 'resume': j['state'] in ('pause', 'stop', 'fail'), 'stop': j['state'] in ('run', 'pause', 'wait'), 'up': j['state'] == 'wait' and not first, 'top': j['state'] == 'wait' and not first, 'down': j['state'] == 'wait' and not last,
-               'remove': not act or (j['state'] == 'pause' and not j.get('run')), 'fails': bool(j.get('nfail'))}
+               'remove': not act or (j['state'] == 'pause' and not j.get('run')), 'fails': not act and bool(j.get('nfail') or j.get('skip') or j.get('nren')), 'retry': not act and bool(j.get('nfail')), 'csv': not act and bool(j.get('csv'))}
         for k, x in self.bt.items(): x.setVisible(vis[k])
-        self.bt['fails'].setText(f"⚠ {j.get('nfail', 0)} 個沒成功"); self.fail = j.get('fail') or []
+        self.bt['fails'].setText('📋 明細' + (f"（⚠ 失敗 {j['nfail']}）" if j.get('nfail') else '')); self.fail = j.get('fail') or []; self.j = j
 
 
 class JobArea(QWidget):
@@ -459,9 +459,24 @@ class XferPage(QWidget):
         self.refresh()
 
     def ctl(self, jid, a):
-        if a == 'fails':
-            c = self.cards.get(jid)
-            return QMessageBox.information(self, '⚠ 沒成功的（原檔都還在）', '\n'.join(f'{x[0]}\n    {x[1]}' for x in (c.fail if c else [])[:30]) or '沒有')
+        if a == 'fails':                                                           # V0.6.88 明細
+            c = self.cards.get(jid); j = getattr(c, 'j', {}) if c else {}
+            t = [f"傳好 {j.get('done_n', 0):,} 個" + (f"・跳過 {j['skip']:,}（目標已經有同名同大小）" if j.get('skip') else '') + (f"・改名 {j['nren']:,}" if j.get('nren') else '')]
+            if j.get('nren'): t += ['', '改名（目標已經有同名但不一樣的，另存成「名字 (2)」）：'] + [f'  {os.path.basename(r[1])}  ←  {r[0]}' for r in j.get('ren', [])[:30]]
+            if j.get('nfail'): t += ['', '失敗（原檔都還在）：'] + [f'  {x[0]}\n      {x[1]}' for x in (c.fail if c else [])[:30]]
+            return QMessageBox.information(self, f'📋 第 {jid} 筆明細', '\n'.join(t))
+        if a == 'retry':
+            r = self.XF.retry(self.E, jid); self.win.msg(r.get('message', ''), 4000)
+            if not r.get('ok'): QMessageBox.information(self, '🔁 只重試失敗的', r.get('message', ''))
+            return self.refresh()
+        if a == 'csv':
+            src = self.XF._csv_path(self.E, jid)
+            f, _ = QFileDialog.getSaveFileName(self, '⬇ 明細 CSV', os.path.join(os.path.expanduser('~'), 'Desktop', f'穩定搬檔_第{jid}筆.csv'), 'CSV (*.csv)')
+            if f:
+                import shutil
+                try: shutil.copyfile(src, f); self.win.msg(f'存好了：{f}', 4000)
+                except Exception as ex: QMessageBox.information(self, '⬇ 明細 CSV', f'存不了：{ex}')
+            return
         if a == 'stop' and QMessageBox.question(self, '🚛 停止', '停止這一筆？（已經傳好的留著，之後按「繼續」會跳過已經有的）') != QMessageBox.Yes: return
         r = self.XF.ctl(self.E, jid, a); self.win.msg(r.get('message', ''), 3000); self.refresh()
 

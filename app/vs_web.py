@@ -616,6 +616,10 @@ class WebServer:
         import vs_bdcmp as BD
         E = self.E()
         if req.method == 'GET':
+            if req.q('a') == 'csv':                                                     # V0.6.88 一筆的明細 CSV
+                try: b = open(XF._csv_path(E, int(req.q('id', '0'))), 'rb').read()
+                except Exception: return jresp({'ok': False, 'message': '這一筆沒有明細'}, 404)
+                return Resp(200, b, 'text/csv; charset=utf-8', {'Content-Disposition': f"attachment; filename*=UTF-8''xfer_{int(req.q('id', '0'))}.csv", 'Cache-Control': 'no-store'})
             if req.q('a') == 'tree': return jresp(BD.tree(E, req.q('d', ''), [x for x in req.q('kinds', 'same,gone,only').split(',') if x]))   # V0.6.78 樹狀圖
             if req.q('a') == 'csv':                                                 # V0.6.78 匯出清單
                 return Resp(200, BD.csv_text(E, [x for x in req.q('kinds', 'same,gone,only').split(',') if x]).encode('utf-8'), 'text/csv; charset=utf-8',
@@ -657,6 +661,7 @@ class WebServer:
         if a == 'dedup': return jresp(XF.dedup(E))
         if a == 'only': return jresp(XF.only(E, d.get('src', ''), d.get('rel', '')))
         if a == 'reorder': return jresp(XF.reorder(E, d.get('ids') or []))
+        if a == 'retry': return jresp(XF.retry(E, d.get('id')))
         if a == 'check_all': return jresp(XF.check_all(E, d.get('src', '')))
         if a == 'ctl': return jresp(XF.ctl(E, d.get('id'), d.get('op')))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
