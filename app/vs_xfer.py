@@ -589,8 +589,21 @@ def _sample():
     try:
         import vs_yield
         y = vs_yield.get(); s = (y.sample or {}) if y is not None else {}
+        if y is not None and time.time() - float(getattr(y, 't', 0) or 0) > 15: return {}, {}   # V0.6.86 量測停了（太舊）不拿來用
         return s.get('disk') or {}, s.get('disk_rw') or {}
     except Exception: return {}, {}
+
+
+_LB = {}
+
+
+def _label(E, X, p):
+    """V0.6.86 硬碟卷標（例如「4TB 資料」），1 分鐘快取."""
+    c = _LB.get(X)
+    if c and time.time() - c[0] < 60: return c[1]
+    try: lb = type(E).vol_label(p) if hasattr(type(E), 'vol_label') else ''
+    except Exception: lb = ''
+    _LB[X] = (time.time(), lb or ''); return lb or ''
 
 
 def view(E):
@@ -660,7 +673,8 @@ def view(E):
         while p and not os.path.exists(p): p = os.path.dirname(p)
         try: u = shutil.disk_usage(p); R['free'] = u.free; R['size'] = u.total; R['used_pct'] = round(100.0 * (u.total - u.free) / max(1, u.total))
         except Exception: pass
-        R['name'] = X if len(X) <= 3 else (os.path.dirname(path.get(X, '')) or X)
+        R['name'] = X if len(X) <= 3 else (os.path.dirname(path.get(X, '')) or X); R['label'] = _label(E, X, p)
+        if R['busy'] is None and R.get('rd') is None: R['own'] = True                                   # 量不到 Windows 計數器：只用自己傳的速度
         R['short'] = R.get('free') is not None and R['recv'] > R['free']
         out['disks'].append(R)
     return out

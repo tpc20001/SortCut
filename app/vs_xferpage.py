@@ -122,10 +122,10 @@ class DiskCard(QFrame):
         g.addWidget(self.send, 1, 0, 1, 2); g.addWidget(self.recv, 1, 2); g.addWidget(self.io, 2, 0, 1, 3); g.addWidget(self.use, 3, 0, 1, 3); g.addWidget(self.ul, 4, 0, 1, 3)
 
     def set(self, D):
-        self.nm.setText('💽 ' + str(D.get('name') or D['X']))
+        self.nm.setText('💽 ' + str(D.get('name') or D['X']) + (f"  <small style='color:#9aa4b2;font-weight:400'>{D['label']}</small>" if D.get('label') else ''))
         self.st.setText('▶ 傳送中' if D.get('run') else '等著' if D.get('n_job') else ''); self.st.setStyleSheet('color:#4dd68a;font-weight:700' if D.get('run') else 'color:#9aa4b2')
         b = D.get('busy'); self.bz.setText(f"<span style='font-size:24px;font-weight:800;color:{_hot(b)}'>{b if b is not None else '—'}</span><small>{'%' if b is not None else ''}</small>")
-        self.bz.setToolTip('忙碌 %（工作管理員的「使用中時間」）')
+        self.bz.setToolTip('這台量不到 Windows 的硬碟忙碌 %（只顯示這裡傳的速度）' if D.get('own') else '忙碌 %（工作管理員的「使用中時間」）')
         self.send.setText(f"<small style='color:#9aa4b2'>⬆ 待傳（從這顆讀走）</small><br><b style='font-size:15px'>{_fb(D['send']) if D.get('send') else '—'}</b>")
         self.recv.setText(f"<small style='color:#9aa4b2'>⬇ 待收（寫進這顆）</small><br><b style='font-size:15px'>{_fb(D['recv']) if D.get('recv') else '—'}</b>")
         self.io.setText(f"⚡ 讀 {D['rd']}・寫 {D['wr']} MB/s" if D.get('rd') is not None else (f"⚡ 傳 {(D.get('r_rate') or D.get('w_rate') or 0):.1f} MB/s" if D.get('run') else '⚡ 閒著'))

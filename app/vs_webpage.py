@@ -1130,7 +1130,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
   const hot=v=>v==null?'':v>=90?' hot':v>=70?' warm':'';
   const post=async(x,quiet)=>{const r=await api('/api/xfer',x);if(!quiet&&r&&r.message)toast(r.message);return r};
   const disk=D=>{const io=D.rd!=null?`讀 <b>${D.rd}</b>・寫 <b>${D.wr}</b> MB/s`:(D.r_rate||D.w_rate?`傳 <b>${(D.r_rate||D.w_rate).toFixed(1)}</b> MB/s`:'閒著');
-    return `<div class="xfDk${D.short?' bad':''}"><div class="xfDh"><b>💽 ${esc(D.name)}</b>${D.run?'<i class="on">傳送中</i>':D.n_job?'<i>等著</i>':''}<span class="xfBz${hot(D.busy)}" title="Windows 工作管理員的「使用中時間」">${D.busy!=null?D.busy+'<small>%</small>':'—'}</span></div>
+    return `<div class="xfDk${D.short?' bad':''}"><div class="xfDh"><b>💽 ${esc(D.name)}${D.label?` <small style="opacity:.7;font-weight:400">${esc(D.label)}</small>`:''}</b>${D.run?'<i class="on">傳送中</i>':D.n_job?'<i>等著</i>':''}<span class="xfBz${hot(D.busy)}" title="${D.own?'這台量不到 Windows 的硬碟忙碌 %（只顯示這裡傳的速度）':'Windows 工作管理員的「使用中時間」'}">${D.busy!=null?D.busy+'<small>%</small>':'—'}</span></div>
       <div class="xfDg"><div><small>⬆ 待傳（從這顆讀走）</small><b>${D.send?fmtB(D.send):'—'}</b></div><div><small>⬇ 待收（寫進這顆）</small><b>${D.recv?fmtB(D.recv):'—'}</b></div></div>
       <div class="xfDio">⚡ ${io}</div>
       ${D.size?`<div class="xfUse"><div class="rsMini"><i class="${hot(D.used_pct)}" style="width:${D.used_pct}%"></i></div><small>已用 <b class="${hot(D.used_pct)}">${D.used_pct}%</b>・剩 ${fmtB(D.free)}／${fmtB(D.size)}${D.short?'・<b style="color:#ff6b6b">⚠ 待收比剩的多，放不下</b>':''}</small></div>`:''}</div>`};
