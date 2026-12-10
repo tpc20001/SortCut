@@ -1063,15 +1063,15 @@ function mqPanel(j,D){const Q=j.mq||{},M=j.mqs||{},FZ=j.freeze||{},st=Q.state||'
     if(st!=='run')h+=`<button class="pill" data-mq="mq_cancel" style="width:100%;margin-top:6px">✖ 取消這個計畫（搬好的不會變回去）</button>`}
   return h+'</div>'}
 async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=LS.get('bdc',{left:'',right:'',kind:'',top:''});let off=0,q='',T=null;   // V0.6.77 🔁 兩邊比對：舊資料包（左）vs 硬碟（右），只比檔名＋大小
-  const K={same:['✅','右邊有（同名同大小）','#2ecc71'],gone:['🗑','右邊以前有、已經刪掉的','#f0ad4e'],only:['❓','只有左邊有','#e5484d']};
+  const K={same:['✅','右邊有（同名同大小）','#2ecc71'],gone:['🗑','右邊以前有、已經刪掉的','#f0ad4e'],conv:['🔄','轉過檔：同資料夾、同檔名（大小不同）','#2f9bff'],dir:['📁','右邊有這個資料夾，檔名對不上','#a66cff'],only:['❓','只有左邊有','#e5484d']},KK=Object.keys(K);
   const save=()=>LS.set('bdc',B);
   const pick=w=>addRoot(B[w]||'',{title:w==='left'?'⬅ 左邊：舊資料包（例如百度網盘下載的那包）':'➡ 右邊：現在的硬碟（例如 O:\\）',ok:p=>{B[w]=p;save();draw()}});
-  const bar=(t,v,tt)=>{const s=KS=>KS.reduce((a,k)=>a+(v[k]?v[k][1]:0),0),all=s(['same','gone','only'])||1;return `<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line)">${['same','gone','only'].map(k=>`<i title="${K[k][1]}" style="width:${100*(v[k]?v[k][1]:0)/all}%;background:${K[k][2]}"></i>`).join('')}</div>`};
-  let KS=B.kinds||['same','gone','only'];const TC={},OPEN=new Set();   // V0.6.78 🌳 樹狀圖：勾哪幾種、展開了哪些
+  const bar=(t,v,tt)=>{const s=KS=>KS.reduce((a,k)=>a+(v[k]?v[k][1]:0),0),all=s(KK)||1;return `<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line)">${KK.map(k=>`<i title="${K[k][1]}" style="width:${100*(v[k]?v[k][1]:0)/all}%;background:${K[k][2]}"></i>`).join('')}</div>`};
+  let KS=(B.kinds||KK).filter(k=>K[k]);if(!KS.length)KS=KK.slice();const TC={},OPEN=new Set();   // V0.6.78 🌳 樹狀圖：勾哪幾種、展開了哪些
   const kq=()=>KS.join(',');
   async function loadDir(d){const k=kq()+'|'+d;if(!TC[k])TC[k]=await api(U('/api/bdcmp',{a:'tree',d,kinds:kq()}));return TC[k]}
   const ico=f=>/\.(jpe?g|png|gif|webp|bmp|heic)$/i.test(f)?'🖼':/\.(mp4|mkv|avi|mov|wmv|flv|ts|m4v|webm|rmvb|3gp)$/i.test(f)?'🎬':'📄';
-  const mini=v=>{const a=(v.same[1]+v.gone[1]+v.only[1])||1;return `<i class="bdmini">${['same','gone','only'].map(k=>`<b style="width:${100*v[k][1]/a}%;background:${K[k][2]}"></b>`).join('')}</i>`};
+  const mini=v=>{const a=KK.reduce((x,k)=>x+(v[k]?v[k][1]:0),0)||1;return `<i class="bdmini">${KK.map(k=>`<b style="width:${100*(v[k]?v[k][1]:0)/a}%;background:${K[k][2]}"></b>`).join('')}</i>`};
   function treeHTML(d,dep){const t=TC[kq()+'|'+d];if(!t)return `<div class="mu" style="padding-left:${dep*14}px">讀取中…</div>`;if(!t.ok)return `<div class="mu">${esc(t.message||'')}</div>`;
     const pad=`padding-left:${dep*14+4}px`;
     return t.dirs.map(x=>{const p=x.rel,o=OPEN.has(p);return `<div class="bdrow" data-dir="${esc(p)}" style="${pad}"><span class="bdtw">${o?'▾':'▸'}</span>📁 <span class="grow bdnm">${esc(x.name)}</span>${mini(x.tot)}<span class="bdsz">${fmtB(x.b)}</span><span class="mu bdn">${N(x.n)}</span></div>${o?treeHTML(p,dep+1):''}`}).join('')
@@ -1094,13 +1094,13 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
      ${j.msg?`<div class="mu" style="margin-top:6px">${j.run?'⏳ ':''}${esc(j.msg)}</div>`:''}</div>`;
     if(j.tot){const t=j.tot,big=j.pct_b>=70;
       h+=`<div class="si rsCardB"><div class="row" style="align-items:baseline;gap:10px"><b style="font-size:34px;color:${big?'#2ecc71':'#f0ad4e'}">${j.pct_b}%</b><span>的容量右邊已經有（同名同大小）</span></div>
-       <div class="mu" style="font-size:12.5px;margin:2px 0 8px">算數量是 ${j.pct_n}%；連「以前刪掉的」一起算：容量 ${j.pct_b_g}%、數量 ${j.pct_n_g}%</div>${bar('',t)}
-       <div style="margin-top:8px">${['same','gone','only'].map(k=>`<button class="mi" data-k="${k}" title="樹狀圖只看這一種" style="text-align:left">${K[k][0]} ${K[k][1]}　<b>${N(t[k][0])}</b> 個・${fmtB(t[k][1])}</button>`).join('')}</div>
+       <div class="mu" style="font-size:12.5px;margin:2px 0 8px">算數量是 ${j.pct_n}%；連「以前刪掉的」：數量 ${j.pct_n_g}%；再加「🔄 轉過檔」：<b>${j.pct_n_c??'—'}%</b>；再加「📁 有資料夾」：${j.pct_n_d??'—'}%</div>${bar('',t)}
+       <div style="margin-top:8px">${KK.map(k=>`<button class="mi" data-k="${k}" title="樹狀圖只看這一種" style="text-align:left">${K[k][0]} ${K[k][1]}　<b>${N((t[k]||[0,0])[0])}</b> 個・${fmtB((t[k]||[0,0])[1])}</button>`).join('')}</div>
        <div class="mu" style="font-size:12px;margin-top:6px">左邊 ${N(j.nl)} 個檔・右邊 ${N(j.nr)} 個檔・比了 ${j.sec} 秒・${esc(j.left)} ⇄ ${esc(j.right)}</div>
        ${big?`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(46,204,113,.12);border:1px solid #2ecc71">✔ 超過七成：這包大部分右邊已經有了。</div>`:''}
-       <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill wa" id="bdDel"${busy?' disabled':''}>🗑 刪左邊「✅ 右邊有」的（${N(t.same[0])} 個・${fmtB(t.same[1])}）</button><button class="pill" id="bdDelG"${busy||!t.gone[0]?' disabled':''}>＋ 連「🗑 以前刪掉的」也刪</button></div>
+       <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill wa" id="bdDel"${busy?' disabled':''}>🗑 刪左邊「✅ 右邊有」的（${N(t.same[0])} 個・${fmtB(t.same[1])}）</button><button class="pill" id="bdDelG"${busy||!t.gone[0]?' disabled':''}>＋ 連「🗑 以前刪掉的」也刪</button><button class="pill" id="bdDelC"${busy||!(t.conv&&t.conv[0])?' disabled':''}>＋ 連「🔄 轉過檔」也刪</button></div>
        ${D?`<div class="mu" style="margin-top:6px">${D.run?'⏳ ':''}${esc(D.msg||'')}</div>`:''}</div>`;
-      h+=`<div class="si rsCardB"><div class="row" style="gap:6px;flex-wrap:wrap"><b style="flex-basis:100%">🌳 樹狀圖（大的在上面）</b>${['same','gone','only'].map(k=>`<label class="bdck" style="--c:${K[k][2]}"><input type="checkbox" data-ck="${k}"${KS.includes(k)?' checked':''}> ${K[k][0]} ${k==='same'?'右邊有':k==='gone'?'以前刪掉':'只有左邊'}</label>`).join('')}</div>
+      h+=`<div class="si rsCardB"><div class="row" style="gap:6px;flex-wrap:wrap"><b style="flex-basis:100%">🌳 樹狀圖（大的在上面）</b>${KK.map(k=>`<label class="bdck" style="--c:${K[k][2]}"><input type="checkbox" data-ck="${k}"${KS.includes(k)?' checked':''}> ${K[k][0]} ${({same:'右邊有',gone:'以前刪掉',conv:'轉過檔',dir:'有資料夾',only:'只有左邊'})[k]}</label>`).join('')}</div>
        <div class="mu" style="font-size:12px;margin:4px 0">勾要看哪幾種（例如只勾 ❓ 就只看只有左邊有的）；點資料夾展開，點檔案直接看</div>
        <div class="row" style="gap:6px"><input id="bdQ" placeholder="🔍 找檔名（打了就列出全部符合的）" value="${esc(q)}" style="flex:1;margin:4px 0"><a class="pill" href="${U('/api/bdcmp',{a:'csv',kinds:kq()})}" download="兩邊比對.csv" title="勾的那幾種匯出成 Excel 打得開的清單">📤 匯出</a></div>
        <div id="bdTree">${q?flat(j):treeHTML('',0)}</div></div>`}
@@ -1117,9 +1117,9 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
     if(b.dataset.top!=null){B.top=B.top===b.dataset.top?'':b.dataset.top;off=0;save();return draw()}
     if(b.id==='bdClr'){B.kind='';B.top='';off=0;save();return draw()}
     if(b.id==='bdPrev'){off=Math.max(0,off-200);return draw()}if(b.id==='bdNext'){off+=200;return draw()}
-    if(b.id==='bdDel'||b.id==='bdDelG'){const g=b.id==='bdDelG';const ks=g?['same','gone']:['same'];
-      if(!confirm(`永久刪掉左邊${B.top?'「'+B.top+'」裡':''}${g?'「✅ 右邊有」和「🗑 以前刪掉的」':'「✅ 右邊有」'}的檔？\n\n• 不經過資源回收筒（為了空出空間）\n• ✅ 的每個檔會順手抽查頭中尾跟右邊一樣才刪，對不上的留著\n• 「❓ 只有左邊有」的絕對不刪\n• 右邊完全不動`))return;
-      if(g&&prompt('「🗑 以前刪掉的」右邊已經沒有了，刪了就真的沒了。確定請打：刪除')!=='刪除')return toast('沒有刪');
+    if(b.id==='bdDel'||b.id==='bdDelG'||b.id==='bdDelC'){const g=b.id!=='bdDel',c_=b.id==='bdDelC';const ks=c_?['same','gone','conv']:g?['same','gone']:['same'];
+      if(!confirm(`永久刪掉左邊${B.top?'「'+B.top+'」裡':''}${c_?'「✅ 右邊有」「🗑 以前刪掉的」「🔄 轉過檔」':g?'「✅ 右邊有」和「🗑 以前刪掉的」':'「✅ 右邊有」'}的檔？\n\n• 不經過資源回收筒（為了空出空間）\n• ✅ 的每個檔會順手抽查頭中尾跟右邊一樣才刪，對不上的留著\n• 「❓ 只有左邊有」的絕對不刪\n• 右邊完全不動`))return;
+      if(g&&prompt(c_?'「🔄 轉過檔」右邊是轉成 H.265 的那一份（檔不一樣，只對得上資料夾和檔名），「🗑 以前刪掉的」右邊已經沒有了。刪了左邊就真的沒了。確定請打：刪除':'「🗑 以前刪掉的」右邊已經沒有了，刪了就真的沒了。確定請打：刪除')!=='刪除')return toast('沒有刪');
       const r=await api('/api/bdcmp',{a:'del',kinds:ks,top:B.top||''});toast(r.message||'',5000);setTimeout(()=>{for(const k in TC)delete TC[k]},4000);return draw()}};
   draw()}
 async function tRsplit(){const tb=$('#tb');let arm=0,sel=null,lastJ=null;   // V0.5.85 🚚 R 碟清空搬移（V0.5.87 速度拉桿、🧠 智能、每個檔的進度）

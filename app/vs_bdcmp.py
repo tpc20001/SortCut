@@ -13,7 +13,19 @@ import json, os, threading, time
 
 CHUNK = 65536
 SKIP_DIRS = {'$recycle.bin', 'system volume information', 'recycler', 'msocache', '$windows.~bt', '$windows.~ws', 'config.msi'}
-KINDS = ('same', 'gone', 'only')
+KINDS = ('same', 'gone', 'conv', 'dir', 'only')
+import re as _re
+_VS = _re.compile(r'_V\d*S$', _re.I)
+
+
+def _stem(n):
+    """檔名去掉副檔名、SortCut 轉檔加的 _VS／_V2S（轉成 H.265 MP4 後大小、副檔名都會變）."""
+    return _VS.sub('', os.path.splitext(n)[0]).strip().lower()
+
+
+def _dirs(rel):
+    P = [x.lower() for x in rel.split(os.sep)[:-1]]
+    return ('/'.join(P[-2:]) if len(P) >= 2 else ''), (P[-1] if P else '')
 
 
 def _job(E):
@@ -99,17 +111,29 @@ def _run(E, left, right, gen):
         by_ns = {}
         for rel, sz, _mt in R: by_ns.setdefault((os.path.basename(rel).lower(), sz), rel)
         H = _history(E); rows = []
+        S2, S1, D2, D1 = {}, {}, {}, {}                                              # V0.6.79 轉過檔（大小、副檔名變了）：用「資料夾（最後兩層）＋檔名（去掉副檔名、_VS）」對
+        for rel, _sz, _mt in R:
+            d2, d1 = _dirs(rel); st = _stem(os.path.basename(rel))
+            if d2: S2.setdefault((d2, st), rel); D2.setdefault(d2, os.path.dirname(rel))
+            if d1: S1.setdefault((d1, st), rel); D1.setdefault(d1, os.path.dirname(rel))
         for rel, sz, mt in sorted(L, key=lambda x: x[0].lower()):
             nm = os.path.basename(rel).lower(); m = by_ns.get((nm, sz)); k = 'same'
-            if m is None: k = 'gone' if (nm, sz) in H else 'only'
+            if m is None:
+                if (nm, sz) in H: k = 'gone'
+                else:
+                    d2, d1 = _dirs(rel); st = _stem(nm)
+                    m = (S2.get((d2, st)) if d2 else None) or (S1.get((d1, st)) if not d2 and d1 else None)
+                    if m: k = 'conv'
+                    else:
+                        m = D2.get(d2) if d2 else D1.get(d1) if d1 else None; k = 'dir' if m else 'only'
             rows.append([rel, sz, k, m or ''])
         res = {'left': left, 'right': right, 't': time.time(), 'sec': round(time.time() - J['t0']), 'nl': len(L), 'nr': len(R), 'rows': rows}; _summ(res)
         if J['gen'] != gen: return
         tmp = _path(E) + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False)
         os.replace(tmp, _path(E)); J['res'] = res
-        J['msg'] = f"比完了：{res['pct_b']}% 的容量右邊已經有（{time.time() - J['t0']:.0f} 秒）"
-        E.log.w(f"🔁 兩邊比對：左 {len(L):,} 個、右 {len(R):,} 個；同名同大小 {tot['same'][0]:,}、以前刪過 {tot['gone'][0]:,}、只有左邊 {tot['only'][0]:,}；容量 {res['pct_b']}%")
+        J['msg'] = f"比完了：同名同大小 {res['pct_b']}%（容量）；連以前刪掉、轉過檔的算數量 {res['pct_n_c']}%（{time.time() - J['t0']:.0f} 秒）"
+        E.log.w(f"🔁 兩邊比對：左 {len(L):,} 個、右 {len(R):,} 個；同名同大小 {res['tot']['same'][0]:,}、以前刪過 {res['tot']['gone'][0]:,}、轉過檔 {res['tot']['conv'][0]:,}、右邊有資料夾 {res['tot']['dir'][0]:,}、只有左邊 {res['tot']['only'][0]:,}；容量 {res['pct_b']}%")
     except Exception as ex:
         J['msg'] = f'比對失敗：{ex}'; E.log.err('🔁 兩邊比對')
     finally:
@@ -126,6 +150,7 @@ def _summ(res):
     n = len(res['rows']) or 1; b = sum(v[1] for v in tot.values()) or 1
     res.update(tot=tot, nl=len(res['rows']), pct_n=round(100 * tot['same'][0] / n, 1), pct_b=round(100 * tot['same'][1] / b, 1),
                pct_n_g=round(100 * (tot['same'][0] + tot['gone'][0]) / n, 1), pct_b_g=round(100 * (tot['same'][1] + tot['gone'][1]) / b, 1),
+               pct_n_c=round(100 * (tot['same'][0] + tot['gone'][0] + tot['conv'][0]) / n, 1), pct_n_d=round(100 * (tot['same'][0] + tot['gone'][0] + tot['conv'][0] + tot['dir'][0]) / n, 1),
                top=sorted(([k_, v] for k_, v in top.items()), key=lambda x: -sum(y[1] for y in x[1].values())))
 
 
@@ -141,7 +166,8 @@ def view(E, kind='', top='', off=0, lim=200, q=''):
     J = _job(E); R = load_res(E)
     out = {'ok': True, 'run': J['run'], 'stage': J['stage'], 'msg': J['msg'], 'n': J.get('n', 0), 'del': {k: v for k, v in (J.get('del') or {}).items() if k != 'stop'} or None}
     if not R: return out
-    out.update({k: R[k] for k in ('left', 'right', 't', 'sec', 'nl', 'nr', 'tot', 'pct_n', 'pct_b', 'pct_n_g', 'pct_b_g')}); out['top'] = R['top'][:300]
+    if 'pct_n_c' not in R or 'conv' not in R.get('tot', {}): _summ(R)
+    out.update({k: R.get(k) for k in ('left', 'right', 't', 'sec', 'nl', 'nr', 'tot', 'pct_n', 'pct_b', 'pct_n_g', 'pct_b_g', 'pct_n_c', 'pct_n_d')}); out['top'] = R['top'][:300]
     rows = R['rows']
     if kind in KINDS: rows = [r for r in rows if r[2] == kind]
     if top: rows = [r for r in rows if (r[0].split(os.sep)[0] if os.sep in r[0] else '（最外層的檔）') == top]
@@ -172,7 +198,7 @@ def csv_text(E, kinds=KINDS):
     import csv, io
     R = load_res(E)
     if not R: return ''
-    K_ = set(kinds) or set(KINDS); f = io.StringIO(); w = csv.writer(f); L_ = {'same': '右邊有', 'gone': '以前刪掉的', 'only': '只有左邊有'}
+    K_ = set(kinds) or set(KINDS); f = io.StringIO(); w = csv.writer(f); L_ = {'same': '右邊有', 'gone': '以前刪掉的', 'conv': '轉過檔（同資料夾同檔名）', 'dir': '右邊有這個資料夾', 'only': '只有左邊有'}
     w.writerow(['類別', '左邊的檔', '大小(bytes)', '右邊對到的檔', '左邊資料夾', '右邊硬碟'])
     for rel, sz, k, m in R['rows']:
         if k in K_: w.writerow([L_[k], rel, sz, m, R['left'], R['right']])
@@ -220,7 +246,7 @@ def delete(E, kinds=('same',), top=''):
     J = _job(E); R = load_res(E)
     if J['run'] or (J.get('del') or {}).get('run'): return {'ok': False, 'message': '正在跑，等一下'}
     if not R: return {'ok': False, 'message': '先比對'}
-    kinds = [k for k in kinds if k in ('same', 'gone')]
+    kinds = [k for k in kinds if k in ('same', 'gone', 'conv')]
     if not kinds: return {'ok': False, 'message': '沒有選要刪哪些'}
     rows = [r for r in R['rows'] if r[2] in kinds and (not top or (r[0].split(os.sep)[0] if os.sep in r[0] else '（最外層的檔）') == top)]
     if not rows: return {'ok': False, 'message': '沒有符合的檔'}

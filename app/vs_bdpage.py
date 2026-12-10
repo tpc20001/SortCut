@@ -6,8 +6,8 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, Q
                                QAbstractItemView, QMessageBox, QInputDialog, QProgressBar, QComboBox, QLineEdit, QTreeWidget, QTreeWidgetItem, QCheckBox, QMenu)
 from PySide6.QtGui import QColor, QBrush
 
-K = {'same': ('✅', '右邊有（同名同大小）'), 'gone': ('🗑', '右邊以前有、已經刪掉的'), 'only': ('❓', '只有左邊有')}
-COL = {'same': '#2ecc71', 'gone': '#f0ad4e', 'only': '#e5484d'}
+K = {'same': ('✅', '右邊有（同名同大小）'), 'gone': ('🗑', '右邊以前有、已經刪掉的'), 'conv': ('🔄', '轉過檔（同資料夾同檔名）'), 'dir': ('📁', '右邊有這個資料夾'), 'only': ('❓', '只有左邊有')}
+COL = {'same': '#2ecc71', 'gone': '#f0ad4e', 'conv': '#2f9bff', 'dir': '#a66cff', 'only': '#e5484d'}
 
 
 def _fb(b):
@@ -33,7 +33,8 @@ class BdCmpPage(QWidget):
         r2 = QHBoxLayout(); v.addLayout(r2)
         self.b_del = QPushButton('🗑 刪左邊「✅ 右邊有」的'); self.b_delg = QPushButton('＋ 連「🗑 以前刪掉的」也刪')
         self.b_del.setStyleSheet('QPushButton{background:#f0ad4e;color:#222;font-weight:700;padding:6px 14px;border-radius:8px}')
-        r2.addWidget(self.b_del); r2.addWidget(self.b_delg); r2.addStretch(1)
+        self.b_delc = QPushButton('＋ 連「🔄 轉過檔」也刪'); self.b_delc.clicked.connect(lambda: self._del(True, True))
+        r2.addWidget(self.b_del); r2.addWidget(self.b_delg); r2.addWidget(self.b_delc); r2.addStretch(1)
         r3 = QHBoxLayout(); v.addLayout(r3); r3.addWidget(QLabel('🌳 樹狀圖（大的在上面）　看：')); self.ck = {}      # V0.6.78 勾要看哪幾種、點資料夾展開、點兩下檔案打開
         for k, (a, b) in K.items():
             c = QCheckBox(f'{a} {b}'); c.setChecked(True); c.setStyleSheet(f'QCheckBox{{color:{COL[k]};font-weight:700}}'); c.toggled.connect(lambda _on: self.rebuild()); r3.addWidget(c); self.ck[k] = c
@@ -59,15 +60,15 @@ class BdCmpPage(QWidget):
         if not c.get('left') or not c.get('right'): return self.win.msg('左邊、右邊都要選', 4000)
         r = BD.start(self.E, c['left'], c['right']); self.win.msg(r.get('message', ''), 4000); self.refresh(True)
 
-    def _del(self, g):
+    def _del(self, g, c_=False):
         import vs_bdcmp as BD
         tp = ''
-        if QMessageBox.question(self, '🗑 刪左邊', f"永久刪掉左邊{('「' + tp + '」裡') if tp else ''}{'「✅ 右邊有」和「🗑 以前刪掉的」' if g else '「✅ 右邊有」'}的檔？\n\n"
+        if QMessageBox.question(self, '🗑 刪左邊', f"永久刪掉左邊{('「' + tp + '」裡') if tp else ''}{'「✅ 右邊有」「🗑 以前刪掉的」「🔄 轉過檔」' if c_ else '「✅ 右邊有」和「🗑 以前刪掉的」' if g else '「✅ 右邊有」'}的檔？\n\n"
                                 '• 不經過資源回收筒（為了空出空間）\n• ✅ 的每個檔會順手抽查頭中尾跟右邊一樣才刪，對不上的留著\n• 「❓ 只有左邊有」的絕對不刪\n• 右邊完全不動') != QMessageBox.Yes: return
         if g:
             t, ok = QInputDialog.getText(self, '確定', '「🗑 以前刪掉的」右邊已經沒有了，刪了就真的沒了。確定請打：刪除')
             if not ok or t.strip() != '刪除': return self.win.msg('沒有刪', 3000)
-        r = BD.delete(self.E, ['same', 'gone'] if g else ['same'], tp); self.win.msg(r.get('message', ''), 5000); self.refresh(True)
+        r = BD.delete(self.E, ['same', 'gone', 'conv'] if c_ else ['same', 'gone'] if g else ['same'], tp); self.win.msg(r.get('message', ''), 5000); self.refresh(True)
 
     def refresh(self, force=False):
         if not force and not self.isVisible(): return
@@ -77,13 +78,13 @@ class BdCmpPage(QWidget):
         j = BD.view(self.E, '', '', 0, 1, '')
         D = j.get('del') or {}; busy = j.get('run') or D.get('run')
         self.msg.setText(('⏳ ' if j['run'] else '') + (j.get('msg') or '') + (('\n' + ('⏳ ' if D.get('run') else '') + D['msg']) if D.get('msg') else ''))
-        self.b_go.setEnabled(not busy); self.b_del.setEnabled(bool(j.get('tot')) and not busy); self.b_delg.setEnabled(bool(j.get('tot')) and not busy and bool((j.get('tot') or {}).get('gone', [0])[0]))
+        self.b_go.setEnabled(not busy); self.b_del.setEnabled(bool(j.get('tot')) and not busy); self.b_delg.setEnabled(bool(j.get('tot')) and not busy and bool((j.get('tot') or {}).get('gone', [0])[0])); self.b_delc.setEnabled(bool(j.get('tot')) and not busy and bool((j.get('tot') or {}).get('conv', [0])[0]))
         if not j.get('tot'): self.big.setText(''); self.bar.setValue(0); return
         t = j['tot']; col = '#2ecc71' if j['pct_b'] >= 70 else '#f0ad4e'
         self.big.setText(f"<span style='font-size:30px;font-weight:800;color:{col}'>{j['pct_b']}%</span>　的容量右邊已經有（同名同大小）"
                          + ('　<b style="color:#2ecc71">✔ 超過七成</b>' if j['pct_b'] >= 70 else '')
-                         + f"<br><span style='color:#8a94a3'>數量 {j['pct_n']}%；連以前刪掉的：容量 {j['pct_b_g']}%</span><br>"
-                         + '　'.join(f"{K[k][0]} {K[k][1]} <b>{t[k][0]:,}</b> 個・{_fb(t[k][1])}" for k in K)
+                         + f"<br><span style='color:#8a94a3'>數量 {j['pct_n']}%；連以前刪掉的 {j['pct_n_g']}%；再加 🔄 轉過檔 <b>{j.get('pct_n_c')}%</b>；再加 📁 有資料夾 {j.get('pct_n_d')}%</span><br>"
+                         + '　'.join(f"{K[k][0]} {K[k][1]} <b>{t.get(k, [0, 0])[0]:,}</b> 個・{_fb(t.get(k, [0, 0])[1])}" for k in K)
                          + f"<br><span style='color:#8a94a3'>左邊 {j['nl']:,} 個・右邊 {j['nr']:,} 個・{j['left']} ⇄ {j['right']}</span>")
         self.bar.setValue(int(j['pct_b'] * 10)); self.b_del.setText(f"🗑 刪左邊「✅ 右邊有」的（{t['same'][0]:,} 個・{_fb(t['same'][1])}）")
         sig = (j.get('t'), j.get('nl'))
@@ -98,7 +99,7 @@ class BdCmpPage(QWidget):
         if not t.get('ok'): return
         for x in t['dirs']:
             it = QTreeWidgetItem(['📁 ' + x['name'], _fb(x['b']), f"{x['n']:,}", '']); it.setData(0, Qt.UserRole, ('d', x['rel']))
-            v = x['tot']; a = x['b'] or 1; it.setToolTip(0, '　'.join(f"{K[k][0]} {v[k][0]:,} 個・{100 * v[k][1] / a:.0f}%" for k in K))
+            v = x['tot']; a = x['b'] or 1; it.setToolTip(0, '　'.join(f"{K[k][0]} {v.get(k, [0, 0])[0]:,} 個・{100 * v.get(k, [0, 0])[1] / a:.0f}%" for k in K))
             if v['only'][1] / a > .5: it.setForeground(0, QBrush(QColor(COL['only'])))
             it.addChild(QTreeWidgetItem(['…'])); it.setChildIndicatorPolicy(QTreeWidgetItem.ShowIndicator)
             (parent.addChild(it) if parent is not None else self.tr.addTopLevelItem(it))
