@@ -395,11 +395,14 @@ def _boss(E):
                     if j['state'] != 'wait': continue
                     if j['id'] <= G.get('legacy_max', 0): busy |= set(j.get('disks') or []); continue   # 舊版排程管的
                     if busy & set(j.get('disks') or []): busy |= set(j.get('disks') or []); continue   # 前面排的先用：後面的不能插隊用同一顆
+                    hv, _lt = _clash(E, j.get('disks'))
+                    if hv:                                                       # V0.6.90 別的搬檔在用同一顆
+                        m_ = f"等 {'、'.join(sorted(set(hv)))} 做完"; started = started or j.get('msg') != m_; j['msg'] = m_; busy |= set(j.get('disks') or []); continue
                     j['state'] = 'run'; j['msg'] = '開始'; busy |= set(j.get('disks') or []); started = True
                     L = G['live'][j['id']] = {'run': True, 'pause': False, 'stop': False, 'msg': '開始掃…', 'done_b': 0, 'done_n': 0, 'skip': 0, 'fail': [],
                                               'total_b': 0, 'total_n': 0, 'scan': True, 'cur': '', 'lat': 0, 'lim': 0, 't0': time.time(), 'hist': collections.deque(maxlen=80)}
                     threading.Thread(target=_run, args=(E, dict(j), L), name=f"VsXfer{j['id']}", daemon=True).start()
-                if started: _saveQ(E, Q); G['had_run'] = True
+                if started: _saveQ(E, Q); G['had_run'] = G.get('had_run') or any(j['state'] == 'run' for j in Q)
                 anyrun = any(j['state'] in ('run', 'wait') for j in Q)
             if not anyrun and G.get('had_run'):                                  # V0.6.89 清單全部做完：通知（＋做完後睡眠／關機）
                 G['had_run'] = False; nf = sum(1 for j in Q if j['state'] == 'fail'); nd = sum(1 for j in Q if j['state'] == 'done')
@@ -465,6 +468,51 @@ def _wait(L):
     return not L['stop']
 
 
+HEAVY = ('🚚', '📤')                                                              # 搬硬碟、多步搬、複製到上傳：同一顆就先等
+_OT = {'t': 0, 'v': {}}
+
+
+def _others(E):
+    """V0.6.90 別的功能現在在用哪幾顆硬碟 → {'G': ['🔁 轉檔', …]}（3 秒快取；不含穩定搬檔自己）."""
+    if time.time() - _OT['t'] < 3: return _OT['v']
+    D = {}
+    try:
+        for r in (E.drive_busy() if hasattr(E, 'drive_busy') else []):
+            b = [x for x in r.get('busy') or [] if not x.startswith('🚛')]
+            if b: D[str(r['d'])[:1].upper()] = b
+    except Exception: pass
+    try:
+        import vs_rsplit
+        o = vs_rsplit.get()
+        if o is not None and (o.state() == 'run' or (o.mq() or {}).get('state') in ('run', 'wait')):
+            for X in o.freeze_letters(): D.setdefault(str(X)[:1].upper(), []).append('🚚 多步搬硬碟')
+    except Exception: pass
+    _OT['t'] = time.time(); _OT['v'] = D; return D
+
+
+def _clash(E, disks):
+    """(要等的, 要放慢的)：同一顆硬碟上別的搬檔在跑＝等；預覽圖／轉檔／初剪在讀＝放慢."""
+    D = _others(E); hv = []; lt = []
+    for X in disks or []:
+        for w in D.get(str(X)[:1].upper(), []):
+            (hv if w.startswith(HEAVY) else lt).append(f'{str(X)[:1]}: {w}')
+    return hv, lt
+
+
+def _yield(E, J, L, pace):
+    """每 3 秒看一次：別的搬檔用同一顆 → 等它；預覽圖／轉檔在讀 → 最多 40 MB/s."""
+    if time.time() - L.get('_ck', 0) < 3: return True
+    L['_ck'] = time.time(); hv, lt = _clash(E, J.get('disks'))
+    while hv and not L['stop']:
+        L['note'] = f"等 {'、'.join(sorted(set(hv)))} 做完（同一顆硬碟一次一個搬）"; time.sleep(5); _OT['t'] = 0; hv, lt = _clash(E, J.get('disks'))
+        L['hist'].clear()
+    if L.get('note', '').startswith('等 '): L['note'] = ''
+    pace.ext = 40e6 if lt else 0
+    if lt: L['note'] = f"{'、'.join(sorted(set(lt))[:2])} 也在用這顆 → 最多 40 MB/s"
+    elif L.get('note', '').endswith('最多 40 MB/s'): L['note'] = ''
+    return not L['stop']
+
+
 def _same(a, b, sz):
     try:
         with open(a, 'rb') as fa, open(b, 'rb') as fb:
@@ -513,11 +561,13 @@ class _Pace:
     """自動調速：每 32 MB 量一次「真的寫進硬碟」花多久；超過 1.2 秒＝塞住 → 砍一半；低於 0.4 秒 → 加 15%（設了上限就不超過）."""
 
     def __init__(self, L, cap):
-        self.L = L; self.cap = cap * 1e6 if cap else 0; self.lim = self.cap; self.t0 = time.time(); self.b = 0; self.since = 0
+        self.L = L; self.cap = cap * 1e6 if cap else 0; self.lim = self.cap; self.t0 = time.time(); self.b = 0; self.since = 0; self.ext = 0
+        self.slow_n = 0; self.lat_max = 0; self._lg = 0
 
     def sync_took(self, dt):
-        L = self.L; L['lat'] = round(dt * 1000)
+        L = self.L; L['lat'] = round(dt * 1000); self.lat_max = max(self.lat_max, dt)
         if dt > 1.2:
+            self.slow_n += 1
             cur = max(5e6, self.b / max(0.2, time.time() - self.t0))
             self.lim = max(5e6, min(self.lim or cur, cur) * 0.5); L['note'] = f'硬碟塞住了（寫進去花 {dt:.1f} 秒）→ 降速'
         elif dt < 0.4 and self.lim:
@@ -528,11 +578,11 @@ class _Pace:
         L['lim'] = round(self.lim / 1e6, 1) if self.lim else 0
 
     def wrote(self, n):
-        self.b += n; self.since += n
-        if not self.lim: return
-        el = time.time() - self.t0; need = self.b / self.lim
+        self.b += n; self.since += n; lim = min([x for x in (self.lim, self.ext) if x] or [0])
+        if not lim: return
+        el = time.time() - self.t0; need = self.b / lim
         if need > el: time.sleep(min(2.0, need - el))
-        if el > 5: self.t0 = time.time() - 1; self.b = self.lim
+        if el > 5: self.t0 = time.time() - 1; self.b = lim
 
     def due(self): return self.since >= SYNC_EVERY
 
@@ -657,7 +707,7 @@ def _run(E, J, L):
         while True:
             it = Qf.get()
             if it is None: break
-            if not _wait(L): break
+            if not _wait(L) or not _yield(E, J, L, pace): break
             src, dst, sz = it; L['cur'] = src; L['cur_sz'] = sz; L['cur_b'] = 0
             now = time.time()
             if now - last_h > 0.5: L['hist'].append((now, L['done_b'])); last_h = now
@@ -707,7 +757,8 @@ def _run(E, J, L):
         el = time.time() - L['t0']
         msg = (('⏹ 停了：' if stopped else '⚠ 做完了（有失敗）：' if L['fail'] else '✅ 好了：') + f"{L['done_n']:,} 個檔、{L['done_b'] / 1e9:.2f} GB、{el / 60:.1f} 分鐘"
                + (f"、平均 {L['done_b'] / max(1, el) / 1e6:.0f} MB/s" if el > 1 else '') + (f"；跳過 {L['skip']:,}（目標已經有）" if L['skip'] else '') + (f"；失敗 {len(L['fail'])}" if L['fail'] else ''))
-        final = ('stop' if stopped else 'fail' if L['fail'] else 'done', msg); E.log.w(f'🚛 第 {jid} 筆：' + msg)
+        final = ('stop' if stopped else 'fail' if L['fail'] else 'done', msg)
+        E.log.w(f'🚛 第 {jid} 筆：' + msg + f"（硬碟塞住降速 {pace.slow_n} 次、寫進去最久 {pace.lat_max:.1f} 秒、最後限速 {L.get('lim') or '不限'}；{','.join(J.get('disks') or [])}）")
     except Exception as ex:
         final = ('fail', f'出錯：{ex}'); E.log.err('🚛 穩定搬檔')
     finally:
@@ -788,7 +839,7 @@ def view(E):
                 if k['id'] == j['id']: break
                 if k['state'] in ('run', 'wait'): ahead |= set(k.get('disks') or [])
             hit = ahead & set(j.get('disks') or [])
-            v['msg'] = f"等 {','.join(sorted(hit))} 那顆硬碟（前面那筆做完就開始）" if hit else '排隊中'
+            v['msg'] = f"等 {','.join(sorted(hit))} 那顆硬碟（前面那筆做完就開始）" if hit else (j.get('msg') if str(j.get('msg') or '').startswith('等 ') else '排隊中')
         out['jobs'].append(v)
         sd = j.get('sd') or sorted({_disk(s) for s in j['src']}); dd = j.get('dd') or _disk(j['dst'])
         for s in j['src']: path.setdefault(_disk(s), s)

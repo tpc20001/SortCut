@@ -6554,6 +6554,11 @@ class Engine:
             if C.get('run'): add(self.copy_dest(), '📤 複製（寫入）')
             if (getattr(self, '_mv_st', None) or {}).get('run'):
                 M = self.cfg.get('disk_move') or {}; add(M.get('src') or M.get('from'), '🚚 搬硬碟'); add(M.get('dst') or M.get('to'), '🚚 搬硬碟')
+            G_ = self.__dict__.get('_xferG')                                     # V0.6.90 🚛 穩定搬檔在用的硬碟（拔硬碟前看得到）
+            if G_:
+                for j_ in (self.cfg.get('xferq') or []):
+                    if (G_['live'].get(j_.get('id')) or {}).get('run'):
+                        for X_ in j_.get('disks') or []: add(str(X_), '🚛 穩定搬檔')
         except Exception: pass
         try: L = sorted(set(self.vol_letters_c().values()))
         except Exception: L = []
