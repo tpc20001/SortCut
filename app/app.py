@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.6.79'
+APP_VERSION = '0.6.80'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -9050,6 +9050,9 @@ def app_icon():
                 old = ROOT / 'VideoSift.ico'
                 if not old.exists() or old.read_bytes() != new.read_bytes(): shutil.copyfile(str(new), str(old)); ENG.log.w(f'圖示：{old} 換成新的')
             except Exception: pass
+            if (HERE / 'vs_icon_main_512.png').exists():                       # V0.6.80 電腦版：原本的圖示＋「MAIN」（工作列一看就知道是主程式，手機 App 用原本的）
+                ic_ = QIcon(str(HERE / 'vs_icon_main_512.png'))
+                if not ic_.isNull(): return ic_
             ic = QIcon(str(new))
             for p_ in ('vs_icon_512.png', 'vs_icon_192.png'):
                 if (HERE / p_).exists(): ic.addFile(str(HERE / p_))
@@ -9068,8 +9071,9 @@ def pc_badge(icon):
         pm = icon.pixmap(256, 256)
         if pm.isNull(): return icon
         p = QPainter(pm); p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(140, 140, 112, 112); p.setPen(QPen(QColor('#0b0e13'), 10)); p.setBrush(QColor(ENG.pc_color())); p.drawEllipse(r)
-        f = QFont(); f.setPixelSize(62); f.setBold(True); p.setFont(f); p.setPen(QColor('#0b0e13')); p.drawText(r, Qt.AlignCenter, (ENG.pc_name() or '?')[:1].upper())
+        main_ = (HERE / 'vs_icon_main_512.png').exists()                         # V0.6.80 有 MAIN 字：電腦名稱的圓點改放右上角（不蓋到字）
+        r = QRectF(188, 4, 64, 64) if main_ else QRectF(140, 140, 112, 112); p.setPen(QPen(QColor('#0b0e13'), 7 if main_ else 10)); p.setBrush(QColor(ENG.pc_color())); p.drawEllipse(r)
+        f = QFont(); f.setPixelSize(36 if main_ else 62); f.setBold(True); p.setFont(f); p.setPen(QColor('#0b0e13')); p.drawText(r, Qt.AlignCenter, (ENG.pc_name() or '?')[:1].upper())
         p.end(); return QIcon(pm)
     except Exception:
         try: ENG.log.err('圖示加上電腦名稱')
