@@ -168,7 +168,7 @@ def main():
         if (d / 'B').exists() or not (d / 'O2' / 'B' / 'big.mp4').exists(): raise RuntimeError('穩定搬檔：搬移後來源還在／目標沒有')
         if len(P.cards) != 2: raise RuntimeError('穩定搬檔：清單畫面不是 2 筆')
         XF.ctl(A.ENG, 0, 'clear_done'); XF.setup(A.ENG, src=[])
-        (d / 'O3').mkdir(); XF.setup(A.ENG, add=[str(d / 'A')], dst=str(d / 'O3'), cap=1, mode='copy'); XF.enqueue(A.ENG); jid = XF.view(A.ENG)['jobs'][-1]['id']   # V0.6.84 🌳 樹狀圖、紅色＝已排過
+        (d / 'O3').mkdir(); (d / 'A' / 'big.bin').write_bytes(os.urandom(20_000_000)); XF.setup(A.ENG, add=[str(d / 'A')], dst=str(d / 'O3'), cap=1, mode='copy'); XF.enqueue(A.ENG); jid = XF.view(A.ENG)['jobs'][-1]['id']   # V0.6.84 🌳 樹狀圖、紅色＝已排過
         P._add([str(d)]); pump(1.5); P._tsig = None; P.refresh(); pump(0.3)
         top = P.src.topLevelItem(0); top.setExpanded(True); pump(0.5)
         names = {top.child(i).text(0): top.child(i).text(3) for i in range(top.childCount())}
