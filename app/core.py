@@ -2006,7 +2006,7 @@ class Engine:
 
     # ---------- V0.2.26 💽 資料存在各硬碟自己身上（X:\VideoSIFT\.vsdata\）：預覽圖、分級、初剪紀錄…跟著硬碟走，接到哪台電腦都直接用
     PACK_EXCL = {'roots', 'root_vol', 'parked', 'vol_label', 'park_v224', 'th_dir', 'hz', 'perf_pos', 'cut_pending', 'e_fix', 'rv_pending', 'db_uid',
-                 'pack_boot_done', 'ts_host', 'pack_skip', 'last_page', 'pc_uid', 'pc_name', 'pc_color', 'pack_t',
+                 'pack_boot_done', 'ts_host', 'pack_skip', 'last_page', 'pc_uid', 'pc_name', 'pc_color', 'pc_mark', 'pack_t',
                  'copy_q', 'copy_src', 'rule_last', 'free_hist', 'privacy_on', 'auto_rule_log', 'last_file', 'share_t', 'sprint', 'week_seen', 'ver_seen', 'web_tokens_ro', 'web_pin_ro_hash', 'web_pin_ro_salt', 'web_tok_meta', 'up_ac_day'}   # V0.3.01 這台電腦自己的（影片編號、這台的硬碟代號）          # 換電腦時不帶過去的設定（跟這台電腦綁在一起的）
     PACK_FIELDS = ('path', 'folder', 'root', 'cv_src', 'cv_del', 'cv_out', 'th_dir')
 
@@ -2021,9 +2021,19 @@ class Engine:
     def pc_name(self):
         return str(self.cfg.get('pc_name') or platform.node() or '這台電腦').strip()[:20]
 
+    def pc_mark(self):
+        """V0.6.80 圖示圓點上的字：自己設的（1～2 個字）；沒設：名稱裡有顯卡型號那種 4 位數（3060、1060）→ 第一個數字，不然名稱第一個字."""
+        m = str(self.cfg.get('pc_mark') or '').strip()[:2]
+        if m: return m
+        n = self.pc_name() or '?'; d = re.findall(r'(?<!\d)(\d{4})(?!\d)', n)
+        return d[-1][0] if d else n[:1].upper()
+
     def pc_color(self):
         c = str(self.cfg.get('pc_color') or '')
         if c.startswith('#') and len(c) == 7: return c
+        n = self.pc_name()                                                          # V0.6.80 使用者：1060（不關機那台）綠、3060 橘
+        if '1060' in n: return '#45d483'
+        if '3060' in n: return '#ff8a3d'
         h = sum(ord(ch) for ch in (platform.node() or 'pc'))
         return self.PC_COLORS[h % len(self.PC_COLORS)][0]
 

@@ -533,7 +533,7 @@ class WebServer:
             S = img.width(); d = S * (0.40 if mask else 0.44); x = S - d - S * (0.12 if mask else 0.02)
             p = QPainter(img); p.setRenderHint(QPainter.Antialiasing); r = QRectF(x, x, d, d)
             p.setPen(QPen(QColor('#0b0e13'), max(2, S * 0.035))); p.setBrush(QColor(E.pc_color())); p.drawEllipse(r)
-            f = QFont(); f.setPixelSize(int(d * 0.56)); f.setBold(True); p.setFont(f); p.setPen(QColor('#0b0e13')); p.drawText(r, Qt.AlignCenter, (E.pc_name() or '?')[:1].upper()); p.end()
+            f = QFont(); f.setPixelSize(int(d * 0.56)); f.setBold(True); p.setFont(f); p.setPen(QColor('#0b0e13')); p.drawText(r, Qt.AlignCenter, E.pc_mark() if hasattr(E, 'pc_mark') else (E.pc_name() or '?')[:1].upper()); p.end()
             ba = QByteArray(); buf = QBuffer(ba); buf.open(QIODevice.WriteOnly); img.save(buf, 'PNG'); out = bytes(ba.data())
             return out or data
         except Exception: return data
@@ -1240,7 +1240,7 @@ class WebServer:
         ('cv_target', '自動模式的目標 SSIM', 'choice', [(0.975, '0.975（更省）'), (0.98, '0.980'), (0.985, '0.985（建議）'), (0.99, '0.990（更保守）')]),
         ('cv_res', '轉檔解析度', 'choice', [(0, '原始（不縮）'), (2160, '4K'), (1440, '1440p'), (1080, '1080p'), (720, '720p'), (480, '480p')]),
         ('cv_after', '轉好之後原檔', 'choice', [('auto_del', '畫質到目標的直接刪；0.975～目標的搬到 DELETE 等你確認'), ('delete_dir', '全部先搬到該硬碟最外層的 DELETE'), ('orig', '搬到 VideoSIFT\\原檔備份'), ('recycle', '丟資源回收筒')]), ('cv_verify', '每部轉好自動驗證畫質', 'bool', None),
-        ('pc_name', '🖥 這台電腦的名稱（兩台都裝時分得出來）', 'text', 20), ('pc_color', '🖥 這台電腦的代表色', 'choice', [('#4dc9ff', '藍'), ('#45d483', '綠'), ('#ffc94d', '黃'), ('#ff8a3d', '橘'), ('#ff4d6d', '紅'), ('#b48cff', '紫'), ('#ff6fb5', '粉'), ('#9aa5b3', '灰')]),
+        ('pc_name', '🖥 這台電腦的名稱（兩台都裝時分得出來）', 'text', 20), ('pc_mark', '🖥 圖示圓點上的字（1～2 個字；空白＝自動：名稱裡的 3060→3、1060→1）', 'text', 2), ('pc_color', '🖥 這台電腦的代表色', 'choice', [('#4dc9ff', '藍'), ('#45d483', '綠'), ('#ffc94d', '黃'), ('#ff8a3d', '橘'), ('#ff4d6d', '紅'), ('#b48cff', '紫'), ('#ff6fb5', '粉'), ('#9aa5b3', '灰')]),
         ('arch_f_trash', 'F 級歸檔＝移到待刪', 'bool', None), ('db_backup', '每天自動備份資料庫', 'bool', None), ('daily_goal_n', '🎯 每日目標（部）', 'int', (5, 5000))]
 
     def api_settings(self, req):
@@ -1266,7 +1266,7 @@ class WebServer:
             elif typ == 'choice' and v not in [o[0] for o in opt]: return jresp({'ok': False, 'message': '不認得的選項'})
             elif typ == 'text': v = str(v or '').strip()[:int(opt or 50)]
             E.cfg.set(k, v); E.log.w(f'📱 手機：設定 {k} → {v!r}'); self._ui(lambda: self._sync_pc_settings())
-            if k in ('pc_name', 'pc_color'):
+            if k in ('pc_name', 'pc_color', 'pc_mark'):
                 self._icons = {}; self._ui(lambda: getattr(self.W(), 'apply_pc', lambda: None)())
             return jresp({'ok': True, 'v': v})
         DEF_ = {'cv_autoskip': True, 'cv_stuck_min': 10}                          # V0.6.51 沒設過＝預設值

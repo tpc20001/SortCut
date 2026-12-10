@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.6.80'
+APP_VERSION = '0.6.81'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -5205,7 +5205,9 @@ class SetPage(QWidget):
         self.pc_col = QComboBox()
         for c_, n_ in ENG.PC_COLORS:
             pm_ = QPixmap(14, 14); pm_.fill(QColor(c_)); self.pc_col.addItem(QIcon(pm_), n_, c_)
-        f.addRow('名稱', self.pc_nm); f.addRow('代表色', self.pc_col)
+        self.pc_mk = QLineEdit(str(ENG.cfg.get('pc_mark') or '')); self.pc_mk.setMaxLength(2); self.pc_mk.setPlaceholderText(f"空白＝自動（現在：{ENG.pc_mark() if hasattr(ENG, 'pc_mark') else ''}）"); self.pc_mk.setMaximumWidth(220)
+        f.addRow('名稱', self.pc_nm); f.addRow('代表色', self.pc_col); f.addRow('圓點上的字', self.pc_mk)
+        self.pc_mk.editingFinished.connect(lambda: (ENG.cfg.set('pc_mark', self.pc_mk.text().strip()[:2]), self.win.apply_pc()))
         f.addRow(self._note('會顯示在視窗標題、封面、工作列和托盤的圖示（右下角圓點＋第一個字）、手機 App 的名稱和圖示。'
                             '手機 App 的名稱和圖示是安裝時定下來的：改了之後，手機上的 App 要刪掉、重新打開網址再安裝一次。'))
         self.pc_nm.editingFinished.connect(lambda: (ENG.cfg.set('pc_name', self.pc_nm.text().strip()[:20]), self.win.apply_pc()))
@@ -9073,7 +9075,7 @@ def pc_badge(icon):
         p = QPainter(pm); p.setRenderHint(QPainter.Antialiasing)
         main_ = (HERE / 'vs_icon_main_512.png').exists()                         # V0.6.80 有 MAIN 字：電腦名稱的圓點改放右上角（不蓋到字）
         r = QRectF(188, 4, 64, 64) if main_ else QRectF(140, 140, 112, 112); p.setPen(QPen(QColor('#0b0e13'), 7 if main_ else 10)); p.setBrush(QColor(ENG.pc_color())); p.drawEllipse(r)
-        f = QFont(); f.setPixelSize(36 if main_ else 62); f.setBold(True); p.setFont(f); p.setPen(QColor('#0b0e13')); p.drawText(r, Qt.AlignCenter, (ENG.pc_name() or '?')[:1].upper())
+        f = QFont(); f.setPixelSize(36 if main_ else 62); f.setBold(True); p.setFont(f); p.setPen(QColor('#0b0e13')); p.drawText(r, Qt.AlignCenter, ENG.pc_mark() if hasattr(ENG, 'pc_mark') else (ENG.pc_name() or '?')[:1].upper())
         p.end(); return QIcon(pm)
     except Exception:
         try: ENG.log.err('圖示加上電腦名稱')
