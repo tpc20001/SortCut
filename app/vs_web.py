@@ -616,10 +616,6 @@ class WebServer:
         import vs_bdcmp as BD
         E = self.E()
         if req.method == 'GET':
-            if req.q('a') == 'csv':                                                     # V0.6.88 一筆的明細 CSV
-                try: b = open(XF._csv_path(E, int(req.q('id', '0'))), 'rb').read()
-                except Exception: return jresp({'ok': False, 'message': '這一筆沒有明細'}, 404)
-                return Resp(200, b, 'text/csv; charset=utf-8', {'Content-Disposition': f"attachment; filename*=UTF-8''xfer_{int(req.q('id', '0'))}.csv", 'Cache-Control': 'no-store'})
             if req.q('a') == 'tree': return jresp(BD.tree(E, req.q('d', ''), [x for x in req.q('kinds', 'same,gone,only').split(',') if x]))   # V0.6.78 樹狀圖
             if req.q('a') == 'csv':                                                 # V0.6.78 匯出清單
                 return Resp(200, BD.csv_text(E, [x for x in req.q('kinds', 'same,gone,only').split(',') if x]).encode('utf-8'), 'text/csv; charset=utf-8',
@@ -651,6 +647,10 @@ class WebServer:
         import vs_xfer as XF
         E = self.E()
         if req.method == 'GET':
+            if req.q('a') == 'csv':                                                     # V0.6.88 一筆的明細 CSV
+                try: b = open(XF._csv_path(E, int(req.q('id', '0'))), 'rb').read()
+                except Exception: return jresp({'ok': False, 'message': '這一筆沒有明細'}, 404)
+                return Resp(200, b, 'text/csv; charset=utf-8', {'Content-Disposition': f"attachment; filename*=UTF-8''xfer_{int(req.q('id', '0'))}.csv", 'Cache-Control': 'no-store'})
             if req.q('a') == 'tree': return jresp(XF.tree(E, req.q('src', ''), req.q('rel', ''), req.q('fo', '0')))   # V0.6.84 🌳
             return jresp(XF.view(E))
         if self.is_ro(req): return jresp({'ok': False, 'message': '👀 這支手機是唯讀登入：只能看，不能改'})
