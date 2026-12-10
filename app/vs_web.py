@@ -642,6 +642,18 @@ class WebServer:
         if a in ('open', 'reveal'): return jresp(BD.open_file(E, d.get('rel', ''), a))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
 
+    def api_xfer(self, req):
+        """V0.6.83 🚛 穩定搬檔：GET 看；POST {a: setup|enqueue|ctl}."""
+        import vs_xfer as XF
+        E = self.E()
+        if req.method == 'GET': return jresp(XF.view(E))
+        if self.is_ro(req): return jresp({'ok': False, 'message': '👀 這支手機是唯讀登入：只能看，不能改'})
+        d = req.json() or {}; a = d.get('a')
+        if a == 'setup': return jresp(XF.setup(E, src=d.get('src'), dst=d.get('dst'), mode=d.get('mode'), cap=d.get('cap'), add=d.get('add'), rm=d.get('rm')))
+        if a == 'enqueue': return jresp(XF.enqueue(E))
+        if a == 'ctl': return jresp(XF.ctl(E, d.get('id'), d.get('op')))
+        return jresp({'ok': False, 'message': '不認得的動作'}, 400)
+
     def api_rsplit(self, req):
         """V0.5.85 🚚 R 碟清空搬移：GET 看進度；POST {a: plan|start|pause|resume|reset, src, t1, t2}."""
         import vs_rsplit as RS

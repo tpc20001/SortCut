@@ -149,6 +149,26 @@ def main():
         if it.childCount() != 3: raise RuntimeError(f'兩邊比對：只看 ❓ 應該 3 個，得到 {it.childCount()}')
         shot(w, 'bdcmp_tree')
     step('🔁 兩邊比對', bdc)
+    def xfer():                                                                 # V0.6.83 🚛 穩定搬檔：兩筆排隊、搬移後來源清掉
+        import vs_xfer as XF
+        d = Path(tempfile.mkdtemp()); (d / 'A' / 's').mkdir(parents=True); (d / 'B').mkdir(); (d / 'O1').mkdir(); (d / 'O2').mkdir()
+        for i in range(300): (d / 'A' / 's' / f'p{i}.jpg').write_bytes(os.urandom(3000))
+        (d / 'B' / 'big.mp4').write_bytes(os.urandom(40_000_000))
+        w._page(77); pump(0.5); P = w.xfp
+        P._add([str(d / 'A')]); P._set_dst([str(d / 'O1')]); P._go(); pump(0.3)
+        P._add([str(d / 'B')]); P._set_dst([str(d / 'O2')]); P._setup(mode='move'); P._go(); pump(0.3)
+        P._add([str(d / 'A')]); pump(1.0); P.refresh(); shot(w, 'xfer_run')
+        for _ in range(100):
+            pump(0.2)
+            if all(j['state'] == 'done' for j in XF.view(A.ENG)['jobs']): break
+        P.refresh(); pump(0.5); shot(w, 'xfer_done'); J = XF.view(A.ENG)['jobs']
+        print(f"  🚛 穩定搬檔：{[(j['id'], j['state'], j['msg']) for j in J]}", flush=True)
+        if len(J) != 2 or any(j['state'] != 'done' for j in J): raise RuntimeError('穩定搬檔：兩筆沒有都做完')
+        if len(list((d / 'O1' / 'A' / 's').iterdir())) != 300: raise RuntimeError('穩定搬檔：複製的檔數不對')
+        if (d / 'B').exists() or not (d / 'O2' / 'B' / 'big.mp4').exists(): raise RuntimeError('穩定搬檔：搬移後來源還在／目標沒有')
+        if len(P.cards) != 2: raise RuntimeError('穩定搬檔：清單畫面不是 2 筆')
+        XF.ctl(A.ENG, 0, 'clear_done'); XF.setup(A.ENG, src=[])
+    step('🚛 穩定搬檔', xfer)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的
         import cProfile, pstats, io
         w._page(0); pump(2.0); pr = cProfile.Profile(); c0 = time.process_time(); pr.enable(); pump(10.0); pr.disable()
