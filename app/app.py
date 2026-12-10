@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.6.81'
+APP_VERSION = '0.6.82'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -9206,6 +9206,7 @@ class Main(QMainWindow):
         self.icon0 = app_icon()
         if self.icon0.isNull(): self.icon0 = self._mk_icon()
         self.icon = pc_badge(self.icon0); self.setWindowIcon(self.icon); self.setWindowTitle(f'{APP_TITLE}  V{APP_VERSION}  ·  {ENG.pc_name()}')
+        QTimer.singleShot(3000, lambda: (_srv_hook(), (fix_lnk_icons() if not SELFTEST else None)))       # V0.6.82 熱更新後也接上：再按捷徑＝跳到前面；捷徑圖示換 MAIN
         try: QApplication.instance().setWindowIcon(self.icon)                   # 播放器、比較視窗等也用同一個
         except Exception: pass
         cw = QWidget(); self.setCentralWidget(cw); v = QVBoxLayout(cw); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
@@ -10821,6 +10822,56 @@ def _pid_gone(pid):
     except Exception: return True
 
 
+def _srv_hook():
+    """V0.6.82 再按一次捷徑 → 開著的這個跳到前面（不再跳「已經開著了」的視窗）。熱更新後也接上."""
+    app = QApplication.instance(); srv = getattr(app, '_vs_srv', None)
+    if srv is None or getattr(srv, '_vs_hooked', None) == APP_VERSION: return
+    def conn():
+        while srv.hasPendingConnections():
+            c = srv.nextPendingConnection()
+            if c is None: break
+            def rd(c=c):
+                try:
+                    if b'show' in bytes(c.readAll()):
+                        w = getattr(QApplication.instance(), '_vs_main', None)
+                        if w is not None:
+                            if w.isMinimized() or not w.isVisible(): w.showNormal()
+                            w.show(); w.raise_(); w.activateWindow()
+                            try: ENG.log.w('🪟 又按了一次捷徑：開著的 SortCut 跳到前面')
+                            except Exception: pass
+                except Exception: pass
+            c.readyRead.connect(rd); c.disconnected.connect(c.deleteLater)
+    try:
+        if getattr(srv, '_vs_conn', None) is not None: srv.newConnection.disconnect(srv._vs_conn)
+    except Exception: pass
+    srv.newConnection.connect(conn); srv._vs_conn = conn; srv._vs_hooked = APP_VERSION
+
+
+def fix_lnk_icons():
+    """V0.6.82 工作列釘選、桌面、開始功能表的 SortCut 捷徑：圖示換成 MAIN 版（釘在工作列的會用捷徑的圖示，不是視窗的）。每台只做一次."""
+    if os.name != 'nt' or not getattr(sys, 'frozen', False) or ENG.cfg.get('lnk_icon_v') == 'main1': return
+    def job():
+        try:
+            src = HERE / 'VideoSift_main.ico'
+            if not src.exists(): return
+            ico = ROOT / 'VideoSift_main.ico'
+            if not ico.exists() or ico.read_bytes() != src.read_bytes(): shutil.copyfile(str(src), str(ico))
+            exe = str(Path(sys.executable).resolve()).lower().replace("'", "''"); ic = str(ico).replace("'", "''")
+            ps = ("$sh=New-Object -ComObject WScript.Shell;$n=0;"
+                  "$D=@([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('StartMenu'),\"$env:APPDATA\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar\");"
+                  "foreach($d in $D){if(Test-Path $d){Get-ChildItem -Path $d -Filter *.lnk -Recurse -ErrorAction SilentlyContinue|ForEach-Object{try{$l=$sh.CreateShortcut($_.FullName);"
+                  f"if($l.TargetPath -and $l.TargetPath.ToLower() -eq '{exe}'){{$l.IconLocation='{ic},0';$l.Save();$n++;Write-Output ('OK '+$_.FullName)}}}}catch{{}}}}}}}};"
+                  "Write-Output ('N '+$n)")
+            r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], capture_output=True, text=True, timeout=120,
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            out = (r.stdout or '').strip(); ENG.log.w('🖼 捷徑圖示換成 MAIN：' + (out.replace('\n', '；')[:600] or '（沒找到捷徑）'))
+            try: subprocess.run(['ie4uinit.exe', '-show'], timeout=30, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))   # 叫 Windows 重新整理圖示
+            except Exception: pass
+            ENG.cfg.set('lnk_icon_v', 'main1')
+        except Exception: ENG.log.err('捷徑圖示換成 MAIN')
+    threading.Thread(target=job, name='VsLnkIcon', daemon=True).start()
+
+
 def main():
     global BUS, ENG, LOADER
     t_boot = time.time()
@@ -10835,10 +10886,15 @@ def main():
             if not s.waitForConnected(300): break
             s.abort()
             if opid and time.time() <= t_end and _pid_gone(opid): time.sleep(0.5); continue
-            if time.time() > t_end:
-                QMessageBox.information(None, 'SortCut', 'SortCut 已經開著了（看右下角的圖示）。'); return 0
+            if time.time() > t_end:                                              # V0.6.82 已經開著：不跳視窗，直接叫開著的那個跳到前面
+                try:
+                    s2 = QLocalSocket(); s2.connectToServer('VideoSift_single_v1')
+                    if s2.waitForConnected(1000): s2.write(b'show\n'); s2.flush(); s2.waitForBytesWritten(1000); time.sleep(0.3); s2.disconnectFromServer()
+                except Exception: pass
+                return 0
             time.sleep(0.5)
         srv = QLocalServer(); QLocalServer.removeServer('VideoSift_single_v1'); srv.listen('VideoSift_single_v1'); app._vs_srv = srv
+        _srv_hook()
     BUS = Bus(); LOADER = ImgLoader(); ENG = core.Engine(ROOT, version=APP_VERSION); app._vs_eng = ENG
     _install_guards(app)
     try: arm_watchdog()                                                         # 越早越好：剛開、接續上次工作時最容易又被壓垮
@@ -10848,6 +10904,7 @@ def main():
     ENG.log.w(f'啟動完成：畫面出來花 {time.time() - t_boot:.1f} 秒')
     app.commitDataRequest.connect(_on_commit)                                  # Windows 關機／登出：不要擋、不要重開
     if not SELFTEST: _connect_peer(app)
+    if not SELFTEST: QTimer.singleShot(20000, fix_lnk_icons)
     return app.exec()
 
 
