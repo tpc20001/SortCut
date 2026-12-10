@@ -1064,7 +1064,7 @@ function mqPanel(j,D){const Q=j.mq||{},M=j.mqs||{},FZ=j.freeze||{},st=Q.state||'
     if(st!=='run')h+=`<button class="pill" data-mq="mq_cancel" style="width:100%;margin-top:6px">✖ 取消這個計畫（搬好的不會變回去）</button>`}
   return h+'</div>'}
 async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=LS.get('bdc',{left:'',right:'',kind:'',top:''});let off=0,q='',T=null;   // V0.6.77 🔁 兩邊比對：舊資料包（左）vs 硬碟（右），只比檔名＋大小
-  const K={same:['✅','右邊有（同名同大小）','#2ecc71'],gone:['🗑','右邊以前有、已經刪掉的','#f0ad4e'],conv:['🔄','轉過檔：同資料夾、同檔名（大小不同）','#2f9bff'],dir:['📁','右邊有這個資料夾，檔名對不上','#a66cff'],only:['❓','只有左邊有','#e5484d']},KK=Object.keys(K);
+  const K={same:['✅','右邊有（同名同大小）','#2ecc71'],gone:['🗑','右邊以前有、已經刪掉的','#f0ad4e'],conv:['🔄','轉過檔：同資料夾、同檔名（大小不同）','#2f9bff'],dir:['📁','右邊有這個資料夾，檔名對不上','#a66cff'],only:['❓','只有左邊有','#e5484d'],diff:['⚠','名字大小一樣、內容不一樣','#ff3fa4']},KK=Object.keys(K);
   const save=()=>LS.set('bdc',B);
   const pick=w=>addRoot(B[w]||'',{title:w==='left'?'⬅ 左邊：舊資料包（例如百度網盘下載的那包）':'➡ 右邊：現在的硬碟（例如 O:\\）',ok:p=>{B[w]=p;save();draw()}});
   const bar=(t,v,tt)=>{const s=KS=>KS.reduce((a,k)=>a+(v[k]?v[k][1]:0),0),all=s(KK)||1;return `<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line)">${KK.map(k=>`<i title="${K[k][1]}" style="width:${100*(v[k]?v[k][1]:0)/all}%;background:${K[k][2]}"></i>`).join('')}</div>`};
@@ -1091,11 +1091,12 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
     let h=`<div class="si rsCardB"><div class="mu" style="font-size:12.5px;margin-bottom:6px">只比 <b>檔名＋大小</b>（最快，不讀內容）。右邊<b>只讀</b>、絕對不動。</div>
      <div class="rsRow"><label>⬅ 左邊（舊資料包）</label><button class="pill" id="bdL" style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${B.left?'📂 '+esc(B.left):'選資料夾…'}</button></div>
      <div class="rsRow"><label>➡ 右邊（現在的硬碟）</label><button class="pill" id="bdR" style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${B.right?'💽 '+esc(B.right):'選硬碟…'}</button></div>
-     <div class="row" style="gap:6px;margin-top:6px">${j.run?`<button class="pill er" id="bdStop" style="flex:1">⏹ 停</button>`:`<button class="pill acc" id="bdGo" style="flex:1"${busy?' disabled':''}>🔁 開始比對</button>`}</div>
+     <div class="row" style="gap:6px;margin-top:6px">${j.run?`<button class="pill er" id="bdStop" style="flex:1">⏹ 停</button>`:`<button class="pill acc" id="bdGo" style="flex:1"${busy?' disabled':''}>🔁 開始比對</button>${j.tot?`<button class="pill" id="bdVf"${busy?' disabled':''} title="「✅ 右邊有」的每個檔讀頭中尾各 64 KB 跟右邊比（只讀）">🔬 抽查內容</button>`:''}`}</div>
      ${j.msg?`<div class="mu" style="margin-top:6px">${j.run?'⏳ ':''}${esc(j.msg)}</div>`:''}</div>`;
     if(j.nrep){h+=`<details class="si rsCardB" id="bdRep"${B.repOpen?' open':''}><summary>📚 之前的報告（${j.nrep} 份）</summary><div id="bdRepL" class="mu">讀取中…</div></details>`}   // V0.6.92
     if(j.tot){const t=j.tot,big=j.pct_b>=70;
       h+=`<div class="si rsCardB"><div class="row" style="align-items:baseline;gap:10px"><b style="font-size:34px;color:${big?'#2ecc71':'#f0ad4e'}">${j.pct_b}%</b><span>的容量右邊已經有（同名同大小）</span></div>
+       ${j.vf?`<div style="font-size:13px;margin:2px 0">🔬 抽查內容：<b style="color:#2ecc71">${N(j.vf.ok)}</b> 個一樣（容量 <b>${j.vf.pct_b}%</b>）${j.vf.bad?`・<b style="color:#ff3fa4">⚠ ${N(j.vf.bad)} 個內容不一樣</b>`:''}</div>`:''}
        <div class="mu" style="font-size:12.5px;margin:2px 0 8px">算數量是 ${j.pct_n}%；連「以前刪掉的」：數量 ${j.pct_n_g}%；再加「🔄 轉過檔」：<b>${j.pct_n_c??'—'}%</b>；再加「📁 有資料夾」：${j.pct_n_d??'—'}%</div>${bar('',t)}
        <div style="margin-top:8px">${KK.map(k=>`<button class="mi" data-k="${k}" title="樹狀圖只看這一種" style="text-align:left">${K[k][0]} ${K[k][1]}　<b>${N((t[k]||[0,0])[0])}</b> 個・${fmtB((t[k]||[0,0])[1])}</button>`).join('')}</div>
        <div class="mu" style="font-size:12px;margin-top:6px">左邊 ${N(j.nl)} 個檔・右邊 ${N(j.nr)} 個檔・比了 ${j.sec} 秒・${esc(j.left)} ⇄ ${esc(j.right)}${j.t?'・'+new Date(j.t*1000).toLocaleString():''}</div>
@@ -1116,6 +1117,7 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
     const b=e.target.closest('button');if(!b)return;
     if(b.id==='bdL')return pick('left');if(b.id==='bdR')return pick('right');
     if(b.dataset.rep){const r=await api('/api/bdcmp',{a:'open_report',id:+b.dataset.rep});toast(r.message||'');off=0;for(const k in TC)delete TC[k];OPEN.clear();return draw()}
+    if(b.id==='bdVf'){const r=await api('/api/bdcmp',{a:'verify'});toast(r.message||'');for(const k in TC)delete TC[k];return draw()}
     if(b.id==='bdGo'){if(!B.left||!B.right)return toast('左邊、右邊都要選');const r=await api('/api/bdcmp',{a:'start',left:B.left,right:B.right});toast(r.message||'');off=0;for(const k in TC)delete TC[k];OPEN.clear();B.kind='';B.top='';save();return draw()}
     if(b.id==='bdStop'){await api('/api/bdcmp',{a:'stop'});return draw()}
     if(b.dataset.k){KS=[b.dataset.k];B.kinds=KS;save();await draw();redrawTree();$('#bdTree')&&$('#bdTree').scrollIntoView({behavior:'smooth'});return}

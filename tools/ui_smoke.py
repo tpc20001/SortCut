@@ -157,6 +157,13 @@ def main():
         if len(R) < 2 or not j.get('prev') or j['prev'].get('pct_n') != 70.0 or j.get('pct_n') != 80.0: raise RuntimeError('兩邊比對：報告／比上次不對')
         r = BD.open_report(A.ENG, R[-1]['id']); w.bdp.refresh(True); pump(0.3)
         if not r.get('ok') or BD.view(A.ENG).get('pct_n') != 70.0: raise RuntimeError(f'兩邊比對：打開舊報告不對 {r}')
+        (d / 'R' / 'x' / 'f0.mp4').write_bytes(bytes(1000)); w.bdp._verify()                                                       # V0.6.93 🔬 抽查內容
+        for _ in range(50):
+            pump(0.2)
+            if not BD._job(A.ENG)['run']: break
+        vf = BD.view(A.ENG).get('vf') or {}; w.bdp.refresh(True); pump(0.3); shot(w, 'bdcmp_verify')
+        print(f'  🔬 抽查：{vf}', flush=True)
+        if vf.get('ok') != 6 or vf.get('bad') != 1: raise RuntimeError(f'兩邊比對：抽查內容應該 6 一樣 1 不一樣，得到 {vf}')
     step('🔁 兩邊比對', bdc)
     def xfer():                                                                 # V0.6.83 🚛 穩定搬檔：兩筆排隊、搬移後來源清掉
         import vs_xfer as XF

@@ -639,6 +639,7 @@ class WebServer:
         d = req.json() or {}; a = d.get('a')
         if a == 'start': return jresp(BD.start(E, d.get('left'), d.get('right')))
         if a == 'open_report': return jresp(BD.open_report(E, d.get('id') or 0))
+        if a == 'verify': return jresp(BD.verify(E))
         if a == 'stop': return jresp(BD.stop(E))
         if a == 'del': return jresp(BD.delete(E, d.get('kinds') or ['same'], d.get('top') or ''))
         if a in ('open', 'reveal'): return jresp(BD.open_file(E, d.get('rel', ''), a))

@@ -6,8 +6,8 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, Q
                                QAbstractItemView, QMessageBox, QInputDialog, QProgressBar, QComboBox, QLineEdit, QTreeWidget, QTreeWidgetItem, QCheckBox, QMenu)
 from PySide6.QtGui import QColor, QBrush
 
-K = {'same': ('✅', '右邊有（同名同大小）'), 'gone': ('🗑', '右邊以前有、已經刪掉的'), 'conv': ('🔄', '轉過檔（同資料夾同檔名）'), 'dir': ('📁', '右邊有這個資料夾'), 'only': ('❓', '只有左邊有')}
-COL = {'same': '#2ecc71', 'gone': '#f0ad4e', 'conv': '#2f9bff', 'dir': '#a66cff', 'only': '#e5484d'}
+K = {'same': ('✅', '右邊有（同名同大小）'), 'gone': ('🗑', '右邊以前有、已經刪掉的'), 'conv': ('🔄', '轉過檔（同資料夾同檔名）'), 'dir': ('📁', '右邊有這個資料夾'), 'only': ('❓', '只有左邊有'), 'diff': ('⚠', '名字大小一樣、內容不一樣')}
+COL = {'same': '#2ecc71', 'gone': '#f0ad4e', 'conv': '#2f9bff', 'dir': '#a66cff', 'only': '#e5484d', 'diff': '#ff3fa4'}
 
 
 def _fb(b):
@@ -39,6 +39,8 @@ class BdCmpPage(QWidget):
         for k, (a, b) in K.items():
             c = QCheckBox(f'{a} {b}'); c.setChecked(True); c.setStyleSheet(f'QCheckBox{{color:{COL[k]};font-weight:700}}'); c.toggled.connect(lambda _on: self.rebuild()); r3.addWidget(c); self.ck[k] = c
         r3.addStretch(1); self.b_csv = QPushButton('📤 匯出清單（CSV）'); r3.addWidget(self.b_csv); self.b_csv.clicked.connect(self._csv)
+        self.b_vf = QPushButton('🔬 抽查內容（頭中尾）'); r3.addWidget(self.b_vf); self.b_vf.setToolTip('「✅ 右邊有」的每個檔讀頭、中、尾各 64 KB 跟右邊比（只讀）；不一樣的改成「⚠ 內容不一樣」，不會被刪')
+        self.b_vf.clicked.connect(self._verify)
         self.b_rep = QPushButton('📚 之前的報告'); r3.addWidget(self.b_rep); self.b_rep.clicked.connect(self._reports)   # V0.6.92
         self.tr = QTreeWidget(); self.tr.setHeaderLabels(['名稱', '大小', '個數', '右邊對到的']); self.tr.setColumnWidth(0, 520); self.tr.setColumnWidth(1, 100); self.tr.setColumnWidth(2, 70)
         self.tr.setContextMenuPolicy(Qt.CustomContextMenu); self.tr.customContextMenuRequested.connect(self._menu)
@@ -47,6 +49,10 @@ class BdCmpPage(QWidget):
         self.b_l.clicked.connect(lambda: self._pick('left')); self.b_r.clicked.connect(lambda: self._pick('right')); self.b_go.clicked.connect(self._go)
         self.b_del.clicked.connect(lambda: self._del(False)); self.b_delg.clicked.connect(lambda: self._del(True))
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1500); self._sig = None; self._tops = None
+
+    def _verify(self):
+        import vs_bdcmp as BD
+        r = BD.verify(self.E); self.win.msg(r.get('message', ''), 4000); self.refresh(True)
 
     def _reports(self):
         """V0.6.92 之前的報告：選一份打開."""
@@ -90,11 +96,12 @@ class BdCmpPage(QWidget):
         j = BD.view(self.E, '', '', 0, 1, '')
         D = j.get('del') or {}; busy = j.get('run') or D.get('run')
         self.msg.setText(('⏳ ' if j['run'] else '') + (j.get('msg') or '') + (('\n' + ('⏳ ' if D.get('run') else '') + D['msg']) if D.get('msg') else ''))
-        self.b_go.setEnabled(not busy); self.b_del.setEnabled(bool(j.get('tot')) and not busy); self.b_delg.setEnabled(bool(j.get('tot')) and not busy and bool((j.get('tot') or {}).get('gone', [0])[0])); self.b_delc.setEnabled(bool(j.get('tot')) and not busy and bool((j.get('tot') or {}).get('conv', [0])[0]))
+        self.b_go.setEnabled(not busy); self.b_vf.setEnabled(bool(j.get('tot')) and not busy); self.b_del.setEnabled(bool(j.get('tot')) and not busy); self.b_delg.setEnabled(bool(j.get('tot')) and not busy and bool((j.get('tot') or {}).get('gone', [0])[0])); self.b_delc.setEnabled(bool(j.get('tot')) and not busy and bool((j.get('tot') or {}).get('conv', [0])[0]))
         if not j.get('tot'): self.big.setText(''); self.bar.setValue(0); return
         t = j['tot']; col = '#2ecc71' if j['pct_b'] >= 70 else '#f0ad4e'
         self.big.setText(f"<span style='font-size:30px;font-weight:800;color:{col}'>{j['pct_b']}%</span>　的容量右邊已經有（同名同大小）"
                          + ('　<b style="color:#2ecc71">✔ 超過七成</b>' if j['pct_b'] >= 70 else '')
+                         + (f"<br>🔬 抽查內容：<b style='color:#2ecc71'>{j['vf']['ok']:,}</b> 個一樣（容量 <b>{j['vf']['pct_b']}%</b>）" + (f"・<b style='color:#ff3fa4'>⚠ {j['vf']['bad']:,} 個內容不一樣</b>" if j['vf']['bad'] else '') if j.get('vf') else '')
                          + f"<br><span style='color:#8a94a3'>數量 {j['pct_n']}%；連以前刪掉的 {j['pct_n_g']}%；再加 🔄 轉過檔 <b>{j.get('pct_n_c')}%</b>；再加 📁 有資料夾 {j.get('pct_n_d')}%</span><br>"
                          + '　'.join(f"{K[k][0]} {K[k][1]} <b>{t.get(k, [0, 0])[0]:,}</b> 個・{_fb(t.get(k, [0, 0])[1])}" for k in K)
                          + f"<br><span style='color:#8a94a3'>左邊 {j['nl']:,} 個・右邊 {j['nr']:,} 個・{j['left']} ⇄ {j['right']}・{time.strftime('%m/%d %H:%M', time.localtime(j.get('t') or 0))}</span>"

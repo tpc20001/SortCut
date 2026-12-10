@@ -13,7 +13,7 @@ import json, os, threading, time
 
 CHUNK = 65536
 SKIP_DIRS = {'$recycle.bin', 'system volume information', 'recycler', 'msocache', '$windows.~bt', '$windows.~ws', 'config.msi'}
-KINDS = ('same', 'gone', 'conv', 'dir', 'only')
+KINDS = ('same', 'gone', 'conv', 'dir', 'only', 'diff')                     # V0.6.93 diff＝名字大小一樣、抽查內容不一樣
 import re as _re
 _VS = _re.compile(r'_V\d*S$', _re.I)
 
@@ -214,6 +214,35 @@ def open_report(E, rid):
     return {'ok': True, 'message': '打開 ' + time.strftime('%m/%d %H:%M', time.localtime(R.get('t') or 0)) + ' 的報告'}
 
 
+def verify(E):
+    """V0.6.93 🔬 抽查內容：「✅ 右邊有」的每個檔，頭中尾各 64 KB 跟右邊比；不一樣的改成「⚠ 內容不一樣」（不會被刪）."""
+    J = _job(E); R = load_res(E)
+    if not R: return {'ok': False, 'message': '先比對一次'}
+    if J['run'] or (J.get('del') or {}).get('run'): return {'ok': False, 'message': '正在比對／刪除，等它做完'}
+    J.update(run=True, stage='verify', msg='抽查內容…', gen=J['gen'] + 1, t0=time.time()); gen = J['gen']
+
+    def go():
+        try:
+            rows = [r for r in R['rows'] if r[2] == 'same' and r[3]]; ok = bad = 0; okb = 0; n = len(rows); t_ = time.time()
+            for i, r in enumerate(rows):
+                if J['gen'] != gen: return
+                a = os.path.join(R['left'], r[0]); b = os.path.join(R['right'], r[3])
+                if _same(a, b, r[1]): ok += 1; okb += r[1]
+                elif os.path.isfile(a) and os.path.isfile(b): r[2] = 'diff'; bad += 1
+                if time.time() - t_ > 0.5: t_ = time.time(); J['msg'] = f'🔬 抽查內容 {i + 1:,}／{n:,}：一樣 {ok:,}、不一樣 {bad:,}'
+            tb = sum(r[1] for r in R['rows']) or 1
+            R['vf'] = {'t': time.time(), 'ok': ok, 'okb': okb, 'bad': bad, 'n': n, 'pct_b': round(100 * okb / tb, 1)}; _summ(R)
+            with open(_path(E) + '.tmp', 'w', encoding='utf-8') as f: json.dump(R, f, ensure_ascii=False)
+            os.replace(_path(E) + '.tmp', _path(E)); _keep(E, R)
+            J['msg'] = f"🔬 抽查完了：{ok:,} 個內容一樣（容量 {R['vf']['pct_b']}%）" + (f"、⚠ {bad:,} 個名字大小一樣但內容不一樣（不會被刪）" if bad else '') + f"（{time.time() - J['t0']:.0f} 秒）"
+            E.log.w('🔁 兩邊比對 ' + J['msg'])
+        except Exception as ex: J['msg'] = f'抽查失敗：{ex}'; E.log.err('🔁 抽查內容')
+        finally:
+            if J['gen'] == gen: J['run'] = False; J['stage'] = ''
+    threading.Thread(target=go, name='VsBdVerify', daemon=True).start()
+    return {'ok': True, 'message': '開始抽查內容（頭中尾各 64 KB，只讀）'}
+
+
 def stop(E):
     J = _job(E); J['gen'] += 1; J['run'] = False; J['stage'] = ''; J['msg'] = '停了'
     D = J.get('del')
@@ -230,7 +259,7 @@ def view(E, kind='', top='', off=0, lim=200, q=''):
         except Exception: pass
         return out
     if 'pct_n_c' not in R or 'conv' not in R.get('tot', {}): _summ(R)
-    out.update({k: R.get(k) for k in ('left', 'right', 't', 'sec', 'nl', 'nr', 'tot', 'pct_n', 'pct_b', 'pct_n_g', 'pct_b_g', 'pct_n_c', 'pct_n_d')}); out['top'] = R['top'][:300]
+    out.update({k: R.get(k) for k in ('left', 'right', 't', 'sec', 'nl', 'nr', 'tot', 'pct_n', 'pct_b', 'pct_n_g', 'pct_b_g', 'pct_n_c', 'pct_n_d', 'vf')}); out['top'] = R['top'][:300]
     try: out['prev'] = prev_of(E, R); out['nrep'] = len(reports(E))
     except Exception: pass
     rows = R['rows']
@@ -263,7 +292,7 @@ def csv_text(E, kinds=KINDS):
     import csv, io
     R = load_res(E)
     if not R: return ''
-    K_ = set(kinds) or set(KINDS); f = io.StringIO(); w = csv.writer(f); L_ = {'same': '右邊有', 'gone': '以前刪掉的', 'conv': '轉過檔（同資料夾同檔名）', 'dir': '右邊有這個資料夾', 'only': '只有左邊有'}
+    K_ = set(kinds) or set(KINDS); f = io.StringIO(); w = csv.writer(f); L_ = {'same': '右邊有', 'gone': '以前刪掉的', 'conv': '轉過檔（同資料夾同檔名）', 'dir': '右邊有這個資料夾', 'only': '只有左邊有', 'diff': '名字大小一樣、內容不一樣'}
     w.writerow(['類別', '左邊的檔', '大小(bytes)', '右邊對到的檔', '左邊資料夾', '右邊硬碟'])
     for rel, sz, k, m in R['rows']:
         if k in K_: w.writerow([L_[k], rel, sz, m, R['left'], R['right']])
