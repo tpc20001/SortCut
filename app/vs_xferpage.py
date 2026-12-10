@@ -6,7 +6,7 @@ import os, time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QBrush
-from PySide6.QtWidgets import (QTreeWidget, QTreeWidgetItem, QHeaderView, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QListWidget, QListWidgetItem, QFrame,
+from PySide6.QtWidgets import (QStyledItemDelegate, QMenu, QStyle, QTreeWidget, QTreeWidgetItem, QHeaderView, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QListWidget, QListWidgetItem, QFrame,
                                QProgressBar, QComboBox, QScrollArea, QInputDialog, QMessageBox, QSizePolicy)
 
 
@@ -59,6 +59,25 @@ class DropList(QListWidget):
             p = QPainter(self.viewport()); p.setPen(QColor('#8a96a8')); p.drawText(self.viewport().rect(), Qt.AlignCenter | Qt.TextWordWrap, self.hint); p.end()
 
 
+FR = Qt.UserRole + 1                                                             # 佔這一層的比例（0～1）
+MORE = Qt.UserRole + 2                                                           # 「…還有 N 個」：下一批從第幾個開始
+
+
+class BarDelegate(QStyledItemDelegate):
+    """V0.6.85 大小那欄底下畫佔比長條（像 TreeSize）."""
+
+    def paint(self, p, opt, idx):
+        f = idx.data(FR)
+        if f is not None:
+            r = opt.rect.adjusted(3, opt.rect.height() - 7, -3, -3); p.save(); p.setPen(Qt.NoPen)
+            p.setBrush(QColor(127, 127, 127, 50)); p.drawRoundedRect(r, 2, 2)
+            w = int(r.width() * max(0.0, min(1.0, float(f))))
+            if w > 0:
+                r.setWidth(w); p.setBrush(QColor(idx.data(Qt.UserRole + 3) or '#2f9bff')); p.drawRoundedRect(r, 2, 2)
+            p.restore()
+        super().paint(p, opt, idx)
+
+
 class DropTree(QTreeWidget):
     """V0.6.84 要搬的：從檔案總管拖進來；拖進來就開始算，展開看樹狀圖（大的在上面，像 TreeSize），紅色＝下面已經排過."""
 
@@ -69,6 +88,7 @@ class DropTree(QTreeWidget):
         for i, w in ((1, 90), (2, 110), (3, 150)): H.setSectionResizeMode(i, QHeaderView.Interactive); self.setColumnWidth(i, w)
         H.setStretchLastSection(False)
         self.setStyleSheet('QTreeWidget{border:2px dashed #55657a;border-radius:10px;font-size:13px}')
+        self.setItemDelegateForColumn(1, BarDelegate(self)); self.setContextMenuPolicy(Qt.CustomContextMenu)
 
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls(): e.acceptProposedAction(); self.setStyleSheet(self.styleSheet().replace('#55657a', '#4dd68a'))
@@ -174,7 +194,8 @@ class XferPage(QWidget):
         row = QHBoxLayout(); dv.addLayout(row)
         lc = QVBoxLayout(); row.addLayout(lc, 3); self.srcl = QLabel('<b>⬅ 要搬的</b>'); lc.addWidget(self.srcl)
         self.src = DropTree(self._add, '把要搬的檔案、資料夾\n從檔案總管拖到這裡\n（拖進來就開始算幾個檔、多大；▸ 展開看樹狀圖，紅色＝下面已經排過）'); lc.addWidget(self.src)
-        self.src.itemExpanded.connect(self._expand); self.src.itemChanged.connect(self._chk); self._busy = False; self._tsig = None; self._tt = 0
+        self.src.itemExpanded.connect(self._expand); self.src.itemChanged.connect(self._chk); self.src.itemDoubleClicked.connect(self._dbl)
+        self.src.customContextMenuRequested.connect(self._menu); self._busy = False; self._tsig = None; self._tt = 0
         self.sum = QLabel(''); self.sum.setTextFormat(Qt.RichText); self.sum.setWordWrap(True); lc.addWidget(self.sum)
         self.dedup = QPushButton('🚫 取消紅色（下面已經排過的不要再傳）'); self.dedup.setStyleSheet('QPushButton{background:#c62828;color:white;font-weight:700;border-radius:8px;padding:5px 12px}')
         self.dedup.clicked.connect(self._dedup); self.dedup.hide(); lc.addWidget(self.dedup)
@@ -230,11 +251,12 @@ class XferPage(QWidget):
         if P: self._setup(rm=P)
 
     # ---- 🌳 樹狀圖
-    def _fill(self, it, t, src, pOff):
+    def _fill(self, it, t, src, pOff, append=False):
         self._busy = True
         try:
-            while it.childCount(): it.removeChild(it.child(0))
-            M = max([x['b'] for x in t.get('dirs', [])] + [x['b'] for x in t.get('files', [])] + [1])
+            if not append:
+                while it.childCount(): it.removeChild(it.child(0))
+            M = t.get('max') or max([x['b'] for x in t.get('dirs', [])] + [x['b'] for x in t.get('files', [])] + [1])
             for x in t.get('dirs', []) + t.get('files', []):
                 d = 'cnt' in x; off = x['off'] or pOff
                 c = QTreeWidgetItem([('📁 ' if d else '📄 ') + x['n'], _fb(x['b']), f"{x['cnt']:,} 檔" if d else '', ''])
@@ -244,8 +266,10 @@ class XferPage(QWidget):
                 c.setFlags(f_)
                 c.setCheckState(0, Qt.Unchecked if off else Qt.Checked)
                 for k in (1, 2): c.setTextAlignment(k, Qt.AlignRight | Qt.AlignVCenter)
-                c.setToolTip(1, f"佔這一層的 {100 * x['b'] / M:.0f}%")
+                c.setToolTip(1, f"佔這一層的 {100 * x['b'] / M:.0f}%"); c.setData(1, FR, x['b'] / M)
                 du = x.get('dup')
+                if du and not du.get('part') and not off: c.setData(1, Qt.UserRole + 3, '#e5484d')
+                elif off: c.setData(1, Qt.UserRole + 3, '#6b7686')
                 if off: c.setForeground(0, QBrush(QColor('#6b7686')))
                 elif du and not du.get('part'):
                     for k in range(4): c.setBackground(k, QBrush(QColor(229, 72, 77, 60)))
@@ -253,7 +277,9 @@ class XferPage(QWidget):
                 elif du: c.setText(3, f"部分已排（#{du['job']}）"); c.setForeground(3, QBrush(QColor('#f0ad4e')))
                 if d: c.setChildIndicatorPolicy(QTreeWidgetItem.ShowIndicator)
                 it.addChild(c)
-            if t.get('more'): it.addChild(QTreeWidgetItem([f"…還有 {t['more']:,} 個小檔", '', '', '']))
+            if t.get('more'):
+                m = QTreeWidgetItem([f"…還有 {t['more']:,} 個小檔（點兩下看下一批）", '', '', '']); m.setData(0, Qt.UserRole, src)
+                m.setData(1, Qt.UserRole, t.get('rel') or ''); m.setData(0, MORE, t.get('fo') or 400); m.setForeground(0, QBrush(QColor('#4dc9ff'))); it.addChild(m)
         finally: self._busy = False
 
     def _expand(self, it):
@@ -264,10 +290,60 @@ class XferPage(QWidget):
         if t.get('ok'): self._fill(it, t, src, it.parent() is not None and it.checkState(0) == Qt.Unchecked)
 
     def _chk(self, it, col):
-        if self._busy or col != 0 or it.parent() is None: return
-        r = self.XF.toggle(self.E, it.data(0, Qt.UserRole), it.data(1, Qt.UserRole), it.checkState(0) == Qt.Checked)
-        if not r.get('ok'): self.win.msg(r.get('message', ''), 3000)
-        self._tsig = None; QTimer.singleShot(0, self.refresh)
+        if self._busy or col != 0 or it.parent() is None or it.data(0, MORE): return
+        on = it.checkState(0) == Qt.Checked
+        r = self.XF.toggle(self.E, it.data(0, Qt.UserRole), it.data(1, Qt.UserRole), on)
+        if not r.get('ok'):
+            self.win.msg(r.get('message', ''), 3000); self._busy = True; it.setCheckState(0, Qt.Unchecked if on else Qt.Checked); self._busy = False; return
+        self._mark(it, on); QTimer.singleShot(0, self.refresh)                   # V0.6.85 只改這一列和底下的，不整棵重畫
+
+    def _mark(self, it, on):
+        """勾／取消：這一列變灰或恢復，底下的跟著鎖住."""
+        self._busy = True
+        try:
+            it.setForeground(0, QBrush(QColor('#6b7686')) if not on else QBrush()); it.setData(1, Qt.UserRole + 3, None if on else '#6b7686')
+
+            def sub(c, dis):
+                for i in range(c.childCount()):
+                    k = c.child(i)
+                    if k.data(0, MORE): continue
+                    f_ = k.flags()
+                    k.setFlags((f_ & ~Qt.ItemIsEnabled) if dis else (f_ | Qt.ItemIsEnabled))
+                    if dis: k.setCheckState(0, Qt.Unchecked)
+                    sub(k, dis)
+            sub(it, not on)
+        finally: self._busy = False
+
+    def _dbl(self, it, col):
+        """「…還有 N 個」點兩下：接著載下一批."""
+        fo = it.data(0, MORE)
+        if not fo: return
+        par = it.parent(); src = it.data(0, Qt.UserRole); rel = it.data(1, Qt.UserRole) or ''
+        t = self.XF.tree(self.E, src, rel, fo)
+        if t.get('ok'):
+            par.removeChild(it); self._fill(par, t, src, par.parent() is not None and par.checkState(0) == Qt.Unchecked, append=True)
+
+    def _menu(self, pos):
+        it = self.src.itemAt(pos)
+        if it is None or it.data(0, MORE): return
+        src = it.data(0, Qt.UserRole); rel = it.data(1, Qt.UserRole) or ''; top = it.parent() is None; full = os.path.join(src, rel) if rel else src
+        m = QMenu(self)
+        if not top:
+            m.addAction('☑ 只勾這個（同一層其他都不傳）', lambda: self._act(self.XF.only(self.E, src, rel)))
+        m.addAction('✅ 全部勾回來', lambda: self._act(self.XF.check_all(self.E, src)))
+        m.addSeparator(); m.addAction('📂 在檔案總管打開', lambda: self._reveal(full))
+        if top: m.addAction('✕ 從要搬的拿掉', lambda: self._setup(rm=[src]))
+        m.exec(self.src.viewport().mapToGlobal(pos))
+
+    def _act(self, r):
+        self.win.msg(r.get('message', ''), 3000); self._tsig = None; self.refresh()
+
+    def _reveal(self, p):
+        try:
+            if os.name == 'nt':
+                import subprocess
+                subprocess.Popen(['explorer', '/select,', os.path.normpath(p)] if os.path.isfile(p) else ['explorer', os.path.normpath(p)])
+        except Exception as ex: self.win.msg(f'打不開：{ex}', 3000)
 
     def _dedup(self):
         r = self.XF.dedup(self.E); self.win.msg(r.get('message', ''), 4000); self._tsig = None; self._dsig = None; self.refresh()
@@ -288,6 +364,7 @@ class XferPage(QWidget):
                 txt = (f"{I.get('d', 0):,} 資料夾・" if I.get('isdir') else '') + f"{I.get('n', 0):,} 檔" + ('・讀取中…' if I.get('scan') else '')
                 it = QTreeWidgetItem([('📁 ' if I.get('isdir', True) else '📄 ') + p, _fb(I.get('b')), txt, ''])
                 it.setData(0, Qt.UserRole, p); it.setToolTip(0, p)
+                tot = max([i_.get('b') or 0 for i_ in D.get('items') or []] + [1]); it.setData(1, FR, (I.get('b') or 0) / tot)
                 for k in (1, 2): it.setTextAlignment(k, Qt.AlignRight | Qt.AlignVCenter)
                 if I.get('scan'): it.setForeground(2, QBrush(QColor('#f0ad4e')))
                 if not I.get('ok', True): it.setText(3, '⚠ 找不到')
@@ -306,6 +383,20 @@ class XferPage(QWidget):
                 for i in range(it.childCount()): reopen(it.child(i))
         for i in range(self.src.topLevelItemCount()): reopen(self.src.topLevelItem(i))
         self.src.verticalScrollBar().setValue(sv)
+
+    def _upd_top(self, D):
+        """只更新最上層每一項的數字（勾勾改了、還在算的時候）."""
+        I_ = {i['p']: i for i in D.get('items') or []}; tot = max([i_.get('b') or 0 for i_ in I_.values()] + [1]); self._busy = True
+        try:
+            for k in range(self.src.topLevelItemCount()):
+                it = self.src.topLevelItem(k); I = I_.get(it.data(0, Qt.UserRole))
+                if not I: continue
+                it.setText(1, _fb(I.get('b'))); it.setData(1, FR, (I.get('b') or 0) / tot)
+                it.setText(2, (f"{I.get('d', 0):,} 資料夾・" if I.get('isdir') else '') + f"{I.get('n', 0):,} 檔" + ('・讀取中…' if I.get('scan') else ''))
+                t3 = it.text(3).split('・取消')[0] if '取消' in it.text(3) else it.text(3)
+                if t3.startswith('取消'): t3 = ''
+                it.setText(3, (t3 + '・' if t3 else '') + f"取消 {I['off_n']:,} 檔 {_fb(I['off_b'])}" if I.get('nex') else t3)
+        finally: self._busy = False
 
     def _clr(self): self._setup(src=[])
 
@@ -347,9 +438,10 @@ class XferPage(QWidget):
             self.mode.setCurrentIndex(1 if D['mode'] == 'move' else 0); i = self.cap.findData(int(D.get('cap') or 0)); self.cap.setCurrentIndex(max(0, i))
             self.go.setEnabled(bool(D['src'] and D['dst']))
         sm = D.get('sum') or {}; scan = bool(sm.get('scan'))
-        tsig = (tuple(D['src']), tuple((i.get('n'), i.get('b'), i.get('nex'), str(i.get('dup'))) for i in D.get('items') or []), tuple((x['id'], x['state']) for x in j['jobs']))
-        if tsig != self._tsig and (not scan or time.time() - self._tt > 3 or tuple(D['src']) != (self._tsig or ((),))[0]):
+        tsig = (tuple(D['src']), tuple(str(i.get('dup')) for i in D.get('items') or []), tuple((x['id'], x['state']) for x in j['jobs']))   # V0.6.85 數字變不重畫
+        if tsig != self._tsig or (scan and time.time() - self._tt > 4):
             self._tsig = tsig; self._tt = time.time(); self._rebuild_tree(D)
+        else: self._upd_top(D)
         if D['src']:
             self.sum.setText(f"📊 共 <b>{sm.get('d', 0):,}</b> 個資料夾・<b>{sm.get('n', 0):,}</b> 個檔・<b>{_fb(sm.get('b'))}</b>"
                              + ("　<span style='color:#f0ad4e'>讀取中…（不用等，可以先按開始）</span>" if scan else '　✔ 算好了')

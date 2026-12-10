@@ -212,7 +212,7 @@ def _dup(a, act, root=None, myex=None):
     return None
 
 
-def tree(E, src, rel=''):
+def tree(E, src, rel='', fo=0):
     """🌳 上面這一筆的樹狀圖（像 TreeSize：大的在上面）；紅色＝下面已經排過（正在傳／排隊中）；ex＝取消勾選."""
     G = _G(E); C = _draft(E); R = (G.get('dr') or {}).get(src) or {}; A = R.get('agg') or {}
     ex = {_nc(x) for x in (C.get('ex') or {}).get(src, [])}; act = _active(E); base = os.path.join(src, rel) if rel else src; dirs = []; files = []
@@ -229,7 +229,10 @@ def tree(E, src, rel=''):
     except OSError as ex_: return {'ok': False, 'message': str(ex_)}
     dirs.sort(key=lambda x: -x['b']); files.sort(key=lambda x: -x['b'])
     a = A.get(_nc(rel)) or [0, 0, 0]
-    return {'ok': True, 'src': src, 'rel': rel, 'b': a[1], 'cnt': a[0], 'scan': R.get('scan', False), 'dirs': dirs, 'files': files[:400], 'more': max(0, len(files) - 400)}
+    fo = max(0, int(fo or 0)); mx = max([x['b'] for x in dirs] + [x['b'] for x in files[:1]] + [1])
+    if fo: dirs = []                                                             # V0.6.85「…還有 N 個」點了：只給下一批檔案
+    return {'ok': True, 'src': src, 'rel': rel, 'b': a[1], 'cnt': a[0], 'scan': R.get('scan', False), 'dirs': dirs, 'files': files[fo:fo + 400], 'fo': fo + 400,
+            'more': max(0, len(files) - fo - 400), 'max': mx}
 
 
 def toggle(E, src, rel, on):
@@ -240,6 +243,23 @@ def toggle(E, src, rel, on):
         if _exd(rel, {_nc(x) for x in L}): return {'ok': False, 'message': '上層資料夾沒勾，先勾上層'}
     elif not _exd(rel, {_nc(x) for x in L}): L = [x for x in L if not _nc(x).startswith(nc + os.sep)] + [rel]
     X[src] = L; C['ex'] = X; _CE(E).cfg.set('xfer', C); return {'ok': True}
+
+
+def only(E, src, rel):
+    """V0.6.85 右鍵「只勾這個」：同一層的其他都取消勾選."""
+    C = _draft(E); X = dict(C.get('ex') or {}); par = os.path.dirname(rel); pn = _nc(par)
+    L = [x for x in (X.get(src) or []) if not (_nc(os.path.dirname(x)) == pn or _nc(x) == _nc(rel) or _nc(x).startswith(_nc(rel) + os.sep))]
+    try:
+        for e in os.scandir(os.path.join(src, par) if par else src):
+            r_ = os.path.join(par, e.name) if par else e.name
+            if _nc(r_) != _nc(rel) and e.name.lower() not in SKIP_DIRS: L.append(r_)
+    except OSError as ex_: return {'ok': False, 'message': str(ex_)}
+    X[src] = L; C['ex'] = X; _CE(E).cfg.set('xfer', C); return {'ok': True, 'message': '只勾這個'}
+
+
+def check_all(E, src):
+    """V0.6.85 右鍵「全部勾回來」."""
+    C = _draft(E); X = dict(C.get('ex') or {}); X.pop(src, None); C['ex'] = X; _CE(E).cfg.set('xfer', C); return {'ok': True, 'message': '全部勾回來了'}
 
 
 def dedup(E):

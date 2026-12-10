@@ -647,7 +647,7 @@ class WebServer:
         import vs_xfer as XF
         E = self.E()
         if req.method == 'GET':
-            if req.q('a') == 'tree': return jresp(XF.tree(E, req.q('src', ''), req.q('rel', '')))   # V0.6.84 🌳
+            if req.q('a') == 'tree': return jresp(XF.tree(E, req.q('src', ''), req.q('rel', ''), req.q('fo', '0')))   # V0.6.84 🌳
             return jresp(XF.view(E))
         if self.is_ro(req): return jresp({'ok': False, 'message': '👀 這支手機是唯讀登入：只能看，不能改'})
         d = req.json() or {}; a = d.get('a')
@@ -655,6 +655,8 @@ class WebServer:
         if a == 'enqueue': return jresp(XF.enqueue(E))
         if a == 'toggle': return jresp(XF.toggle(E, d.get('src', ''), d.get('rel', ''), bool(d.get('on'))))
         if a == 'dedup': return jresp(XF.dedup(E))
+        if a == 'only': return jresp(XF.only(E, d.get('src', ''), d.get('rel', '')))
+        if a == 'check_all': return jresp(XF.check_all(E, d.get('src', '')))
         if a == 'ctl': return jresp(XF.ctl(E, d.get('id'), d.get('op')))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
 

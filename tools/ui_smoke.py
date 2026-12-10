@@ -176,6 +176,10 @@ def main():
         if not any('A' in k and '已排在' in v for k, v in names.items()): raise RuntimeError(f'穩定搬檔：樹狀圖沒有標出已排過的 A：{names}')
         shot(w, 'xfer_tree'); P._dedup(); pump(0.5)
         if 'A' not in ((XF._draft(A.ENG).get('ex') or {}).get(str(d)) or []): raise RuntimeError('穩定搬檔：取消紅色沒有把 A 取消勾選')
+        XF.only(A.ENG, str(d), 'A'); P._tsig = None; P.refresh(); pump(0.3)                                        # V0.6.85 右鍵「只勾這個」
+        if 'O1' not in ((XF._draft(A.ENG).get('ex') or {}).get(str(d)) or []): raise RuntimeError('穩定搬檔：只勾這個沒有把同一層其他的取消')
+        P._act(XF.check_all(A.ENG, str(d))); pump(0.3)
+        if (XF._draft(A.ENG).get('ex') or {}).get(str(d)): raise RuntimeError('穩定搬檔：全部勾回來沒清掉')
         XF.ctl(A.ENG, jid, 'stop'); pump(2.0); XF.ctl(A.ENG, jid, 'remove'); XF.setup(A.ENG, src=[], cap=0)
     step('🚛 穩定搬檔', xfer)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的
