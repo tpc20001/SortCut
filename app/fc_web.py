@@ -380,7 +380,7 @@ class WebServer:
 
     SETTABLE = {'ui_theme': str, 'cpu_guard': bool, 'cpu_max': int, 'bg_ramp_sec': int, 'close_to_tray': bool, 'auto_restart': bool,
                 'hash_n': int, 'health_n': int, 'health_deep': bool, 'media_only': bool, 'meta_n': int, 'meta_dhash': bool, 'repair_n': int, 'auto_repair': bool, 'auto_quar_broken': bool,
-                'vc_next': bool, 'vgrid_n': int, 'skip_pkg': bool, 'vc_skip_live': bool, 'vc_sub': str, 'vc_dup_del': bool, 'pet_auto': bool, 'vc_mix': bool, 'pet_face': bool, 'pet_build': bool, 'rm_empty_dirs': bool, 'quiet_on': bool, 'quiet_from': int, 'quiet_to': int, 'vs_root': str, 'db_backup': bool, 'upd_dl_dir': str}   # 手機可以改的設定（新功能的設定加在這裡）
+                'vc_next': bool, 'vgrid_n': int, 'skip_pkg': bool, 'vc_skip_live': bool, 'vc_sub': str, 'vc_dup_del': bool, 'pet_auto': bool, 'vc_mix': bool, 'pet_face': bool, 'pet_build': bool, 'rm_empty_dirs': bool, 'quiet_on': bool, 'quiet_from': int, 'quiet_to': int, 'vs_root': str, 'db_backup': bool, 'upd_dl_dir': str, 'fc_pack': bool}   # 手機可以改的設定（新功能的設定加在這裡）
 
     # (分類, 代號, 名稱, 型別, 選項)：bool／choice [(值, 文字)]／num [最小, 最大]／text
     SETDEF = [('bg', 'cpu_guard', '⚖ 電腦太忙時背景工作自動讓路', 'bool', None), ('bg', 'cpu_max', 'CPU 平均超過幾 % 開始讓路', 'choice', [(70, '70'), (80, '80'), (85, '85'), (90, '90'), (95, '95'), (100, '100')]),
@@ -406,7 +406,8 @@ class WebServer:
               ('vc', 'pet_build', '🎞 看內容時，還沒做 16 格的先做好再看', 'bool', None),
               ('vc', 'vgrid_n', '背景做 16 格預覽：同時幾個', 'choice', [(1, '1'), (2, '2'), (3, '3'), (4, '4')]), ('vc', 'vs_root', 'SortCut 的資料夾（有 Data\\videosift.sqlite3；空的＝自動找）', 'text', None),
               ('misc', 'close_to_tray', '按 X：縮到右下角（不關程式）', 'bool', None), ('misc', 'auto_restart', '閃退自動重開', 'bool', None),
-              ('misc', 'db_backup', '每天備份資料庫', 'bool', None), ('misc', 'upd_dl_dir', '找新版更新包的資料夾（空的＝這台電腦的「下載」）', 'text', None)]
+              ('misc', 'db_backup', '每天備份資料庫', 'bool', None),
+              ('misc', 'fc_pack', '💽 每天把整理的紀錄存一份到各硬碟（X:\\VideoSIFT\\.vsdata\\FileCompare；硬碟換電腦也帶得走）', 'bool', None), ('misc', 'upd_dl_dir', '找新版更新包的資料夾（空的＝這台電腦的「下載」）', 'text', None)]
 
     def api_settings(self, req):
         E = self.E()

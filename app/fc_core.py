@@ -784,10 +784,30 @@ class Engine:
                         keep = max(1, int(self.cfg.get('db_backup_keep') or 7))
                         for o in sorted(d.glob('app_*.sqlite3'))[:-keep]: o.unlink()
                         self.log.w(f'資料庫備份好了（{d}）')
+                if self.cfg.get('fc_pack'):                                               # V0.7.01 💽 存一份到各硬碟（預設關）
+                    lp = float(self.cfg.get('fc_pack_t') or 0)
+                    if time.time() - lp > 86000: self.fc_pack_export()
             except Exception: self.log.err('資料庫備份')
             for _ in range(1800):
                 if not self.alive(): return
                 time.sleep(1)
+
+    def fc_pack_export(self):
+        """V0.7.01 💽 整理的紀錄（資料庫＋設定）存一份到每顆「要整理的資料夾」所在的硬碟：X:\\VideoSIFT\\.vsdata\\FileCompare\\.
+        只寫那個隱藏資料夾，不動其他檔；剩不到 2 GB 的硬碟跳過。之後換電腦接上就有一份可以匯入."""
+        done = []
+        for d in sorted({os.path.splitdrive(r)[0].upper() for r in self.fc_list('roots') if os.path.splitdrive(r)[0]}):
+            try:
+                if shutil.disk_usage(d + '\\').free < 2e9: self.log.w(f'💽 整理的紀錄：{d} 剩不到 2 GB，先不存'); continue
+                t = Path(d + '\\') / 'VideoSIFT' / '.vsdata' / 'FileCompare'; t.mkdir(parents=True, exist_ok=True)
+                self.db.backup_to(t / 'app.sqlite3.tmp'); os.replace(str(t / 'app.sqlite3.tmp'), str(t / 'app.sqlite3'))
+                if (self.data / 'settings.json').exists(): shutil.copy2(str(self.data / 'settings.json'), str(t / 'settings.json'))
+                (t / 'pack.json').write_text(json.dumps({'t': time.time(), 'pc': platform.node(), 'roots': self.fc_list('roots')}, ensure_ascii=False), encoding='utf-8')
+                done.append(d)
+            except Exception as ex: self.log.w(f'💽 整理的紀錄存到 {d} 沒成功：{ex}')
+        self.cfg.set('fc_pack_t', time.time())
+        if done: self.log.w(f'💽 整理的紀錄存了一份到：{"、".join(done)}（\\VideoSIFT\\.vsdata\\FileCompare）')
+        return done
 
     # ================================================================ 畫面／手機共用的狀態
     def info(self):

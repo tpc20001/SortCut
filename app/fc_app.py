@@ -3111,6 +3111,11 @@ class SetPage(QWidget):
         for t_, d_ in (('📂 程式資料夾', ROOT), ('📂 Data（設定、資料庫）', ROOT / 'Data'), ('📂 LOG', ROOT / 'LOG'), ('📂 UPDATE（更新包）', ROOT / 'UPDATE')):
             b_ = QPushButton(t_); b_.clicked.connect(lambda _c=False, d_=d_: (Path(d_).mkdir(exist_ok=True), QDesktopServices.openUrl(QUrl.fromLocalFile(str(d_))))); r3.addWidget(b_)
         r3.addStretch(1)
+        g4 = QGroupBox('💽 整理的紀錄存到硬碟（V0.7.01）'); r4 = QHBoxLayout(g4); v.addWidget(g4)
+        self.fpk = QCheckBox('每天存一份到各硬碟（X:\\VideoSIFT\\.vsdata\\FileCompare；硬碟換電腦也帶得走）'); self.fpk.setChecked(bool(ENG.cfg.get('fc_pack')))
+        self.fpk.toggled.connect(lambda on: ENG.cfg.set('fc_pack', bool(on))); r4.addWidget(self.fpk, 1)
+        b4 = QPushButton('💾 現在存一份'); r4.addWidget(b4)
+        b4.clicked.connect(lambda: threading.Thread(target=lambda: ENG.log.w('💽 手動：' + ('、'.join(ENG.fc_pack_export()) or '沒有存到任何一顆')), daemon=True).start())
         v.addStretch(1); self.load()
         self.tray.toggled.connect(lambda on: ENG.cfg.set('close_to_tray', bool(on))); self.cover.toggled.connect(lambda on: ENG.cfg.set('cover_on_start', bool(on)))
         self.restore.toggled.connect(lambda on: ENG.cfg.set('cover_on_restore', bool(on))); self.idle.valueChanged.connect(lambda x: ENG.cfg.set('cover_idle_min', int(x)))
