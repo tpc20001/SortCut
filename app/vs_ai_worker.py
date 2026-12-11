@@ -137,6 +137,35 @@ class Fake:
         return l2(v[None])[0]
 
 
+GPU_LOCK = threading.Lock()                                                     # V0.7.33 同一時間只讓一個模型用顯示卡（找臉、搜尋一起跑時不打架）
+
+
+class Sess:
+    """包一層：顯示卡跑出錯（例如中文 Windows 的錯誤訊息解不開、顯示卡記憶體不夠）→ 這個模型改用 CPU 再跑一次，之後都用 CPU."""
+    def __init__(self, s, path, threads=0): self.s = s; self.path = path; self.threads = threads; self.gpu = s.get_providers()[0] != 'CPUExecutionProvider'
+
+    def get_inputs(self): return self.s.get_inputs()
+
+    def get_outputs(self): return self.s.get_outputs()
+
+    def get_providers(self): return self.s.get_providers()
+
+    def __getattr__(self, k): return getattr(self.__dict__['s'], k)
+
+    def run(self, *a, **k):
+        if not self.gpu: return self.s.run(*a, **k)
+        try:
+            with GPU_LOCK: return self.s.run(*a, **k)
+        except BaseException as ex:
+            if isinstance(ex, (KeyboardInterrupt, SystemExit)): raise
+            log(f'顯示卡跑 {os.path.basename(self.path)} 出錯（{type(ex).__name__}）：改用 CPU')
+            import onnxruntime as ort
+            so = ort.SessionOptions(); so.log_severity_level = 3
+            if self.threads: so.intra_op_num_threads = self.threads
+            self.s = ort.InferenceSession(self.path, sess_options=so, providers=['CPUExecutionProvider']); self.gpu = False
+            return self.s.run(*a, **k)
+
+
 def make_session(path, threads=0):
     import onnxruntime as ort
     avail = ort.get_available_providers(); want = [p for p in ('DmlExecutionProvider', 'CUDAExecutionProvider') if p in avail and not A.cpu] + ['CPUExecutionProvider']
@@ -146,7 +175,7 @@ def make_session(path, threads=0):
             so = ort.SessionOptions(); so.log_severity_level = 3
             if threads: so.intra_op_num_threads = threads
             if want[i] == 'DmlExecutionProvider': so.enable_mem_pattern = False; so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-            s = ort.InferenceSession(path, sess_options=so, providers=want[i:]); log(f'載入 {path} → {s.get_providers()[0]}'); return s
+            s = ort.InferenceSession(path, sess_options=so, providers=want[i:]); log(f'載入 {path} → {s.get_providers()[0]}'); return Sess(s, path, threads)
         except Exception as ex: last = ex; log(f'{want[i]} 載入 {os.path.basename(path)} 失敗：{ex}')
     raise RuntimeError(f'載入不了 {path}：{last}')
 
@@ -755,7 +784,7 @@ def main():
     def idle():
         while True:
             time.sleep(30)
-            if not (W.idx and W.idx.is_alive()): W.models.unload_idle(300)
+            if not (W.idx and W.idx.is_alive()) and not (getattr(W, 'fj', None) and W.fj.is_alive()): W.models.unload_idle(300)
     threading.Thread(target=idle, daemon=True).start()
     pool = ThreadPoolExecutor(2)                                                 # 建索引時也能同時回答搜尋
     for line in sys.stdin:
