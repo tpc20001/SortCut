@@ -6877,6 +6877,16 @@ class Engine:
             w_.writerow([time.strftime('%Y-%m-%d %H:%M', time.localtime(r['up_t'])), r['name'], r['grade'] or '', self.creator_key(r['name']), round(float(r['dur'] or 0)), round((r['size'] or 0) / 1e6, 1), r['note'] or '', r['folder']])
         return '\ufeff' + b.getvalue()
 
+    def cuts_csv(self):
+        """V0.7.06 ✂ 初剪清單 CSV：每一段（哪部、幾秒到幾秒、多長、狀態、輸出檔）；Excel 打得開."""
+        import csv, io
+        b = io.StringIO(); w_ = csv.writer(b); w_.writerow(['原檔', '從(秒)', '到(秒)', '長度(秒)', '從', '到', '狀態', '輸出檔', '剪的時間', '原檔路徑'])
+        ST = {0: '排隊／還沒剪', 1: '剪好了', -1: '失敗'}; hm = lambda x: time.strftime('%H:%M:%S', time.gmtime(max(0, float(x or 0))))
+        for r in self.db.q('SELECT c.a, c.b, c.out, c.state, c.err, c.t, f.name, f.path FROM cuts c LEFT JOIN files f ON f.id=c.file_id ORDER BY f.path, c.a'):
+            w_.writerow([r['name'] or '', round(float(r['a'] or 0), 1), round(float(r['b'] or 0), 1), round(float(r['b'] or 0) - float(r['a'] or 0), 1), hm(r['a']), hm(r['b']),
+                         ST.get(r['state'], str(r['state'])) + (f"（{r['err']}）" if r['err'] else ''), r['out'] or '', time.strftime('%Y-%m-%d %H:%M', time.localtime(r['t'])) if r['t'] else '', r['path'] or ''])
+        return '\ufeff' + b.getvalue()
+
     def up_undo(self, n=1):
         """V0.4.07 ⏪ 復原最近 n 個「複製到上傳」：上傳資料夾裡那份丟到資源回收筒、取消已上傳標記（只動上傳資料夾裡的複本，原檔不動）."""
         d = self.copy_dest(); base = os.path.realpath(d) if d else ''; k = 0; fail = 0

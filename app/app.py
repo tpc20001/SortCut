@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.05'
+APP_VERSION = '0.7.06'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -8523,7 +8523,9 @@ class JobsPopup(QFrame):
         r = QHBoxLayout(); v.addLayout(r)
         self.b_dir = QPushButton('📂 開輸出資料夾'); self.b_play = QPushButton('▶ 播放初剪檔'); self.b_del = QPushButton('🗑 刪除原檔（選的、已完成的）')
         self.b_del.setStyleSheet('QPushButton{color:#ff6577;font-weight:700}'); self.b_go = QPushButton('到這部')
-        for w in (self.b_dir, self.b_play, self.b_go, self.b_del): r.addWidget(w)
+        self.b_ccsv = QPushButton('🧾 初剪清單 CSV'); self.b_ccsv.setToolTip('所有剪過／排隊的段：哪部、幾秒到幾秒、狀態、輸出檔（Excel 打得開）')   # V0.7.06
+        self.b_ccsv.clicked.connect(self._cuts_csv)
+        for w in (self.b_dir, self.b_play, self.b_go, self.b_del, self.b_ccsv): r.addWidget(w)
         r.addStretch(1)
         self.cv = QLabel(''); self.cv.setWordWrap(True); self.cv.setTextFormat(Qt.RichText); v.addWidget(self.cv)
         g = QGroupBox('規則（改了馬上存）'); gl = QGridLayout(g); v.addWidget(g)
@@ -8541,6 +8543,12 @@ class JobsPopup(QFrame):
         self.tb.itemDoubleClicked.connect(lambda _it: self._open_dir())
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh)
 
+
+    def _cuts_csv(self):
+        fn, _ = QFileDialog.getSaveFileName(self, '🧾 初剪清單', str(Path.home() / 'Desktop' / f'SortCut_初剪清單_{time.strftime("%Y%m%d")}.csv'), 'CSV (*.csv)')
+        if fn:
+            try: Path(fn).write_text(ENG.cuts_csv(), encoding='utf-8'); self.win.msg(f'🧾 存好了：{fn}', 6000)
+            except Exception as ex: QMessageBox.warning(self, '🧾 初剪清單', f'存不了：{ex}')
     def _load_rules(self):
         for w, k in ((self.mode, 'cut_mode'), (self.merge, 'cut_merge')):
             w.blockSignals(True); w.setCurrentIndex(max(0, w.findData(ENG.cfg.get(k)))); w.blockSignals(False)

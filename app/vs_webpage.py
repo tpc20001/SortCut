@@ -419,11 +419,11 @@ function edRender(body){const s=S.state;if(!s||!body)return;const J=s.jobs||{};c
   const st=body.scrollTop;let h=`<div class="edjH">🔁 轉檔（${(J.conv||[]).length} 個在轉 · 排隊 ${J.cv_wait||0}）</div>`;
   h+=(J.conv||[]).map(c=>`<div class="edjI run"><div class="edjT"><b>${esc(c.name)}</b><em>${c.pct||0}%</em><span>${esc(c.speed||'')}</span><button class="pill er" style="margin-left:auto" data-cvx="${c.id}">取消</button></div><div class="pg" style="margin:4px 0"><i style="width:${c.pct||0}%"></i></div></div>`).join('');
   h+=`<div class="row" style="margin-bottom:4px"><button class="pill" data-cvp>${s.cv_paused?'▶ 轉檔繼續':'⏸ 轉檔暫停'}</button>${J.cv_wait?'<button class="pill er" data-cvall>取消全部排隊</button>':''}</div>`;
-  h+=`<div class="edjH">✂ 初剪（最近 ${(J.cuts||[]).length} 個）· 點一筆打開那部影片</div>`;
+  h+=`<div class="edjH">✂ 初剪（最近 ${(J.cuts||[]).length} 個）· 點一筆打開那部影片 <button class="pill" data-ccsv="1" style="float:right;padding:0 8px;font-size:11px">🧾 初剪清單 CSV</button></div>`;   // V0.7.06
   h+=(J.cuts||[]).length?J.cuts.map(c=>`<div class="edjI ${c.state==='run'?'run':c.state==='done'?'ok':c.state==='fail'?'bad':''}" data-fid="${c.fid}"><div class="edjT"><b>${esc(c.name)}</b><em>${SN[c.state]||esc(c.state)}</em><span>${c.nseg} 段 · ${fmtT(c.secs)} · ${c.merge?'合併':'分段'}${c.state==='run'&&c.pct!=null?' · '+Math.round(c.pct)+'%':''}${c.gone?' · 原檔已刪':''}</span>
    ${c.state==='done'&&!c.gone?`<button class="pill er" style="margin-left:auto" data-del="${c.fid}">刪原檔</button>`:''}</div>${c.err?`<small style="color:var(--red)">${esc(c.err)}</small>`:''}${(c.outs||[]).map(o=>`<small>→ ${esc(String(o).split(/[\\/]/).pop())}</small>`).join('')}</div>`).join(''):'<div class="empty">還沒有初剪</div>';
   body.innerHTML=h;body.scrollTop=st;
-  body.onclick=async e=>{const d=e.target.closest('[data-del]');if(d){e.stopPropagation();if(!confirm('刪除這部的原檔？（丟到資源回收筒；初剪檔留著）'))return;const j=await api('/api/op',{kind:'delete_original',ids:[+d.dataset.del]});toast(j.message||'');return}
+  body.onclick=async e=>{if(e.target.closest('[data-ccsv]')){e.stopPropagation();return dlCsv(U('/api/new',{a:'cuts_csv'}),'SortCut_初剪清單.csv')}const d=e.target.closest('[data-del]');if(d){e.stopPropagation();if(!confirm('刪除這部的原檔？（丟到資源回收筒；初剪檔留著）'))return;const j=await api('/api/op',{kind:'delete_original',ids:[+d.dataset.del]});toast(j.message||'');return}
     const x=e.target.closest('[data-cvx]');if(x){const j=await api('/api/op',{kind:'conv_cancel',ids:[+x.dataset.cvx]});toast(j.message||'');return}
     if(e.target.closest('[data-cvp]')){ctl(S.state.cv_paused?'resume_cv':'pause_cv');return}
     if(e.target.closest('[data-cvall]')){if(confirm('取消全部排隊中的轉檔？'))ctl('conv_cancel_all');return}

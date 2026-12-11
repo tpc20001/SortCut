@@ -1501,6 +1501,9 @@ class WebServer:
         if a == 'pcs': r = E.pack_overview(); r['ok'] = True; return jresp(r)
         if a == 'empty': r = E.empty_view(); r['ok'] = True; return jresp(r)
         if a == 'bm': return jresp({'ok': True, 'rows': E.bm_list(int(req.q('id', '0') or 0))})
+        if a == 'cuts_csv':                                                      # V0.7.06 ✂ 初剪清單
+            from urllib.parse import quote as _qt
+            return Resp(200, E.cuts_csv().encode('utf-8'), 'text/csv; charset=utf-8', {'Content-Disposition': "attachment; filename*=UTF-8''" + _qt('SortCut_初剪清單_' + time.strftime('%Y%m%d') + '.csv')})
         if a == 'up_csv':                                                        # V0.3.93 🧾 上傳紀錄
             from urllib.parse import quote as _qt
             try: dy = max(1, min(3650, int(req.q('days') or 30)))
