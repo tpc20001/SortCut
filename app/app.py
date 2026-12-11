@@ -5241,6 +5241,10 @@ class SetPage(QWidget):
         f.addRow('捲動速度', self.wh_m); f.addRow(self.wh_s)
         self.c_shz = QCheckBox('左邊選單顯示 HotZone 的項目（這台沒設定過 HotZone 時預設藏起來）'); self.c_shz.setChecked(ENG.cfg.get('nav_show_hz') is True)   # V0.6.47
         self.c_shz.toggled.connect(lambda on: (ENG.cfg.set('nav_show_hz', bool(on)), self.win.nav.apply_collapse())); f.addRow(self.c_shz)
+        self.ui_sc = QComboBox(); self.ui_sc.addItems(['100%（原本）', '110%', '125%', '150%'])                      # V0.7.24 🎨 字體大小（老花友善）：下次開 SortCut 生效
+        _sc = {1.0: 0, 1.1: 1, 1.25: 2, 1.5: 3}.get(float(ENG.cfg.get('ui_scale') or 1.0), 0); self.ui_sc.setCurrentIndex(_sc)
+        self.ui_sc.currentIndexChanged.connect(lambda i: (ENG.cfg.set('ui_scale', [1.0, 1.1, 1.25, 1.5][i]), self.win.msg('🎨 字體大小：下次打開 SortCut 生效（工作列右鍵 → 結束，再打開）', 10000)))
+        f.addRow('🎨 整個畫面放大（字、按鈕）', self.ui_sc)
         self.c_nas = QCheckBox('左邊選單：14 天沒點過的分組自動收起來（點標題就打開）'); self.c_nas.setChecked(ENG.cfg.get('nav_auto_shut') is not False)   # V0.6.58
         self.c_nas.toggled.connect(lambda on: (ENG.cfg.set('nav_auto_shut', bool(on)), self.win.nav.apply_collapse())); f.addRow(self.c_nas)
         f.addRow(self._note('Ctrl＋滾輪（一列幾張）、Alt＋滾輪、時間軸、音量這些自己的滾輪功能照舊。手機網頁的電腦版（瀏覽器）在右下角另外調。'))
@@ -11007,6 +11011,10 @@ def fix_lnk_icons():
 def main():
     global BUS, ENG, LOADER
     t_boot = time.time()
+    try:                                                                        # V0.7.24 🎨 整個畫面放大：要在開視窗之前設定
+        _sc = float((json.loads((ROOT / 'Data' / 'settings.json').read_text(encoding='utf-8-sig')) or {}).get('ui_scale') or 1.0)
+        if 1.0 < _sc <= 2.0 and not QApplication.instance(): os.environ['QT_SCALE_FACTOR'] = str(_sc)
+    except Exception: pass
     app = QApplication.instance() or QApplication(sys.argv); app.setApplicationName('VideoSift'); app.setStyleSheet(STYLE); app.setQuitOnLastWindowClosed(False)
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
     if not SELFTEST:
