@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.34'
+APP_VERSION = '0.7.35'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -6211,8 +6211,8 @@ def fc_root():
 
 # ============================================================ V0.5.70 🎛 三段切換＋📊 一頁總覽（電腦版；資料跟網頁同一份 vs_dash）
 DZC = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']; DZG = '#5b6573'
-MODE_COL = {'vs': '#4dc9ff', 'fc': '#9085e9', 'jpg': '#ff7eb6', 'h265': '#ff9f43'}                  # V0.6.71 四段：fc＝MP4（影片快速分類）、jpg＝圖片快速分類
-MODE_DASH = {'vs': 70, 'fc': 71, 'jpg': 75, 'h265': 72}
+MODE_COL = {'vs': '#4dc9ff', 'fc': '#9085e9', 'jpg': '#ff7eb6', 'h265': '#ff9f43', 'ai': '#b58cff'}                  # V0.6.71 四段：fc＝MP4（影片快速分類）、jpg＝圖片快速分類
+MODE_DASH = {'vs': 70, 'fc': 71, 'jpg': 75, 'h265': 72, 'ai': 79}                 # V0.7.35 第五段 🧠 AI＝AI 找照片
 
 
 _EV_PRESS = QEvent.Type.MouseButtonPress if hasattr(QEvent, 'Type') else QEvent.MouseButtonPress
@@ -6245,7 +6245,7 @@ class ModeSwitch(QFrame):
     def __init__(self, on_mode):
         super().__init__(); self.setObjectName('msw'); self.on_mode = on_mode; self.m = 'vs'; self.bs = {}
         h = QHBoxLayout(self); h.setContentsMargins(3, 3, 3, 3); h.setSpacing(2); self.h = h; self.lab = {}
-        for k, ic, n, tip in (('vs', '🎬', 'VideoSift', '10 秒剪輯、分級'), ('fc', '🎞', 'MP4', '影片 16 格快速分類（所有影片格式）'), ('jpg', '🖼', 'JPG', '圖片快速分類（所有圖片格式）'), ('h265', '🗜', 'H265', 'SSIM 轉檔瘦身')):
+        for k, ic, n, tip in (('vs', '🎬', 'VideoSift', '10 秒剪輯、分級'), ('fc', '🎞', 'MP4', '影片 16 格快速分類（所有影片格式）'), ('jpg', '🖼', 'JPG', '圖片快速分類（所有圖片格式）'), ('h265', '🗜', 'H265', 'SSIM 轉檔瘦身'), ('ai', '🧠', 'AI', 'AI 找照片：打字找照片、人臉、以圖搜圖')):
             b = QPushButton(f'{ic}\n{n}'); b.setCheckable(True); b.setToolTip(f'{n}：{tip}'); b.setCursor(Qt.PointingHandCursor); b.setMinimumHeight(40)
             b.clicked.connect(lambda _=False, k=k: self.on_mode(k)); h.addWidget(b, 1); self.bs[k] = b; self.lab[k] = (ic, n)
         self.set(self.m)
