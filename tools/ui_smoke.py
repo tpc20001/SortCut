@@ -238,6 +238,16 @@ def main():
         if w.stack.currentIndex() != 25 or not hasattr(w.aip, 'refresh'): raise RuntimeError(f'AI 找照片頁沒打開：{w.stack.currentIndex()}')
         w.aip.refresh(True); pump(0.3); shot(w, 'ai')
         if w.aip.tb.rowCount() < 5: raise RuntimeError('模型清單是空的')
+        P = w.aip; P._done('froots', {'ok': True, 'dirs': [{'path': 'X:/照片', 'name': 'X:/照片', 'n': 900, 'b': 3e9, 't0': 1.6e9, 't1': 1.7e9}]})   # V0.7.29 資料夾樹
+        it = P.ftree.topLevelItem(1)
+        if not it or '900' not in it.text(1): raise RuntimeError('資料夾樹沒有列出來')
+        P._done('fkids', (it, {'ok': True, 'dirs': [{'path': 'X:/照片/家人', 'name': '家人', 'n': 800, 'b': 2e9}], 'here': 100, 'here_b': 1e9}))
+        if it.childCount() != 1 or '800' not in it.child(0).text(1): raise RuntimeError('資料夾樹展開不對')
+        P._fpick(it.child(0)); pump(0.2)
+        if P.scope != 'X:/照片/家人' or P._kw().get('folder') != 'X:/照片/家人': raise RuntimeError('點資料夾沒有變成只找那裡')
+        P._done('list', {'ok': True, 'rows': [{'id': 1, 'p': 'X:/照片/家人/a.jpg', 's': 0.0, 'w': 1, 'h': 1}], 'n': 500, 'off': 0}); pump(0.2)
+        if P.grid.count() != 1 or not P.b_more.isVisibleTo(P): raise RuntimeError('列出全部／再多列不對')
+        shot(w, 'ai_tree')
     step('🧠 AI 找照片', ai)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的
         import cProfile, pstats, io

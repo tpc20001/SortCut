@@ -3,7 +3,7 @@ import os, threading
 
 from PySide6.QtCore import Qt, QTimer, QSize, Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
-                               QProgressBar, QComboBox, QLineEdit, QListWidget, QListWidgetItem, QCheckBox, QMenu, QFrame, QListView, QMessageBox, QInputDialog, QSlider)
+                               QProgressBar, QComboBox, QLineEdit, QListWidget, QListWidgetItem, QCheckBox, QMenu, QFrame, QListView, QMessageBox, QInputDialog, QSlider, QTreeWidget, QTreeWidgetItem, QSplitter)
 from PySide6.QtGui import QPixmap, QIcon, QGuiApplication, QDesktopServices, QImage
 from PySide6.QtCore import QUrl
 
@@ -60,6 +60,7 @@ class AiPage(QWidget):
         # ④ 搜尋
         r = QHBoxLayout(); v.addLayout(r)
         self.q = QLineEdit(); self.q.setPlaceholderText('🔍 打要找的：聖誕節、狗狗、海邊、生日蛋糕、穿紅衣服的小孩…'); self.q.returnPressed.connect(self._search); self.q.setMinimumHeight(34); r.addWidget(self.q, 1)
+        self._qt = QTimer(self); self._qt.setSingleShot(True); self._qt.timeout.connect(self._auto); self.q.textChanged.connect(lambda _t: self._qt.start(700))   # V0.7.29 打字就找；清空＝列出全部
         b = QPushButton('🔍 找'); b.clicked.connect(self._search); r.addWidget(b)
         self.fd = QComboBox(); self.fd.setToolTip('只找這個資料夾'); self.fd.setMaximumWidth(220); r.addWidget(self.fd); self._fdsig = None
         self.kd = QComboBox(); self.kd.addItems(['📷 照片', '🎞 影片', '全部']); self.kd.setToolTip('影片＝用 SortCut 做好的預覽圖找（先按「🎞 影片建索引」）'); r.addWidget(self.kd)
@@ -82,7 +83,13 @@ class AiPage(QWidget):
         self.grid = QListWidget(); self.grid.setViewMode(QListView.IconMode); self.grid.setIconSize(QSize(180, 180)); self.grid.setGridSize(QSize(196, 214)); self.grid.setResizeMode(QListView.Adjust)
         self.grid.setMovement(QListView.Static); self.grid.setSelectionMode(QAbstractItemView.ExtendedSelection); self.grid.setUniformItemSizes(True); self.grid.setWordWrap(True)
         self.grid.itemDoubleClicked.connect(lambda it: self._open(it.data(Qt.UserRole)['p'])); self.grid.setContextMenuPolicy(Qt.CustomContextMenu); self.grid.customContextMenuRequested.connect(self._menu)
-        self.grid.itemSelectionChanged.connect(self._selmsg); v.addWidget(self.grid, 1)
+        self.grid.itemSelectionChanged.connect(self._selmsg)
+        self.ftree = QTreeWidget(); self.ftree.setHeaderLabels(['📁 資料夾', '張數', '大小', '拍攝']); self.ftree.setMinimumWidth(240)   # V0.7.29 資料夾一層一層：點哪個＝只看那裡、打字只找那裡
+        self.ftree.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        for c_ in (1, 2, 3): self.ftree.header().setSectionResizeMode(c_, QHeaderView.ResizeToContents)
+        self.ftree.itemExpanded.connect(self._fexp); self.ftree.itemClicked.connect(self._fpick); self.scope = None; self._ftsig = None
+        sp = QSplitter(Qt.Horizontal); sp.addWidget(self.ftree); sp.addWidget(self.grid); sp.setStretchFactor(1, 1); sp.setSizes([300, 900]); v.addWidget(sp, 1)
+        self.b_more = QPushButton('⬇ 再多列 300 張'); self.b_more.setVisible(False); self.b_more.clicked.connect(lambda: self._list(len(((self.res.get('📷') or {}).get('rows')) or []))); v.addWidget(self.b_more)
         r = QHBoxLayout(); v.addLayout(r)
         for tx, fn in (('全選', self.grid.selectAll), ('全不選', self.grid.clearSelection)):
             b = QPushButton(tx); b.clicked.connect(fn); r.addWidget(b)
@@ -105,6 +112,15 @@ class AiPage(QWidget):
 
     def _done(self, tag, r):
         if tag in ('search', 'bench'): self.busy = False
+        if tag == 'search' and getattr(self, '_pendq', False): self._pendq = False; QTimer.singleShot(0, self._auto)
+        if tag == 'fkids' and isinstance(r, tuple):
+            it, rr = r
+            try:
+                if it.childCount() == 1 and it.child(0).data(0, Qt.UserRole) is None: it.takeChild(0)
+                self._fadd(it, rr.get('dirs') or [])
+                if rr.get('here'): it.setToolTip(0, f"{it.toolTip(0)}\n這一層直接放的照片：{rr['here']:,} 張（{_fb(rr.get('here_b') or 0)}）")
+            except RuntimeError: pass
+            return
         if not isinstance(r, dict): return
         if tag == 'search':
             if not r.get('ok'): self.l_res.setText('✖ ' + str(r.get('message') or '')); return
@@ -127,6 +143,15 @@ class AiPage(QWidget):
                     if b: pm = QPixmap(); pm.loadFromData(b); it.setIcon(QIcon(pm))
                 except Exception: pass
                 self.ppl.addItem(it)
+        elif tag == 'list':
+            if not r.get('ok'): self.l_res.setText('✖ ' + str(r.get('message') or '')); return
+            old = ((self.res.get('📷') or {}).get('rows') or []) if r.get('off') else []
+            self.res = {'📷': {'rows': old + (r.get('rows') or []), 'n': r.get('n', 0), 'list': True}}; self.lastq = ''
+            self.mc.blockSignals(True); self.mc.clear(); self.mc.addItems(['📷']); self.mc.setVisible(False); self.mc.blockSignals(False); self._ms = 0; self._show()
+        elif tag == 'froots':
+            cur = self.scope; self.ftree.clear(); al = QTreeWidgetItem(['📷 全部']); al.setData(0, Qt.UserRole, ''); self.ftree.addTopLevelItem(al)
+            self._fadd(None, r.get('dirs') or [])
+            if len(r.get('dirs') or []) == 1: self.ftree.topLevelItem(1).setExpanded(True)
         elif tag == 'person':
             self.res = {'👤': {'rows': r.get('rows') or [], 'n': len(r.get('rows') or [])}}; self.mc.blockSignals(True); self.mc.clear(); self.mc.addItems(['👤']); self.mc.setVisible(False); self.mc.blockSignals(False); self._ms = 0; self._show()
         elif r.get('message'):
@@ -164,7 +189,7 @@ class AiPage(QWidget):
         if F != self._fdsig:
             self._fdsig = list(F); cur = self.fd.currentText(); self.fd.blockSignals(True); self.fd.clear(); self.fd.addItems(['全部資料夾'] + F)
             if cur in F: self.fd.setCurrentText(cur)
-            self.fd.blockSignals(False); self.fd.setVisible(len(F) > 1)
+            self.fd.blockSignals(False); self.fd.setVisible(False)
         self.l_fold.setText('③ 要找的資料夾：' + ('、'.join(F) if F else '<span style="color:#f0ad4e">還沒選（按「＋ 加資料夾」，例如 D:\\照片）</span>') + f"　・索引裡 {S['n_img']:,} 張照片" + (f"、{S.get('n_vid', 0):,} 部影片" if S.get('n_vid') else ''))
         self.l_fold.setTextFormat(Qt.RichText)
         ix = S['index']; run = bool(ix.get('run'))
@@ -177,6 +202,9 @@ class AiPage(QWidget):
         else: self.l_idx.setText(ix.get('msg') or ('建好索引才能找（第一次比較久；之後只算新增、改過的）' if S['installed'] else ''))
         if not getattr(self, '_folded_once', False) and S['installed'] and any(m['have'] for m in S['models']): self._folded_once = True; self._fold(True)
         if not self.hist.count(): self._hist(S.get('hist'))
+        fs_ = (tuple(S['folders']), bool((S.get('index') or {}).get('run')), self._kind())
+        if fs_ != self._ftsig and S['installed']: self._ftsig = fs_; self._froots()
+        if not self.res and not self.q.text().strip() and S['installed'] and S['n_img'] and not getattr(self, '_listed', False): self._listed = True; self._list(0)
         fx = S.get('faces') or {}; frun = bool(fx.get('run')); fm = S.get('face_model') or {}
         self.b_fstop.setVisible(frun); self.b_face.setEnabled(not frun and S['installed'] and S['n_img'] > 0)
         if frun: self.l_face.setText(f"👤 找臉 {fx.get('done', 0):,}／{fx.get('total', 0):,} 張・找到 {fx.get('n_face', 0):,} 張臉・{fx.get('rate', 0)} 張/秒")
@@ -204,9 +232,11 @@ class AiPage(QWidget):
         m = self.mc.currentText() or (list(self.res)[0] if self.res else ''); R = (self.res.get(m) or {})
         rows = R.get('rows') or []; self.grid.clear(); n0 = len(rows); x_ = self.sim.value() / 100.0
         if rows and x_ > 0 and 'med' in R: top = rows[0]['s']; cut = R['med'] + (top - R['med']) * x_; rows = [r for r in rows if r['s'] >= cut]
-        self.l_res.setText((f"找「{self.lastq}」：" if self.lastq else '') + f"{len(rows)} 張" + (f"（滑桿藏掉 {n0 - len(rows)} 張）" if n0 > len(rows) else '') + f"（索引裡 {R.get('n', 0):,} 張・{self._ms} ms・{R.get('provider', '')}）" + (f"　{R['message']}" if R.get('message') else '') + '　雙擊打開、右鍵「找像這張的」')
+        self.b_more.setVisible(bool(R.get('list')) and len(rows) < (R.get('n') or 0))
+        if R.get('list'): self.l_res.setText(f"📷 全部照片：列出 {len(rows):,}／{R.get('n', 0):,} 張（新拍的在前）　打字就開始找"); self.l_res.setTextFormat(Qt.PlainText)
+        else: self.l_res.setText((f"找「{self.lastq}」：" if self.lastq else '') + f"{len(rows)} 張" + (f"（滑桿藏掉 {n0 - len(rows)} 張）" if n0 > len(rows) else '') + f"（索引裡 {R.get('n', 0):,} 張・{self._ms} ms・{R.get('provider', '')}）" + (f"　{R['message']}" if R.get('message') else '') + '　雙擊打開、右鍵「找像這張的」')
         for x in rows:
-            it = QListWidgetItem(f"{os.path.basename(x['p'])}\n{x['s']:.3f}" + (' ' + ''.join(c for c in x['why'] if c in '📁📅') if x.get('why') else '')); it.setData(Qt.UserRole, x); it.setToolTip(x['p'] + ('\n' + x['why'] if x.get('why') else ''))
+            it = QListWidgetItem(f"{os.path.basename(x['p'])}" + (f"\n{x['s']:.3f}" if not R.get('list') else '') + (' ' + ''.join(c for c in x['why'] if c in '📁📅') if x.get('why') else '')); it.setData(Qt.UserRole, x); it.setToolTip(x['p'] + ('\n' + x['why'] if x.get('why') else ''))
             try:
                 b = A.thumb(self.E, x['id'])
                 if b: pm = QPixmap(); pm.loadFromData(b); it.setIcon(QIcon(pm))
@@ -250,6 +280,7 @@ class AiPage(QWidget):
     def _search(self):
         q = self.q.text().strip()
         if not q: return
+        if self.busy: self._pendq = True; return                                 # 上一個還在找：找完再用最新打的字找一次
         self.lastq = q + (f'（{self.b_pid.text()[2:-2]}）' if self.pid else ''); self.l_res.setText(f'找「{q}」中…（第一次要載入模型，等幾秒）'); self._bg('search', A.search, self.E, text=q, **self._kw(), **({'pid': self.pid} if self.pid else {}))
 
     def _byfile(self):
@@ -318,7 +349,7 @@ class AiPage(QWidget):
 
     def _kw(self):
         k = {'kind': self._kind()}
-        if self.fd.currentIndex() > 0: k['folder'] = self.fd.currentText()
+        if self.scope: k['folder'] = self.scope
         return k
 
     # ------------------------------------------------------------ 以圖搜圖（網路，你自己按）
@@ -353,3 +384,40 @@ class AiPage(QWidget):
         if jp is None or not hasattr(jp, 'start_paths'): self.win.msg('JPG 快速分類沒有載入', 6000); return
         r = jp.start_paths(P, f'🧠 {self.lastq}'); self.win.msg(r.get('message', ''), 8000)
         if r.get('ok'): self.win._page(75)
+
+    def _auto(self):
+        t = self.q.text().strip()
+        if t: self._search()
+        else: self._list(0)
+
+    def _list(self, off=0):
+        if not A.installed(self.E): return
+        if not off: self.l_res.setText('📷 讀照片清單…')
+        self._bg('list', A.list_all, self.E, off, 300, self._kind(), self._kw().get('folder') or '', self.pid)
+
+    # ------------------------------------------------------------ 資料夾樹（V0.7.29）
+    @staticmethod
+    def _finfo(it, d):
+        import time as _t
+        it.setText(1, f"{d.get('n', 0):,}"); it.setText(2, _fb(d.get('b') or 0))
+        a, b = d.get('t0'), d.get('t1')
+        if a: x = _t.strftime('%Y/%m', _t.localtime(a)); y = _t.strftime('%Y/%m', _t.localtime(b or a)); it.setText(3, x if x == y else f'{x}～{y}')
+        it.setData(0, Qt.UserRole, d.get('path') or '')
+
+    def _froots(self):
+        self._bg('froots', A.dirs, self.E, '', self._kind())
+
+    def _fexp(self, it):
+        p = it.data(0, Qt.UserRole)
+        if p and it.childCount() == 1 and it.child(0).data(0, Qt.UserRole) is None: self._bg('fkids', lambda: (it, A.dirs(self.E, p, self._kind())))
+
+    def _fadd(self, parent, D):
+        for d in D:
+            it = QTreeWidgetItem([('📁 ' + (d['name'].replace('\\', '/').rstrip('/').split('/')[-1] or d['name']))]); self._finfo(it, d); it.setToolTip(0, d['path'])
+            ph = QTreeWidgetItem(['…']); ph.setData(0, Qt.UserRole, None); it.addChild(ph)
+            (parent.addChild(it) if parent is not None else self.ftree.addTopLevelItem(it))
+
+    def _fpick(self, it, _c=0):
+        p = it.data(0, Qt.UserRole); self.scope = p or None
+        self.q.setPlaceholderText(f"🔍 只在「{os.path.basename(p.rstrip(chr(92) + '/')) or p}」裡找：聖誕節、狗狗…" if p else '🔍 打要找的：聖誕節、狗狗、海邊、生日蛋糕、穿紅衣服的小孩…')
+        self._auto()

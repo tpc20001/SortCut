@@ -715,6 +715,8 @@ class WebServer:
         if a == 'stop': return jresp(AI.index_stop(E))
         if a == 'search': return jresp(AI.search(E, text=d.get('q', ''), iid=d.get('img'), b64=d.get('b64', ''), k=d.get('k') or 200, models_=d.get('models'), kind=d.get('kind') or 'photo', folder=d.get('folder') or '', **({'pid': int(d['pid'])} if d.get('pid') else {})))
         if a == 'bench': return jresp(AI.bench(E))
+        if a == 'list': return jresp(AI.list_all(E, d.get('off') or 0, d.get('lim') or 300, d.get('kind') or 'photo', d.get('folder') or '', int(d['pid']) if d.get('pid') else None, bool(d.get('direct'))))
+        if a == 'dirs': return jresp(AI.dirs(E, d.get('folder') or '', d.get('kind') or 'photo'))
         if a == 'faces':
             if not AI.have_model(E, AI.FACE[0]): r = AI.download(E, AI.FACE[0]); r['message'] = r.get('message', '') + '；下載好再按一次'; return jresp(r)
             return jresp(AI.faces(E, d.get('recluster')))

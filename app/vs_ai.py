@@ -435,6 +435,18 @@ def _speed(E, model, img_s, how, n=0, prov=''):
     except Exception: pass
 
 
+def dirs(E, folder='', kind='photo'):
+    """V0.7.29 資料夾樹（一層一層）."""
+    if not (adir(E) / 'ai.sqlite3').exists(): return {'ok': True, 'dirs': [], 'here': 0, 'folder': ''}
+    return worker(E).call('dirs', timeout=60, folder=folder or '', kind=kind, roots=E.cfg.get('ai_folders') or [])
+
+
+def list_all(E, off=0, lim=300, kind='photo', folder='', pid=None, direct=False):
+    """V0.7.29 沒打字時：全部照片（新的在前）."""
+    if not (adir(E) / 'ai.sqlite3').exists(): return {'ok': True, 'rows': [], 'n': 0, 'off': 0}
+    return worker(E).call('list', timeout=60, off=int(off), lim=int(lim), kind=kind, folder=folder or None, pid=pid, direct=bool(direct))
+
+
 def bench(E, models_=None, n=32):
     M = _sel(E, models_ or [m for m, *_x in MODELS])
     if not M: return {'ok': False, 'message': '至少要下載一個模型'}
