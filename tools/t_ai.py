@@ -61,6 +61,8 @@ def main():
         time.sleep(0.1)
     rows = A.search(e, text='聖誕節', k=60)['res']['fake']['rows']; top2 = {os.path.basename(x['p']): x.get('why') for x in rows if x.get('why')}
     assert set(top2) == {'christmas_party.jpg', 'IMG_0001.jpg'} and 'christmas' in top2['christmas_party.jpg'] and '2023/12/24' in top2['IMG_0001.jpg'], rows
+    r = A.search(e, text='2023 聖誕節', k=50)['res']['fake']['rows']; assert [os.path.basename(x['p']) for x in r] == ['IMG_0001.jpg'], r     # 年份
+    assert not A.search(e, text='2022年 紅', k=50)['res']['fake']['rows']
     # 🎞 影片：預覽圖當影片的格子；同一部只列一次、照片／影片分開找
     vd = os.path.join(T, 'thumbs', '1'); os.makedirs(vd)
     for i in range(1, 6): Image.new('RGB', (80, 45), (240, 10, 10) if i == 3 else (10, 10, 10)).save(os.path.join(vd, f's{i:04d}.jpg'))
@@ -91,6 +93,8 @@ def main():
     w.op_name({'pid': P[0]['id'], 'name': '媽媽', 'kind': '家人'}); w.op_name({'pid': P[1]['id'], 'name': '媽媽'})
     P2 = w.op_people({'min': 1})['rows']; assert len(P2) == 2 and P2[0]['name'] == '媽媽' and P2[0]['n'] == 8 and P2[0]['kind'] == '家人', P2
     assert len(w.op_person({'pid': P2[0]['id']})['rows']) == 8
+    R8 = w.op_person({'pid': P2[0]['id']})['rows']; w.op_notperson({'pid': P2[0]['id'], 'imgs': [R8[0]['id']]})
+    assert len(w.op_person({'pid': P2[0]['id']})['rows']) == 7 and w.cluster() == 2, '不是他：拿掉後不能再被自動分回來'
     print('AI TEST OK')
 
 

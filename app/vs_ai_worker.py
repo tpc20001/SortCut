@@ -494,7 +494,7 @@ class Worker:
             if r_: S[j] += sp * ((1.0 if w else 0) + (0.6 if len(r_) > (1 if w else 0) else 0)); why[i] = '・'.join(r_)
         return why
 
-    def _top(self, model, q, k, exclude=None, folder=None, boost=None, only=None, kind='photo'):
+    def _top(self, model, q, k, exclude=None, folder=None, boost=None, only=None, kind='photo', year=None):
         ids, Mx = self.matrix(model)
         if not len(ids): return []
         q = q.astype(np.float32); S = np.empty(len(ids), dtype=np.float32)
@@ -502,6 +502,9 @@ class Worker:
         why = self._boost(ids, S, boost) if boost else {}
         if exclude is not None: S[ids == exclude] = -9
         if only is not None: S[~np.isin(ids, np.array(sorted(only), dtype=np.int64))] = -9      # V0.7.20 只在某個人的照片裡找
+        if year:                                                               # 只看那一年拍的（EXIF）
+            D = self.meta(); y0 = time.mktime((int(year), 1, 1, 0, 0, 0, 0, 0, -1)); y1 = time.mktime((int(year) + 1, 1, 1, 0, 0, 0, 0, 0, -1))
+            S[np.array([not (y0 <= D.get(i, ('', 0))[1] < y1) for i in ids.tolist()], dtype=bool)] = -9
         if kind != 'all':                                                      # 照片／影片分開找
             D = self.vmask()
             mk = np.isin(ids, D) if len(D) else np.zeros(len(ids), bool)
@@ -560,7 +563,7 @@ class Worker:
                 tq = time.time(); q = mod.embed_text(r.get('text') or '', bool(r.get('raw')), r.get('prefix'))
                 if r.get('neg'): q = l2((q - 0.5 * mod.embed_text(r['neg']))[None])[0]
             only = {x[0] for x in self.db.q('SELECT DISTINCT img FROM face WHERE person=?', (int(r['pid']),))} if r.get('pid') else None
-            res[m] = {'rows': self._top(m, q, k, ex, r.get('folder'), r.get('boost'), only, r.get('kind') or 'photo'), 'n': int(len(self.matrix(m)[0])), 'provider': getattr(mod, 'provider', '')}
+            res[m] = {'rows': self._top(m, q, k, ex, r.get('folder'), r.get('boost'), only, r.get('kind') or 'photo', r.get('year')), 'n': int(len(self.matrix(m)[0])), 'provider': getattr(mod, 'provider', '')}
         return {'res': res, 'ms': round((time.time() - t0) * 1000)}
 
     def op_bench(self, r):
@@ -649,6 +652,11 @@ class Worker:
             if o: self.db.x('UPDATE face SET person=?, auto=0 WHERE person=?', (o[0][0], pid)); self.db.x('DELETE FROM person WHERE id=?', (pid,)); pid = o[0][0]
         self.db.x('UPDATE person SET name=?, kind=COALESCE(?, kind), hidden=COALESCE(?, hidden) WHERE id=?', (n, r.get('kind'), r.get('hidden'), pid))
         self.db.x('UPDATE face SET auto=0 WHERE person=?', (pid,)); self.db.commit(); return {'pid': pid}
+
+    def op_notperson(self, r):
+        """V0.7.21 這張照片裡的不是他：那張臉從這個人拿掉（之後自動分人也不會再放回來）."""
+        n = self.db.x('UPDATE face SET person=-1, auto=0 WHERE person=? AND img IN (%s)' % ','.join('?' * len(r.get('imgs') or [0])), [int(r['pid'])] + [int(x) for x in (r.get('imgs') or [0])]).rowcount
+        self.db.commit(); return {'n': n, 'message': f'拿掉 {n} 張臉'}
 
     def op_merge(self, r):
         a = int(r['into']); B = [int(x) for x in r.get('pids') or [] if int(x) != a]

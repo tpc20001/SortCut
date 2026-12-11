@@ -711,7 +711,7 @@ class WebServer:
         if a == 'index': return jresp(AI.index(E))
         if a == 'index_vid': return jresp(AI.index_videos(E))
         if a == 'stop': return jresp(AI.index_stop(E))
-        if a == 'search': return jresp(AI.search(E, text=d.get('q', ''), iid=d.get('img'), b64=d.get('b64', ''), k=d.get('k') or 200, models_=d.get('models'), kind=d.get('kind') or 'photo', **({'pid': int(d['pid'])} if d.get('pid') else {})))
+        if a == 'search': return jresp(AI.search(E, text=d.get('q', ''), iid=d.get('img'), b64=d.get('b64', ''), k=d.get('k') or 200, models_=d.get('models'), kind=d.get('kind') or 'photo', folder=d.get('folder') or '', **({'pid': int(d['pid'])} if d.get('pid') else {})))
         if a == 'bench': return jresp(AI.bench(E))
         if a == 'faces':
             if not AI.have_model(E, AI.FACE[0]): r = AI.download(E, AI.FACE[0]); r['message'] = r.get('message', '') + '；下載好再按一次'; return jresp(r)
@@ -719,6 +719,7 @@ class WebServer:
         if a == 'faces_stop': return jresp(AI.faces_stop(E))
         if a == 'people': return jresp(AI.people(E, d.get('kind', ''), d.get('min', 3)))
         if a == 'person': return jresp(AI.person(E, d.get('pid')))
+        if a == 'notperson': return jresp(AI.not_person(E, d.get('pid'), d.get('ids') or []))
         if a == 'name': return jresp(AI.name_person(E, d.get('pid'), d.get('name', ''), d.get('kind'), d.get('hidden')))
         if a == 'classify':
             P = [AI.path_of(E, int(i)) for i in (d.get('ids') or [])[:5000]]

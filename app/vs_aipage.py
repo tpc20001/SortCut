@@ -58,6 +58,7 @@ class AiPage(QWidget):
         r = QHBoxLayout(); v.addLayout(r)
         self.q = QLineEdit(); self.q.setPlaceholderText('🔍 打要找的：聖誕節、狗狗、海邊、生日蛋糕、穿紅衣服的小孩…'); self.q.returnPressed.connect(self._search); self.q.setMinimumHeight(34); r.addWidget(self.q, 1)
         b = QPushButton('🔍 找'); b.clicked.connect(self._search); r.addWidget(b)
+        self.fd = QComboBox(); self.fd.setToolTip('只找這個資料夾'); self.fd.setMaximumWidth(220); r.addWidget(self.fd); self._fdsig = None
         self.kd = QComboBox(); self.kd.addItems(['📷 照片', '🎞 影片', '全部']); self.kd.setToolTip('影片＝用 SortCut 做好的預覽圖找（先按「🎞 影片建索引」）'); r.addWidget(self.kd)
         b = QPushButton('🖼 以圖搜圖…'); b.setToolTip('選一張照片（不一定要在索引裡），找長得像的'); b.clicked.connect(self._byfile); r.addWidget(b)
         self.b_pid = QPushButton(''); self.b_pid.setVisible(False); self.b_pid.setToolTip('打字找的時候只找這個人的照片；按一下取消'); self.b_pid.clicked.connect(lambda: self._set_pid(None)); r.addWidget(self.b_pid); self.pid = None
@@ -133,7 +134,7 @@ class AiPage(QWidget):
         except Exception as ex: self.l_inst.setText(f'讀不到狀態：{ex}'); return
         I = S['inst']
         if I.get('run'): self.l_inst.setText('⏳ ' + str(I.get('msg') or '')); self.b_inst.setEnabled(False)
-        elif S['installed']: self.l_inst.setText('✅ AI 元件裝好了' + (f"（{I.get('providers')}）" if I.get('providers') else '') + (f"　<span style='color:#e5484d'>{S['werr']}</span>" if S.get('werr') else '')); self.b_inst.setText('重裝／更新'); self.b_inst.setEnabled(True)
+        elif S['installed']: self.l_inst.setText('✅ AI 元件裝好了' + (f"（{I.get('providers')}）" if I.get('providers') else '') + (f"<br>🎮 {S['gpu']['name']}：{S['gpu']['tip']}" if (S.get('gpu') or {}).get('name') else '') + (f"　<span style='color:#e5484d'>{S['werr']}</span>" if S.get('werr') else '')); self.b_inst.setText('重裝／更新'); self.b_inst.setEnabled(True)
         else: self.l_inst.setText((('✖ ' + I['msg']) if I.get('err') else '① 先裝 AI 元件：一份獨立的 Python＋onnxruntime（不會動到你電腦裡別的 Python）') + ('' if S['win'] else '（只有 Windows 能裝）')); self.b_inst.setEnabled(S['win'])
         self.l_inst.setTextFormat(Qt.RichText); self.cpu.blockSignals(True); self.cpu.setChecked(S['cpu']); self.cpu.blockSignals(False)
         sig = str([(m['name'], m['have'], m['on'], m['dl'].get('msg'), m['dl'].get('run')) for m in S['models']])
@@ -150,7 +151,12 @@ class AiPage(QWidget):
         elif any(m['dl'].get('run') for m in S['models']):
             for i, m in enumerate(S['models']):
                 if m['dl'].get('run'): self.tb.item(i, 5).setText(m['dl'].get('msg') or '')
-        F = S['folders']; self.l_fold.setText('③ 要找的資料夾：' + ('、'.join(F) if F else '<span style="color:#f0ad4e">還沒選（按「＋ 加資料夾」，例如 D:\\照片）</span>') + f"　・索引裡 {S['n_img']:,} 張照片" + (f"、{S.get('n_vid', 0):,} 部影片" if S.get('n_vid') else ''))
+        F = S['folders']
+        if F != self._fdsig:
+            self._fdsig = list(F); cur = self.fd.currentText(); self.fd.blockSignals(True); self.fd.clear(); self.fd.addItems(['全部資料夾'] + F)
+            if cur in F: self.fd.setCurrentText(cur)
+            self.fd.blockSignals(False); self.fd.setVisible(len(F) > 1)
+        self.l_fold.setText('③ 要找的資料夾：' + ('、'.join(F) if F else '<span style="color:#f0ad4e">還沒選（按「＋ 加資料夾」，例如 D:\\照片）</span>') + f"　・索引裡 {S['n_img']:,} 張照片" + (f"、{S.get('n_vid', 0):,} 部影片" if S.get('n_vid') else ''))
         self.l_fold.setTextFormat(Qt.RichText)
         ix = S['index']; run = bool(ix.get('run'))
         self.bar.setVisible(run); self.b_stop.setVisible(run); self.b_idx.setEnabled(not run); self.b_vid.setEnabled(not run and S['installed'])
@@ -234,14 +240,14 @@ class AiPage(QWidget):
     def _search(self):
         q = self.q.text().strip()
         if not q: return
-        self.lastq = q + (f'（{self.b_pid.text()[2:-2]}）' if self.pid else ''); self.l_res.setText(f'找「{q}」中…（第一次要載入模型，等幾秒）'); self._bg('search', A.search, self.E, text=q, kind=self._kind(), **({'pid': self.pid} if self.pid else {}))
+        self.lastq = q + (f'（{self.b_pid.text()[2:-2]}）' if self.pid else ''); self.l_res.setText(f'找「{q}」中…（第一次要載入模型，等幾秒）'); self._bg('search', A.search, self.E, text=q, **self._kw(), **({'pid': self.pid} if self.pid else {}))
 
     def _byfile(self):
         p, _f = QFileDialog.getOpenFileName(self, '以圖搜圖：選一張照片', '', '圖片 (*.jpg *.jpeg *.png *.webp *.bmp *.heic *.tif *.tiff)')
-        if p: self.lastq = '像 ' + os.path.basename(p); self.l_res.setText('找像這張的…'); self._bg('search', A.search, self.E, path=p, kind=self._kind())
+        if p: self.lastq = '像 ' + os.path.basename(p); self.l_res.setText('找像這張的…'); self._bg('search', A.search, self.E, path=p, **self._kw())
 
     def _like(self, x):
-        self.lastq = '像 ' + os.path.basename(x['p']); self.l_res.setText('找像這張的…'); self._bg('search', A.search, self.E, iid=x['id'], kind=self._kind())
+        self.lastq = '像 ' + os.path.basename(x['p']); self.l_res.setText('找像這張的…'); self._bg('search', A.search, self.E, iid=x['id'], **self._kw())
 
     def _open(self, p):
         try: os.startfile(p)
@@ -253,6 +259,9 @@ class AiPage(QWidget):
         x = it.data(Qt.UserRole); m = QMenu(self)
         m.addAction('🖼 找像這張的', lambda: self._like(x)); m.addAction('▶ 打開', lambda: self._open(x['p']))
         m.addAction('📂 在檔案總管顯示', lambda: __import__('core').explorer_select(x['p']))
+        if self.pid and self.lastq.startswith('👤'):
+            ids = [i.data(Qt.UserRole)['id'] for i in self.grid.selectedItems()] or [x['id']]
+            m.addAction(f'🚫 這 {len(ids)} 張不是 {self.b_pid.text()[2:-2]}', lambda: (self._bg('not', A.not_person, self.E, self.pid, ids), [self.grid.takeItem(self.grid.row(i)) for i in list(self.grid.selectedItems()) or [it]]))
         m.exec(self.grid.mapToGlobal(pos))
 
     def _classify(self, mode):
@@ -294,3 +303,8 @@ class AiPage(QWidget):
         else: self.q.setPlaceholderText('🔍 打要找的：聖誕節、狗狗、海邊、生日蛋糕、穿紅衣服的小孩…')
 
     def _kind(self): return ['photo', 'video', 'all'][self.kd.currentIndex()]
+
+    def _kw(self):
+        k = {'kind': self._kind()}
+        if self.fd.currentIndex() > 0: k['folder'] = self.fd.currentText()
+        return k

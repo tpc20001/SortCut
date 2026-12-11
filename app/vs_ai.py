@@ -207,6 +207,23 @@ def remove_model(E, name):
     return {'ok': True, 'message': f'刪掉 {INFO[name][1]}（索引裡它的特徵下次建索引會清）'}
 
 
+def gpu(E):
+    """V0.7.21 顯示卡名字（Windows 問一次就記住）→ 建議用哪一級模型."""
+    G = _G(E)
+    if 'gpu' not in G:
+        G['gpu'] = ''
+        if os.name == 'nt':
+            def q():
+                try:
+                    r = subprocess.run(['powershell', '-NoProfile', '-Command', '(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join "; "'], capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW)
+                    G['gpu'] = (r.stdout or '').strip()[:200]
+                except Exception: pass
+            threading.Thread(target=q, daemon=True).start()
+    g = G['gpu']; u = g.upper()
+    big = any(x in u for x in ('3060', '3070', '3080', '3090', '4060', '4070', '4080', '4090', '5070', '5080', '5090', 'A4000', 'A5000'))
+    return {'name': g, 'tier': '大' if big else ('中' if any(x in u for x in ('NVIDIA', 'GEFORCE', 'RADEON', 'ARC')) else '小'), 'tip': ('這張卡可以用「大」「特大」模型（例如 NLLB-SigLIP 大）' if big else '建議用「中」「小」的模型（例如 NLLB-SigLIP 基本）') if g else ''}
+
+
 def models(E):
     G = _G(E); R = []
     for n, lab, mb, lang, tier, note in MODELS:
@@ -346,6 +363,10 @@ def search(E, text='', iid=None, path='', models_=None, k=200, folder='', neg=''
     else:
         text = (text or '').strip()
         if not text: return {'ok': False, 'message': '打要找的東西，例如：聖誕節、狗狗、海邊'}
+        import re as _re
+        ys = _re.findall(r'(?<!\d)((?:19|20)\d\d)(?:年)?(?!\d)', text)                    # V0.7.21 打「2023 聖誕節」＝只找 2023 年拍的
+        if ys:
+            kw['year'] = int(ys[0]); text = _re.sub(r'(?<!\d)(?:19|20)\d\d(?:年)?(?!\d)', ' ', text).strip() or text
         kw['text'] = text
         if neg: kw['neg'] = neg
         if E.cfg.get('ai_mix') is not False and not kx.get('raw'): kw['boost'] = mix_boost(text)
@@ -389,7 +410,7 @@ def state(E):
     except Exception: pass
     return {'installed': installed(E), 'win': os.name == 'nt', 'inst': dict(G['inst']), 'models': models(E), 'folders': E.cfg.get('ai_folders') or [], 'sel': E.cfg.get('ai_models') or [],
             'cpu': bool(E.cfg.get('ai_cpu')), 'index': dict(G['ev'].get('index') or {}), 'n_img': n, 'n_vid': nv, 'worker': bool(w and w.alive()), 'winfo': (w.info if w else {}), 'werr': (w.err if w else ''),
-            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS, 'auto': bool(E.cfg.get('ai_auto')), 'mix': E.cfg.get('ai_mix') is not False}
+            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS, 'gpu': gpu(E), 'auto': bool(E.cfg.get('ai_auto')), 'mix': E.cfg.get('ai_mix') is not False}
 
 
 def thumb(E, iid):
@@ -448,6 +469,9 @@ def name_person(E, pid, name='', kind=None, hidden=None):
     r = worker(E).call('name', timeout=30, pid=int(pid), name=name, kind=kind, hidden=None if hidden is None else int(bool(hidden)))
     if r.get('ok') and name: E.log.w(f'🧠 人臉取名：{name}' + (f'（{kind}）' if kind else ''))
     return r
+
+
+def not_person(E, pid, imgs): return worker(E).call('notperson', timeout=30, pid=int(pid), imgs=[int(x) for x in imgs])
 
 
 def merge(E, into, pids): return worker(E).call('merge', timeout=30, into=int(into), pids=[int(x) for x in pids])
