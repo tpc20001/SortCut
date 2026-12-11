@@ -21,4 +21,6 @@ jobs:
       - run: python tools/t_ai.py
       - name: 真的跑
         shell: bash
+        env:
+          AI_COMPARE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
         run: python tools/t_ai_real.py "$RUNNER_TEMP/ai" ${{ github.event.inputs.models || 'nllb-clip-base-siglip__v1 ViT-B-32__openai' }}

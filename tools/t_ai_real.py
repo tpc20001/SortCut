@@ -39,7 +39,7 @@ def main():
     A.set_models(e, MS); r = A.index(e, [ph, fc]); print(r); assert r['ok'], r
     ix = until(lambda: (lambda x: x if x and not x.get('run') and x.get('stage') == 'done' else None)(A.state(e)['index']), 1800, '建索引'); print('索引', ix['msg'])
     assert ix['done'] == 8 and not ix.get('err'), ix
-    ok = True; out = []
+    ok = True; out = []; tally = {}
     nm = lambda x: os.path.splitext(os.path.basename(x['p']))[0]
     for m in MS:
         en = '英文' in A.INFO[m][3]
@@ -49,7 +49,7 @@ def main():
             r = A.search(e, text=q, models_=[m], k=4); rows = r.get('res', {}).get(m, {}).get('rows') or []
             top = nm(rows[0]) if rows else '?'; good = top == want or (want == 't1' and top.startswith('t1'))
             out.append(f"{'✔' if good else '✖'} {m} 「{q}」 → {[(nm(x), x['s']) for x in rows]} {r.get('ms')}ms")
-            ok = ok and good
+            ok = ok and good; tally.setdefault(m, [0, 0]); tally[m][0] += good; tally[m][1] += 1
         if m.startswith('nllb'):                                                 # NLLB 語言碼比一比：哪個對中文最好
             for pre in ('zho_Hant', ''):
                 for q in ('貓咪', '小貓', '一隻熊', '狗狗'):
@@ -68,9 +68,11 @@ def main():
         p0 = P['rows'][0]; A.name_person(e, p0['id'], '測試阿明', '家人'); R = A.person(e, p0['id'])['rows']; out.append(f"阿明的照片：{[nm(x) for x in R]}")
         assert A.face_thumb(e, p0['cover'])[:2] == b'\xff\xd8'
         assert any(p['name'] == '測試阿明' and p['kind'] == '家人' for p in A.people(e, kind='家人', mn=1)['rows'])
+    out.append('準度：' + '、'.join(f'{m} {a}/{b}' for m, (a, b) in tally.items()))
     print('\n'.join(out)); A.shutdown(e)
     try: print(open(os.path.join(data, 'ai', 'worker.log'), encoding='utf-8').read()[-2500:])
     except Exception: pass
+    if os.environ.get('AI_COMPARE'): print('（比較模式：不因找錯失敗）'); ok = True
     assert ok, '找錯了'
     print('AI REAL OK')
 
