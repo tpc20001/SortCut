@@ -46,6 +46,7 @@ class AiPage(QWidget):
         for tx, fn in (('＋ 加資料夾', self._addf), ('清掉', self._clrf)):
             b = QPushButton(tx); b.clicked.connect(fn); r.addWidget(b)
         self.b_idx = QPushButton('🔄 建／更新索引'); self.b_idx.setStyleSheet('QPushButton{background:#ff7eb6;color:#111;font-weight:700;padding:6px 14px;border-radius:8px}'); self.b_idx.clicked.connect(self._index); r.addWidget(self.b_idx)
+        self.b_vid = QPushButton('🎞 影片建索引'); self.b_vid.setToolTip('用 SortCut 做好的預覽圖（每部挑 10 張）：影片也能打字找'); self.b_vid.clicked.connect(lambda: (self.win.msg('🎞 讀影片的預覽圖…', 5000), self._bg('vid', A.index_videos, self.E))); r.addWidget(self.b_vid)
         self.b_stop = QPushButton('⏹'); self.b_stop.clicked.connect(lambda: A.index_stop(self.E)); r.addWidget(self.b_stop)
         self.auto = QCheckBox('每天凌晨 3 點自動更新（新照片、人臉）'); self.auto.setChecked(bool(self.E.cfg.get('ai_auto'))); self.auto.toggled.connect(lambda on: self.E.cfg.set('ai_auto', bool(on))); r.addWidget(self.auto)
         self.mix = QCheckBox('混合找'); self.mix.setToolTip('HotZone 的作法：路徑／檔名有同義字（聖誕節 → christmas、xmas…）、或節日期間拍的照片加分'); self.mix.setChecked(self.E.cfg.get('ai_mix') is not False); self.mix.toggled.connect(lambda on: self.E.cfg.set('ai_mix', bool(on))); r.addWidget(self.mix)
@@ -57,7 +58,9 @@ class AiPage(QWidget):
         r = QHBoxLayout(); v.addLayout(r)
         self.q = QLineEdit(); self.q.setPlaceholderText('🔍 打要找的：聖誕節、狗狗、海邊、生日蛋糕、穿紅衣服的小孩…'); self.q.returnPressed.connect(self._search); self.q.setMinimumHeight(34); r.addWidget(self.q, 1)
         b = QPushButton('🔍 找'); b.clicked.connect(self._search); r.addWidget(b)
+        self.kd = QComboBox(); self.kd.addItems(['📷 照片', '🎞 影片', '全部']); self.kd.setToolTip('影片＝用 SortCut 做好的預覽圖找（先按「🎞 影片建索引」）'); r.addWidget(self.kd)
         b = QPushButton('🖼 以圖搜圖…'); b.setToolTip('選一張照片（不一定要在索引裡），找長得像的'); b.clicked.connect(self._byfile); r.addWidget(b)
+        self.b_pid = QPushButton(''); self.b_pid.setVisible(False); self.b_pid.setToolTip('打字找的時候只找這個人的照片；按一下取消'); self.b_pid.clicked.connect(lambda: self._set_pid(None)); r.addWidget(self.b_pid); self.pid = None
         self.mc = QComboBox(); self.mc.setToolTip('好幾個模型時：看哪一個的結果'); self.mc.currentIndexChanged.connect(lambda _i: self._show()); r.addWidget(self.mc)
         self.hist = QHBoxLayout(); v.addLayout(self.hist)
         # ⑤ 人臉（V0.7.19）
@@ -147,15 +150,15 @@ class AiPage(QWidget):
         elif any(m['dl'].get('run') for m in S['models']):
             for i, m in enumerate(S['models']):
                 if m['dl'].get('run'): self.tb.item(i, 5).setText(m['dl'].get('msg') or '')
-        F = S['folders']; self.l_fold.setText('③ 要找的資料夾：' + ('、'.join(F) if F else '<span style="color:#f0ad4e">還沒選（按「＋ 加資料夾」，例如 D:\\照片）</span>') + f"　・索引裡 {S['n_img']:,} 張")
+        F = S['folders']; self.l_fold.setText('③ 要找的資料夾：' + ('、'.join(F) if F else '<span style="color:#f0ad4e">還沒選（按「＋ 加資料夾」，例如 D:\\照片）</span>') + f"　・索引裡 {S['n_img']:,} 張照片" + (f"、{S.get('n_vid', 0):,} 部影片" if S.get('n_vid') else ''))
         self.l_fold.setTextFormat(Qt.RichText)
         ix = S['index']; run = bool(ix.get('run'))
-        self.bar.setVisible(run); self.b_stop.setVisible(run); self.b_idx.setEnabled(not run)
+        self.bar.setVisible(run); self.b_stop.setVisible(run); self.b_idx.setEnabled(not run); self.b_vid.setEnabled(not run and S['installed'])
         if run:
             if ix.get('stage') == 'scan': self.bar.setRange(0, 0); self.l_idx.setText(f"看有哪些照片… {ix.get('scan_n', 0):,} 張")
             else:
                 tot = max(1, ix.get('total') or 1); self.bar.setRange(0, tot); self.bar.setValue(ix.get('done') or 0)
-                eta = ix.get('eta'); self.l_idx.setText(f"算特徵 {ix.get('done', 0):,}／{ix.get('total', 0):,} 張・{ix.get('rate', 0)} 張/秒" + (f"・還要約 {eta // 60} 分 {eta % 60} 秒" if eta else '') + f"　{os.path.basename(ix.get('cur') or '')}")
+                eta = ix.get('eta'); self.l_idx.setText((f"⏸ {ix['hold']}　" if ix.get('hold') else '') + f"算特徵 {ix.get('done', 0):,}／{ix.get('total', 0):,} 張・{ix.get('rate', 0)} 張/秒" + (f"・還要約 {eta // 60} 分 {eta % 60} 秒" if eta else '') + f"　{os.path.basename(ix.get('cur') or '')}")
         else: self.l_idx.setText(ix.get('msg') or ('建好索引才能找（第一次比較久；之後只算新增、改過的）' if S['installed'] else ''))
         if not getattr(self, '_folded_once', False) and S['installed'] and any(m['have'] for m in S['models']): self._folded_once = True; self._fold(True)
         if not self.hist.count(): self._hist(S.get('hist'))
@@ -176,7 +179,9 @@ class AiPage(QWidget):
         while self.hist.count():
             w = self.hist.takeAt(0).widget()
             if w: w.deleteLater()
-        for q in (H or ['聖誕節', '狗狗', '貓咪', '海邊', '生日蛋糕', '雪'])[:10]:
+        AL = ['狗', '貓', '食物', '海邊', '小孩', '風景', '夜景', '截圖', '文件', '聖誕節']                      # V0.7.20 📔 自動相簿：一按就找
+        H = [h for h in (H or []) if h not in AL][:6] + AL
+        for q in H:
             b = QPushButton(q); b.setStyleSheet('QPushButton{padding:2px 10px;border-radius:10px}'); b.clicked.connect(lambda _c=False, q=q: (self.q.setText(q), self._search())); self.hist.addWidget(b)
         self.hist.addStretch(1)
 
@@ -229,14 +234,14 @@ class AiPage(QWidget):
     def _search(self):
         q = self.q.text().strip()
         if not q: return
-        self.lastq = q; self.l_res.setText(f'找「{q}」中…（第一次要載入模型，等幾秒）'); self._bg('search', A.search, self.E, text=q)
+        self.lastq = q + (f'（{self.b_pid.text()[2:-2]}）' if self.pid else ''); self.l_res.setText(f'找「{q}」中…（第一次要載入模型，等幾秒）'); self._bg('search', A.search, self.E, text=q, kind=self._kind(), **({'pid': self.pid} if self.pid else {}))
 
     def _byfile(self):
         p, _f = QFileDialog.getOpenFileName(self, '以圖搜圖：選一張照片', '', '圖片 (*.jpg *.jpeg *.png *.webp *.bmp *.heic *.tif *.tiff)')
-        if p: self.lastq = '像 ' + os.path.basename(p); self.l_res.setText('找像這張的…'); self._bg('search', A.search, self.E, path=p)
+        if p: self.lastq = '像 ' + os.path.basename(p); self.l_res.setText('找像這張的…'); self._bg('search', A.search, self.E, path=p, kind=self._kind())
 
     def _like(self, x):
-        self.lastq = '像 ' + os.path.basename(x['p']); self.l_res.setText('找像這張的…'); self._bg('search', A.search, self.E, iid=x['id'])
+        self.lastq = '像 ' + os.path.basename(x['p']); self.l_res.setText('找像這張的…'); self._bg('search', A.search, self.E, iid=x['id'], kind=self._kind())
 
     def _open(self, p):
         try: os.startfile(p)
@@ -267,7 +272,7 @@ class AiPage(QWidget):
         k = self.kind.currentText(); self._bg('people', A.people, self.E, '' if k == '全部的人' else k)
 
     def _pick_person(self, it):
-        p = it.data(Qt.UserRole); self.lastq = '👤 ' + (p['name'] or f"第 {p['id']} 個人"); self.l_res.setText('讀照片…'); self._bg('person', A.person, self.E, p['id'])
+        p = it.data(Qt.UserRole); self._set_pid(p); self.lastq = '👤 ' + (p['name'] or f"第 {p['id']} 個人"); self.l_res.setText('讀照片…'); self._bg('person', A.person, self.E, p['id'])
 
     def _pmenu(self, pos):
         it = self.ppl.itemAt(pos)
@@ -282,3 +287,10 @@ class AiPage(QWidget):
     def _rename(self, p):
         n, ok = QInputDialog.getText(self, '取名字', '這個人叫什麼？（例如：媽媽、小明）', text=p['name'] or '')
         if ok: self._bg('name', A.name_person, self.E, p['id'], n.strip()); QTimer.singleShot(600, self._people)
+
+    def _set_pid(self, p):
+        self.pid = p['id'] if p else None; self.b_pid.setVisible(bool(p))
+        if p: self.b_pid.setText(f"👤 {p['name'] or '這個人'} ✕"); self.q.setPlaceholderText(f"🔍 在 {p['name'] or '這個人'} 的照片裡找：聖誕節、海邊…")
+        else: self.q.setPlaceholderText('🔍 打要找的：聖誕節、狗狗、海邊、生日蛋糕、穿紅衣服的小孩…')
+
+    def _kind(self): return ['photo', 'video', 'all'][self.kd.currentIndex()]

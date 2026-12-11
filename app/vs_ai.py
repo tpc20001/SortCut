@@ -305,6 +305,34 @@ def index(E, folders=None, models_=None):
     return r
 
 
+def video_items(E, per=10):
+    """V0.7.21 影片也能找：用 SortCut 已經做好的預覽圖（每 2 秒一張），每部平均挑 per 張."""
+    step = max(1, int(E.cfg.get('th_step') or 2)); out = []
+    try: R = E.db.q("SELECT path, th_dir FROM files WHERE th_dir!='' AND COALESCE(missing,0)=0")
+    except Exception: R = E.db.q("SELECT path, th_dir FROM files WHERE th_dir!=''")
+    for vp, td in R:
+        try: F = sorted(n for n in os.listdir(td) if n.startswith('s') and n.endswith('.jpg'))
+        except OSError: continue
+        if not F: continue
+        k = max(1, len(F) // per)
+        for i in range(k // 2, len(F), k)[:per]:
+            try: t = (int(F[i][1:-4]) - 1) * step
+            except ValueError: t = 0
+            out.append([os.path.join(td, F[i]), vp, t])
+    return out
+
+
+def index_videos(E, models_=None):
+    M = _sel(E, models_)
+    if not M: return {'ok': False, 'message': '先下載並勾一個模型'}
+    it = video_items(E)
+    if not it: return {'ok': False, 'message': '還沒有影片的預覽圖（先在 SortCut 做預覽圖）'}
+    _G(E)['ev'].pop('index', None)
+    r = worker(E).call('index', timeout=60, folders=[], models=M, items=it)
+    if r.get('ok'): E.log.w(f'🧠 影片建索引：{len(it):,} 張預覽圖')
+    return r
+
+
 def index_stop(E): return worker(E).call('index_stop', timeout=20) if worker(E).alive() else {'ok': True}
 
 
@@ -349,16 +377,18 @@ def bench(E, models_=None, n=32):
 
 
 def state(E):
-    G = _G(E); w = G.get('w'); n = 0
+    G = _G(E); w = G.get('w'); n = 0; nv = 0
     try:
         p = adir(E) / 'ai.sqlite3'
         if p.exists():
             c = sqlite3.connect(f'file:{p}?mode=ro', uri=True, timeout=5)
-            try: n = c.execute('SELECT COUNT(*) FROM img WHERE bad=0').fetchone()[0]
+            try:
+                n = c.execute('SELECT COUNT(*) FROM img WHERE bad=0 AND vid IS NULL').fetchone()[0]; nv = c.execute('SELECT COUNT(DISTINCT vid) FROM img WHERE vid IS NOT NULL').fetchone()[0]
+            except Exception: n = c.execute('SELECT COUNT(*) FROM img WHERE bad=0').fetchone()[0]
             finally: c.close()
     except Exception: pass
     return {'installed': installed(E), 'win': os.name == 'nt', 'inst': dict(G['inst']), 'models': models(E), 'folders': E.cfg.get('ai_folders') or [], 'sel': E.cfg.get('ai_models') or [],
-            'cpu': bool(E.cfg.get('ai_cpu')), 'index': dict(G['ev'].get('index') or {}), 'n_img': n, 'worker': bool(w and w.alive()), 'winfo': (w.info if w else {}), 'werr': (w.err if w else ''),
+            'cpu': bool(E.cfg.get('ai_cpu')), 'index': dict(G['ev'].get('index') or {}), 'n_img': n, 'n_vid': nv, 'worker': bool(w and w.alive()), 'winfo': (w.info if w else {}), 'werr': (w.err if w else ''),
             'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS, 'auto': bool(E.cfg.get('ai_auto')), 'mix': E.cfg.get('ai_mix') is not False}
 
 
@@ -456,4 +486,15 @@ def start_auto(E):
             except Exception:
                 try: e.log.err('🧠 自動更新索引')
                 except Exception: pass
+    def yld():                                                                  # 讓路：轉檔中 → 建索引、找臉先等（轉完自己接著做）
+        last = ''
+        while True:
+            time.sleep(10); e = G.get('auto_E'); w = G.get('w')
+            try:
+                if not e or not w or not w.alive(): continue
+                busy = (G['ev'].get('index') or {}).get('run') or (G['ev'].get('faces') or {}).get('run')
+                why = ('轉檔中，先讓顯示卡' if getattr(e, 'cv_active', None) and e.cfg.get('ai_yield') is not False else '') if busy else ''
+                if why != last: last = why; w.call('pause', timeout=10, why=why)
+            except Exception: pass
     G['auto_t'] = threading.Thread(target=loop, name='AiAuto', daemon=True); G['auto_t'].start()
+    threading.Thread(target=yld, name='AiYield', daemon=True).start()

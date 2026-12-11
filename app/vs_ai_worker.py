@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS person(id INTEGER PRIMARY KEY, name TEXT DEFAULT '', 
 CREATE TABLE IF NOT EXISTS t.th(img INTEGER PRIMARY KEY, jpg BLOB);
 CREATE TABLE IF NOT EXISTS t.fth(face INTEGER PRIMARY KEY, jpg BLOB);
 ''')
+        for col in ('vid TEXT', 'vt REAL'):                                    # V0.7.21 影片：這張是哪部影片的第幾秒（預覽圖）
+            try: c.execute(f'ALTER TABLE img ADD COLUMN {col}')
+            except Exception: pass
         try: c.execute('ALTER TABLE img ADD COLUMN taken REAL')               # V0.7.20 拍攝時間（EXIF）：「聖誕節」也比對 12/20～12/26 拍的
         except Exception: pass
         c.commit()
@@ -225,9 +228,10 @@ class Clip:
         if self.txt is None: self._load_txt()
         s = ' '.join(str(s).split()); cjk = any('一' <= ch <= '鿿' for ch in s)
         if raw: pass
+        elif cjk and 3 <= len(s) <= 5 and '照片' not in s and '的' not in s: s = f'一張{s}的照片'    # V0.7.20 雲端比過：三到五個字包成一句話比較準；一兩個字原樣
         elif not cjk and s and len(s.split()) <= 3 and not s.lower().startswith(('a ', 'an ', 'the ')): s = f'a photo of {s}'
         if self.canon: s = s.translate(_PUNCT).lower()
-        if self.name.startswith('nllb'): s = (prefix if prefix is not None else ('' if len(s) <= 3 else self.lang) if cjk else 'eng_Latn') + s   # V0.7.19 雲端比過：一兩個中文字不加語言碼最準（貓 → 貓）、一句話加 zho_Hant
+        if self.name.startswith('nllb'): s = (prefix if prefix is not None else ('' if len(s) <= 2 else self.lang) if cjk else 'eng_Latn') + s   # V0.7.19 雲端比過：一兩個中文字不加語言碼最準（貓 → 貓）、一句話加 zho_Hant
         e = self.tok.encode(s); feed = {}; ids = np.array([e.ids])
         for n, dt, _sh in self.t_in:
             if n == 'token_embeds': feed[n] = np.asarray(self.t_emb[ids[0]])[None]
@@ -261,8 +265,8 @@ class Models:
 
 # ------------------------------------------------------------------ 建索引
 class Indexer(threading.Thread):
-    def __init__(self, W, folders, models):
-        super().__init__(daemon=True, name='AiIndex'); self.W = W; self.folders = folders; self.models = models; self.stop = False
+    def __init__(self, W, folders, models, items=None):
+        super().__init__(daemon=True, name='AiIndex'); self.W = W; self.folders = folders; self.models = models; self.stop = False; self.items = items
         self.st = {'ev': 'index', 'run': True, 'stage': 'scan', 'done': 0, 'total': 0, 'err': 0, 'rate': 0.0, 'cur': '', 't0': time.time(), 'models': models, 'msg': '看有哪些照片…', 'scan_n': 0}
 
     def emit(self, force=False):
@@ -271,16 +275,21 @@ class Indexer(threading.Thread):
     def run(self):
         st = self.st; db = self.W.db
         try:
-            files = {}; okroots = []
-            for f in self.folders:
+            files = {}; okroots = []; vm = {}
+            for fp, vp, vt in (self.items or []):                               # 影片的預覽圖：[圖, 影片, 第幾秒]
+                try: x = os.stat(fp); files[fp] = (x.st_size, x.st_mtime); vm[fp] = (vp, vt)
+                except OSError: pass
+                st['scan_n'] = len(files); self.emit()
+            for f in ([] if self.items is not None else self.folders):
                 if not os.path.isdir(f): continue
                 okroots.append(os.path.normcase(os.path.normpath(f)).rstrip('\\/') + os.sep)
                 for p, sz, mt in walk(f):
                     if self.stop: break
                     files[p] = (sz, mt); st['scan_n'] = len(files); self.emit()
-            have = {r[0]: (r[1], r[2], r[3], r[4]) for r in db.q('SELECT path, id, size, mtime, bad FROM img')}
+            vids = self.items is not None
+            have = {r[0]: (r[1], r[2], r[3], r[4]) for r in db.q('SELECT path, id, size, mtime, bad FROM img WHERE ' + ('vid IS NOT NULL' if vids else 'vid IS NULL'))}
             embs = {m: {r[0] for r in db.q('SELECT img FROM emb WHERE model=?', (m,))} for m in self.models}
-            gone = [v[0] for p, v in have.items() if p not in files and any(os.path.normcase(p).startswith(r) for r in okroots)]   # 資料夾讀得到、檔案不在了才拿掉
+            gone = [v[0] for p, v in have.items() if p not in files and (vids or any(os.path.normcase(p).startswith(r) for r in okroots))]   # 資料夾讀得到、檔案不在了才拿掉
             if gone and not self.stop:
                 for i in range(0, len(gone), 500):
                     g = gone[i:i + 500]; qm = ','.join('?' * len(g))
@@ -293,7 +302,7 @@ class Indexer(threading.Thread):
                 elif not h[3]:
                     need = [m for m in self.models if h[0] not in embs[m]]
                     if need: todo.append((p, sz, mt, h[0], need, False))
-            st.update(stage='embed', total=len(todo), gone=len(gone), n_files=len(files), msg=f'{len(files):,} 張照片，要算 {len(todo):,} 張'); self.emit(True)
+            st.update(stage='embed', total=len(todo), gone=len(gone), n_files=len(files), vids=vids, msg=f"{len(files):,} 張{'影片預覽圖' if vids else '照片'}，要算 {len(todo):,} 張"); self.emit(True)
             M = {m: self.W.models.get(m) for m in self.models} if todo else {}
             want = max([getattr(x, 'size', 224) for x in M.values()] + [TH]) if M else TH
             B = 8; t0 = time.time(); n0 = 0
@@ -306,6 +315,7 @@ class Indexer(threading.Thread):
                     if self.stop: break
                     R = list(pool.map(dec, todo[i:i + B * 4]))
                     for j in range(0, len(R), B):
+                        self.W.hold(st, self.emit, lambda: self.stop)
                         if self.stop: break
                         chunk = R[j:j + B]; good = []
                         for it, im, w, h, th in chunk:
@@ -315,7 +325,7 @@ class Indexer(threading.Thread):
                                 if iid is None: db.x('INSERT OR REPLACE INTO img(path,size,mtime,w,h,bad,t) VALUES(?,?,?,?,?,1,?)', (p, sz, mt, 0, 0, time.time()))
                                 else: db.x('UPDATE img SET size=?, mtime=?, bad=1 WHERE id=?', (sz, mt, iid))
                                 continue
-                            if iid is None: iid = db.x('INSERT OR REPLACE INTO img(path,size,mtime,w,h,bad,t) VALUES(?,?,?,?,?,0,?)', (p, sz, mt, w, h, time.time())).lastrowid
+                            if iid is None: iid = db.x('INSERT OR REPLACE INTO img(path,size,mtime,w,h,bad,t,vid,vt,taken) VALUES(?,?,?,?,?,0,?,?,?,?)', (p, sz, mt, w, h, time.time(), *(vm.get(p) or (None, None)), 0 if p in vm else None)).lastrowid
                             elif fresh:
                                 db.x('UPDATE img SET size=?, mtime=?, w=?, h=?, bad=0 WHERE id=?', (sz, mt, w, h, iid)); db.x('DELETE FROM emb WHERE img=?', (iid,)); db.x('DELETE FROM face WHERE img=?', (iid,)); db.x('DELETE FROM facedone WHERE img=?', (iid,))
                             if th: db.x('INSERT OR REPLACE INTO t.th(img, jpg) VALUES(?,?)', (iid, th))
@@ -414,10 +424,11 @@ class FaceJob(threading.Thread):
     def run(self):
         st = self.st; db = self.W.db
         try:
-            todo = db.q('SELECT id, path FROM img WHERE bad=0 AND id NOT IN (SELECT img FROM facedone) ORDER BY id')
+            todo = db.q('SELECT id, path FROM img WHERE bad=0 AND vid IS NULL AND id NOT IN (SELECT img FROM facedone) ORDER BY id')
             st['total'] = len(todo); self.emit(True); t0 = time.time()
             F = self.W.models.get('buffalo_l') if todo else None
             for k, (iid, p) in enumerate(todo):
+                self.W.hold(st, self.emit, lambda: self.stop)
                 if self.stop: break
                 n = 0
                 try:
@@ -455,6 +466,11 @@ class Worker:
         ids = np.array([r[0] for r in R], dtype=np.int64); Mx = np.frombuffer(b''.join(r[1] for r in R), dtype=np.float16).reshape(len(R), -1)
         self.mat[model] = (n, ids, Mx); return ids, Mx
 
+    def vmask(self):
+        n = self.db.q('SELECT COUNT(*), MAX(id) FROM img WHERE vid IS NOT NULL')[0]; c = self.mat.get('#vid')
+        if c and c[0] == n: return c[1]
+        a = np.array([r[0] for r in self.db.q('SELECT id FROM img WHERE vid IS NOT NULL')], dtype=np.int64); self.mat['#vid'] = (n, a); return a
+
     def meta(self):
         """每張照片的路徑（小寫）、拍攝時間：「混合找」加分用（快取到索引變了為止）."""
         n = self.db.q('SELECT COUNT(*), MAX(id), COUNT(taken) FROM img')[0]; c = self.mat.get('#meta')
@@ -478,26 +494,34 @@ class Worker:
             if r_: S[j] += sp * ((1.0 if w else 0) + (0.6 if len(r_) > (1 if w else 0) else 0)); why[i] = '・'.join(r_)
         return why
 
-    def _top(self, model, q, k, exclude=None, folder=None, boost=None):
+    def _top(self, model, q, k, exclude=None, folder=None, boost=None, only=None, kind='photo'):
         ids, Mx = self.matrix(model)
         if not len(ids): return []
         q = q.astype(np.float32); S = np.empty(len(ids), dtype=np.float32)
         for i in range(0, len(ids), 50000): S[i:i + 50000] = Mx[i:i + 50000].astype(np.float32) @ q
         why = self._boost(ids, S, boost) if boost else {}
         if exclude is not None: S[ids == exclude] = -9
-        k2 = min(len(ids), k * (4 if folder else 1)); top = np.argpartition(-S, k2 - 1)[:k2]; top = top[np.argsort(-S[top])]
+        if only is not None: S[~np.isin(ids, np.array(sorted(only), dtype=np.int64))] = -9      # V0.7.20 只在某個人的照片裡找
+        if kind != 'all':                                                      # 照片／影片分開找
+            D = self.vmask()
+            mk = np.isin(ids, D) if len(D) else np.zeros(len(ids), bool)
+            S[mk if kind == 'photo' else ~mk] = -9
+        k2 = min(len(ids), k * (6 if folder or kind != 'photo' else 1)); top = np.argpartition(-S, k2 - 1)[:k2]; top = top[np.argsort(-S[top])]
         out_ = []; qm = ','.join('?' * len(top))
-        P = {r[0]: (r[1], r[2], r[3]) for r in self.db.q(f'SELECT id, path, w, h FROM img WHERE id IN ({qm})', [int(ids[t]) for t in top])} if len(top) <= 900 else {}
+        P = {r[0]: (r[1], r[2], r[3], r[4], r[5]) for r in self.db.q(f'SELECT id, path, w, h, vid, vt FROM img WHERE id IN ({qm})', [int(ids[t]) for t in top])} if len(top) <= 900 else {}
         if not P:
             for i in range(0, len(top), 900):
                 tt = [int(ids[t]) for t in top[i:i + 900]]
-                P.update({r[0]: (r[1], r[2], r[3]) for r in self.db.q(f"SELECT id, path, w, h FROM img WHERE id IN ({','.join('?' * len(tt))})", tt)})
-        fn = os.path.normcase(os.path.normpath(folder)).rstrip('\\/') + os.sep if folder else None
+                P.update({r[0]: (r[1], r[2], r[3], r[4], r[5]) for r in self.db.q(f"SELECT id, path, w, h, vid, vt FROM img WHERE id IN ({','.join('?' * len(tt))})", tt)})
+        fn = os.path.normcase(os.path.normpath(folder)).rstrip('\\/') + os.sep if folder else None; seen = set()
         for t in top:
             i = int(ids[t]); p = P.get(i)
             if not p or S[t] <= -5: continue
             if fn and not os.path.normcase(p[0]).startswith(fn): continue
-            out_.append({'id': i, 'p': p[0], 's': round(float(S[t]), 4), 'w': p[1], 'h': p[2], **({'why': why[i]} if i in why else {})})
+            if p[3]:                                                            # 影片：同一部只列最像的那一格
+                if p[3] in seen: continue
+                seen.add(p[3])
+            out_.append({'id': i, 'p': p[3] or p[0], 's': round(float(S[t]), 4), 'w': p[1], 'h': p[2], **({'why': why[i]} if i in why else {}), **({'vt': p[4], 'frame': p[0]} if p[3] else {})})
             if len(out_) >= k: break
         return out_
 
@@ -513,7 +537,7 @@ class Worker:
 
     def op_index(self, r):
         if self.idx and self.idx.is_alive(): return {'ok': False, 'message': '已經在建索引了'}
-        self.idx = Indexer(self, r.get('folders') or [], r.get('models') or ['fake']); self.idx.start(); return {'message': '開始建索引'}
+        self.idx = Indexer(self, r.get('folders') or [], r.get('models') or ['fake'], r.get('items')); self.idx.start(); return {'message': '開始建索引' + ('（影片預覽圖）' if r.get('items') is not None else '')}
 
     def op_index_stop(self, r):
         if self.idx and self.idx.is_alive(): self.idx.stop = True
@@ -535,7 +559,8 @@ class Worker:
             else:
                 tq = time.time(); q = mod.embed_text(r.get('text') or '', bool(r.get('raw')), r.get('prefix'))
                 if r.get('neg'): q = l2((q - 0.5 * mod.embed_text(r['neg']))[None])[0]
-            res[m] = {'rows': self._top(m, q, k, ex, r.get('folder'), r.get('boost')), 'n': int(len(self.matrix(m)[0])), 'provider': getattr(mod, 'provider', '')}
+            only = {x[0] for x in self.db.q('SELECT DISTINCT img FROM face WHERE person=?', (int(r['pid']),))} if r.get('pid') else None
+            res[m] = {'rows': self._top(m, q, k, ex, r.get('folder'), r.get('boost'), only, r.get('kind') or 'photo'), 'n': int(len(self.matrix(m)[0])), 'provider': getattr(mod, 'provider', '')}
         return {'res': res, 'ms': round((time.time() - t0) * 1000)}
 
     def op_bench(self, r):
@@ -631,6 +656,17 @@ class Worker:
         self.db.commit(); return {'n': len(B)}
 
     def op_unload(self, r): self.models.unload(); return {}
+
+    paused = ''
+
+    def hold(self, st, emit, stopped):
+        """V0.7.20 讓路：SortCut 說顯示卡／硬碟在忙（轉檔中）→ 建索引、找臉先等."""
+        while self.paused and not stopped():
+            if st.get('hold') != self.paused: st['hold'] = self.paused; emit(True)
+            time.sleep(2)
+        if st.get('hold'): st['hold'] = ''; emit(True)
+
+    def op_pause(self, r): self.paused = str(r.get('why') or ''); return {}
 
     def handle(self, r):
         self.last = time.time()

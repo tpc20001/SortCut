@@ -709,8 +709,9 @@ class WebServer:
         if a == 'cpu': E.cfg.set('ai_cpu', bool(d.get('v'))); AI.shutdown(E); return jresp({'ok': True})
         if a in ('auto', 'mix'): E.cfg.set('ai_' + a, bool(d.get('v'))); AI.start_auto(E); return jresp({'ok': True})
         if a == 'index': return jresp(AI.index(E))
+        if a == 'index_vid': return jresp(AI.index_videos(E))
         if a == 'stop': return jresp(AI.index_stop(E))
-        if a == 'search': return jresp(AI.search(E, text=d.get('q', ''), iid=d.get('img'), b64=d.get('b64', ''), k=d.get('k') or 200, models_=d.get('models')))
+        if a == 'search': return jresp(AI.search(E, text=d.get('q', ''), iid=d.get('img'), b64=d.get('b64', ''), k=d.get('k') or 200, models_=d.get('models'), kind=d.get('kind') or 'photo', **({'pid': int(d['pid'])} if d.get('pid') else {})))
         if a == 'bench': return jresp(AI.bench(E))
         if a == 'faces':
             if not AI.have_model(E, AI.FACE[0]): r = AI.download(E, AI.FACE[0]); r['message'] = r.get('message', '') + '；下載好再按一次'; return jresp(r)

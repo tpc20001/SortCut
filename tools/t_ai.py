@@ -61,6 +61,21 @@ def main():
         time.sleep(0.1)
     rows = A.search(e, text='聖誕節', k=60)['res']['fake']['rows']; top2 = {os.path.basename(x['p']): x.get('why') for x in rows if x.get('why')}
     assert set(top2) == {'christmas_party.jpg', 'IMG_0001.jpg'} and 'christmas' in top2['christmas_party.jpg'] and '2023/12/24' in top2['IMG_0001.jpg'], rows
+    # 🎞 影片：預覽圖當影片的格子；同一部只列一次、照片／影片分開找
+    vd = os.path.join(T, 'thumbs', '1'); os.makedirs(vd)
+    for i in range(1, 6): Image.new('RGB', (80, 45), (240, 10, 10) if i == 3 else (10, 10, 10)).save(os.path.join(vd, f's{i:04d}.jpg'))
+    vd2 = os.path.join(T, 'thumbs', '2'); os.makedirs(vd2); Image.new('RGB', (80, 45), (250, 0, 0)).save(os.path.join(vd2, 's0001.jpg'))
+    it = [[os.path.join(vd, f's{i:04d}.jpg'), 'X:/v/movie.mp4', (i - 1) * 2] for i in range(1, 6)] + [[os.path.join(vd2, 's0001.jpg'), 'X:/v/red.mp4', 0]]
+    A._G(e)['ev'].pop('index', None); r = A.worker(e).call('index', folders=[], models=['fake'], items=it); assert r['ok'], r
+    for _ in range(300):
+        ix = A.state(e)['index']
+        if ix and not ix.get('run') and ix.get('stage') == 'done': break
+        time.sleep(0.1)
+    assert ix['done'] == 6, ix
+    rows = A.search(e, text='紅', kind='video', k=10)['res']['fake']['rows']
+    assert [x['p'] for x in rows] == ['X:/v/red.mp4', 'X:/v/movie.mp4'] and rows[1]['vt'] == 4, rows
+    assert all('X:/v/' not in x['p'] for x in A.search(e, text='紅', k=200)['res']['fake']['rows']), '找照片不能混進影片'
+    assert A.state(e)['n_vid'] == 2
     b = A.bench(e, ['fake'], n=8); assert b['ok'] and b['rows'][0].get('img_s'), b
     A.shutdown(e)
     # 人臉分人（不用模型：直接放假的臉特徵）：3 個人、各 4 張臉，加一點雜訊 → 要分成 3 個；取名一樣 → 合併
