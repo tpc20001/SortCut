@@ -4479,11 +4479,13 @@ class Engine:
         v10 = bool(info) and '10' in str((info or {}).get('pix') or '')
         use_gpu = not cpu and (want == 'gpu' or (want == 'auto' and g.get('ok')))
         if use_gpu and g.get('ok'):
-            v = ['-c:v', 'hevc_nvenc', '-preset', g.get('preset') or 'p5']
-            v += (['-tune', 'hq', '-rc', 'vbr', '-cq', str(q), '-b:v', '0', '-spatial_aq', '1', '-temporal_aq', '1', '-rc-lookahead', '32'] if g.get('aq') else ['-rc', 'vbr', '-cq', str(q), '-b:v', '0'])
+            fast = bool(self.cfg.get('cv_fast'))                                 # V0.6.98 ⚡ 速度優先：p3、不 lookahead（只留 spatial AQ）
+            v = ['-c:v', 'hevc_nvenc', '-preset', 'p3' if fast else (g.get('preset') or 'p5')]
+            if fast: v += ['-rc', 'vbr', '-cq', str(q), '-b:v', '0'] + (['-spatial_aq', '1'] if g.get('aq') else [])
+            else: v += (['-tune', 'hq', '-rc', 'vbr', '-cq', str(q), '-b:v', '0', '-spatial_aq', '1', '-temporal_aq', '1', '-rc-lookahead', '32'] if g.get('aq') else ['-rc', 'vbr', '-cq', str(q), '-b:v', '0'])
             if cap: v += ['-maxrate', str(cap), '-bufsize', str(cap * 2)]
             v += ['-pix_fmt', 'p010le', '-profile:v', 'main10'] if v10 else ['-pix_fmt', 'yuv420p', '-profile:v', 'main']
-            return {'ff': g.get('ff') or self.ff, 'pre': ['-hwaccel', 'cuda'], 'v': v + ['-tag:v', 'hvc1'], 'name': '顯示卡 NVENC' + (f'（上限 {cap / 1e6:.1f} Mbps）' if cap else '')}
+            return {'ff': g.get('ff') or self.ff, 'pre': ['-hwaccel', 'cuda'], 'v': v + ['-tag:v', 'hvc1'], 'name': '顯示卡 NVENC' + ('⚡速度優先' if fast else '') + (f'（上限 {cap / 1e6:.1f} Mbps）' if cap else '')}
         xp = 'log-level=error' + (f':vbv-maxrate={cap // 1000}:vbv-bufsize={cap * 2 // 1000}' if cap else '')
         v = ['-c:v', 'libx265', '-preset', 'medium', '-crf', str(q), '-pix_fmt', 'yuv420p10le' if v10 else 'yuv420p', '-x265-params', xp, '-tag:v', 'hvc1']
         return {'ff': self.ff, 'pre': [], 'v': v, 'name': 'CPU x265' + ('（顯示卡失敗改用）' if cpu else ('（顯示卡不能用）' if want == 'gpu' else '')) + (f'（上限 {cap / 1e6:.1f} Mbps）' if cap else '')}
