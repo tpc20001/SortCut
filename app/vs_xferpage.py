@@ -287,7 +287,7 @@ class XferPage(QWidget):
         self.aft = QComboBox()
         for k_, n_ in (('', '全部做完後：不動'), ('sleep', '全部做完後：😴 睡眠'), ('off', '全部做完後：⏻ 關機（60 秒後）')): self.aft.addItem(n_, k_)
         self.aft.activated.connect(lambda _i: self.win.msg(self.XF.set_after(self.E, self.aft.currentData()).get('message', ''), 3000))
-        o.addWidget(QLabel('　')); o.addWidget(self.aft)
+        o.addStretch(1); o = QHBoxLayout(); dv.addLayout(o); o.addWidget(self.aft)   # V0.7.13 選項分兩排（一排塞不下）
         self.sch = QComboBox()                                                  # V0.7.03 🕑 時段
         for k_, n_ in (('', '🕑 全天'), ('22-8', '🕑 只在晚上 22～8'), ('0-7', '🕑 只在半夜 0～7'), ('9-18', '🕑 只在白天 9～18')): self.sch.addItem(n_, k_)
         self.sch.activated.connect(lambda _i: self.win.msg(self.XF.set_sched(self.E, self.sch.currentData()).get('message', ''), 3000)); o.addWidget(self.sch)
