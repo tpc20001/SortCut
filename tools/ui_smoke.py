@@ -138,6 +138,12 @@ def main():
         if moved:
             r_ = J.undo_last(P.E); print(f'  ↩ {r_}', flush=True)
             if not os.path.exists(src0): raise RuntimeError(f'JPG：復原這一批沒有搬回來 {r_}')
+        from PySide6.QtGui import QKeyEvent                                                                         # V0.6.96 ⌨ Backspace＝取消分類
+        from PySide6.QtCore import QEvent, Qt as Qt_
+        P.relist(keep=True) if hasattr(P, 'relist') else None; pump(1.0); P.step(-P.i); pump(0.5); f0 = P.ids[P.i]
+        if (P.it.get(f0) or {}).get('cat'):
+            P.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt_.Key_Backspace, Qt_.NoModifier)); pump(0.3)
+            if (P.it.get(f0) or {}).get('cat'): raise RuntimeError('JPG：Backspace 沒有取消分類')
     step('🖼 JPG 圖片快速分類', jpg)
     def bdc():                                                                  # V0.6.77 🔁 兩邊比對
         import vs_bdcmp as BD

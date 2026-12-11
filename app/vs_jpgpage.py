@@ -332,15 +332,24 @@ class JpgPage(QWidget):
         def show(p):
             r = J.dirs(p); L.clear()
             if not r.get('ok'): lab.setText('⚠ ' + str(r.get('message'))); r = J.dirs('')
-            st['p'] = r['path']; st['up'] = r['up']; lab.setText(('📁 ' + r['path']) if r['path'] else '💽 選硬碟（雙擊打開）')
+            st['p'] = r['path']; st['up'] = r['up']; lab.setText(('📁 ' + r['path']) if r['path'] else '💽 選硬碟（雙擊打開）；🕘 最近用過的雙擊直接用')
+            if not r['path']:                                                    # V0.6.96 🕘 最近用過的 10 個
+                for rp in (self.E.cfg.get('jpg_recent') if self.E is not None else None) or []:
+                    if os.path.isdir(rp): it = QListWidgetItem('🕘 ' + rp); it.setData(Qt.UserRole, rp); it.setData(Qt.UserRole + 1, 1); L.addItem(it)
             for d_ in r['dirs']:
                 it = QListWidgetItem(('📁 ' if r['path'] else '💽 ') + d_['n']); it.setData(Qt.UserRole, d_['p']); L.addItem(it)
             b_up.setEnabled(bool(r['path'])); b_use.setEnabled(bool(r['path'])); b_use.setText(f'✔ 選這個（含 {len(r["dirs"])} 個子資料夾）' if r['path'] else '✔ 選這個資料夾')
 
-        L.itemDoubleClicked.connect(lambda it: show(it.data(Qt.UserRole))); b_up.clicked.connect(lambda: show(st['up']))
+        def dbl(it):
+            if it.data(Qt.UserRole + 1): st['p'] = it.data(Qt.UserRole); d.accept()
+            else: show(it.data(Qt.UserRole))
+        L.itemDoubleClicked.connect(dbl); b_up.clicked.connect(lambda: show(st['up']))
         b_use.clicked.connect(d.accept)
         show(self._cfg().get('folder') or '')
         if d.exec() and st['p']:
+            if self.E is not None:
+                try: self.E.cfg.set('jpg_recent', [st['p']] + [x for x in (self.E.cfg.get('jpg_recent') or []) if x != st['p']][:9])
+                except Exception: pass
             self._cfg(folder=st['p'], i=0); self._dirt(st['p']); self.start()
 
     def start(self):
@@ -494,6 +503,21 @@ class JpgPage(QWidget):
         if t and t in '0123456789':
             j = 9 if t == '0' else int(t) - 1
             if j < len(self.cats): return self.tag(self.cats[j]['id'])
+        if k == Qt.Key_Delete:                                                  # V0.6.96 ⌨ Delete＝分到「刪除」那一類
+            c = next((c for c in self.cats if str(c['name']).strip().lower() in ('delete', 'del', '刪除', '删除', '要刪的', '垃圾')), None)
+            if c: return self.tag(c['id'])
+            return self.win.msg('沒有叫「刪除」的分類（先在分類 ⚙ 新增一個）', 4000)
+        if k == Qt.Key_Backspace and self.ids:                                  # 取消這張的分類
+            fid = self.ids[self.i]
+            if (self.it.get(fid) or {}).get('cat'):
+                self.E.vc.tag(fid, 0); self.it[fid]['cat'] = 0; self.win.msg('取消這張的分類', 2500)
+                try: self._show()
+                except Exception: self.update()
+            return
+        if k == Qt.Key_Home and self.ids: return self.step(-self.i)
+        if k == Qt.Key_End and self.ids: return self.step(len(self.ids) - 1 - self.i)
+        if t == '?' or k == Qt.Key_F1:
+            return QMessageBox.information(self, '⌨ 快捷鍵', '1～9、0：分到第 1～10 類（記下、跳下一張）\n← →：上一張／下一張（空白鍵＝下一張）\nDelete：分到「刪除」那一類\nBackspace：取消這張的分類\nHome／End：第一張／最後一張\n? 或 F1：這個說明')
         super().keyPressEvent(e)
 
     def showEvent(self, e):

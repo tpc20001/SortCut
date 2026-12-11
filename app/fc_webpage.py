@@ -235,7 +235,11 @@ async function rJpg(again){
   jpDirT();jpCats();jpPend();
   document.onkeydown=e=>{if(!$('#jpf')||e.target.closest('input,select,textarea')||$('#jpdd').style.display!=='none')return;
     if(e.key==='ArrowLeft'){e.preventDefault();return jpStep(-1)}if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();return jpStep(1)}
-    if(/^[0-9]$/.test(e.key)){const k=e.key==='0'?9:+e.key-1;if(JS.cats[k]){e.preventDefault();jpTag(JS.cats[k].id)}}};
+    if(/^[0-9]$/.test(e.key)){const k=e.key==='0'?9:+e.key-1;if(JS.cats[k]){e.preventDefault();jpTag(JS.cats[k].id)}}
+    if(e.key==='Delete'){e.preventDefault();const c=JS.cats.find(c=>/^(delete|del|刪除|删除|要刪的|垃圾)$/i.test(String(c.name).trim()));return c?jpTag(c.id):toast('沒有叫「刪除」的分類（先在分類 ⚙ 新增一個）')}   // V0.6.96 ⌨
+    if(e.key==='Backspace'){e.preventDefault();const id=JS.ids[JS.i];if(id&&JS.it[id]&&JS.it[id].cat){api('/api/jpg',{a:'tag',id,cat:0}).then(()=>{JS.it[id].cat=0;jpInfo();jpCats();toast('取消這張的分類')})}return}
+    if(e.key==='Home'){e.preventDefault();return jpStep(-JS.i)}if(e.key==='End'){e.preventDefault();return jpStep(JS.ids.length-1-JS.i)}
+    if(e.key==='?'||(e.key==='/'&&e.shiftKey)){e.preventDefault();return alert('⌨ 快捷鍵\n\n1～9、0：分到第 1～10 類（記下、跳下一張）\n← →：上一張／下一張（空白鍵＝下一張）\nDelete：分到「刪除」那一類\nBackspace：取消這張的分類\nHome／End：第一張／最後一張\n?：這個說明')}};
   const st=$('#jps');let sx=null,sy=0;st.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY},{passive:true});
   st.addEventListener('touchend',e=>{if(sx==null)return;const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;sx=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.3)jpStep(dx<0?1:-1)},{passive:true});
   st.onclick=e=>{const c=e.target.closest('.jpc');if(!c)return;const o=+c.dataset.o;if(o)jpStep(o>0?1:-1)};
@@ -247,9 +251,10 @@ async function jpPick(p,use){let dd=$('#jpdd');if(!dd){dd=document.createElement
   if(!j.ok){dd.innerHTML=`<div class="jpddb"><div>${esc(j.message||'讀不到')}</div><button class="pill" data-p="">💽 回到硬碟清單</button></div>`}
   else dd.innerHTML=`<div class="jpddb"><div class="jpddh"><b>${j.path?'📁 '+esc(j.path):'💽 選硬碟'}</b><span class="grow"></span><button class="pill" data-x="1">✕</button></div>
     ${j.path?`<div class="row" style="gap:6px;margin:6px 0"><button class="pill" data-p="${esc(j.up)}">⬆ 上一層</button><span class="grow"></span><button class="pill acc" data-use="${esc(j.path)}">✔ 選這個（含 ${j.dirs.length} 個子資料夾）</button></div>`:''}
+    ${!j.path&&(LS.get('jpRecent',[])||[]).length?`<div class="mu" style="margin:6px 0 2px">🕘 最近用過</div><div class="jpddl" style="max-height:30vh">${LS.get('jpRecent',[]).map(r=>`<button data-use="${esc(r)}" title="${esc(r)}">🕘 ${esc(r)}</button>`).join('')}</div><div class="mu" style="margin:6px 0 2px">💽 硬碟</div>`:''}
     <div class="jpddl">${j.dirs.map(d=>`<button data-p="${esc(d.p)}">${j.path?'📁':'💽'} ${esc(d.n)}</button>`).join('')||'<div class="mu" style="padding:10px">這裡沒有子資料夾</div>'}</div></div>`;
   dd.onclick=e=>{const b=e.target.closest('button');if(e.target===dd||(b&&b.dataset.x)){dd.style.display='none';return}if(!b)return;
-    if(b.dataset.use!=null){dd.style.display='none';if(use)return use(b.dataset.use);JP.folder=b.dataset.use;JP.i=0;jpSave();jpDirT();return jpGo()}
+    if(b.dataset.use!=null){dd.style.display='none';try{const R=[b.dataset.use,...(LS.get('jpRecent',[])||[]).filter(x=>x!==b.dataset.use)].slice(0,10);LS.set('jpRecent',R)}catch(_){}if(use)return use(b.dataset.use);JP.folder=b.dataset.use;JP.i=0;jpSave();jpDirT();return jpGo()}
     if(b.dataset.p!=null)jpPick(b.dataset.p,use)}}
 async function jpGo(){if(!JP.folder)return jpPick('');JP.fl=$('#jpfl').value;JP.i=0;jpSave();const r=await api('/api/jpg',{a:'load',folder:JP.folder,flt:JP.fl});
   if(!r.ok)return toast(r.message||'不行');JS.load=true;$('#jpmsg').textContent='⏳ '+r.message;$('#jpe')&&($('#jpe').textContent='讀圖片中…')}
