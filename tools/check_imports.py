@@ -18,6 +18,7 @@ def main():
     local = {os.path.basename(p)[:-3] for p in glob.glob(os.path.join(KIT, 'app', '*.py'))}
     ok = deps | local | KNOWN | OPTIONAL; bad = []
     for p in sorted(glob.glob(os.path.join(KIT, 'app', '*.py'))):
+        if os.path.basename(p) == 'vs_ai_worker.py': continue                    # V0.7.18 用 Data\ai\py 那份獨立的 Python 跑，不是 EXE
         for n in ast.walk(ast.parse(open(p, encoding='utf-8').read())):
             ms = [a.name for a in n.names] if isinstance(n, ast.Import) else ([n.module] if isinstance(n, ast.ImportFrom) and n.module and n.level == 0 else [])
             bad += [f'{os.path.basename(p)}:{n.lineno} import {m}' for m in ms if m.split('.')[0] not in ok]

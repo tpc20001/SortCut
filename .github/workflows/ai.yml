@@ -1,0 +1,23 @@
+# 🧠 AI 找照片：在 Windows 雲端真的跑一次（一鍵安裝 → 下載模型 → 建索引 → 中文找照片）. 改到 AI 的程式才跑，也可以手動按.
+name: AI test
+on:
+  push:
+    branches: [main]
+    paths: ['app/vs_ai.py', 'app/vs_ai_worker.py', 'tools/t_ai_real.py', '.github/workflows/ai.yml']
+  workflow_dispatch:
+    inputs:
+      models: { description: '模型（空白分開）', default: 'nllb-clip-base-siglip__v1 ViT-B-32__openai' }
+jobs:
+  ai:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: python -m pip install pillow
+      - name: 真的跑
+        shell: bash
+        run: python tools/t_ai_real.py "$RUNNER_TEMP/ai" ${{ github.event.inputs.models || 'nllb-clip-base-siglip__v1 ViT-B-32__openai' }}

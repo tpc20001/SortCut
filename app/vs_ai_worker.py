@@ -1,0 +1,478 @@
+"""🧠 AI 工人（V0.7.18）：用 Data\\ai\\py 那份獨立的 Python 跑（不是 SortCut 本身）。
+需要 numpy、pillow；真的模型另外要 onnxruntime(-directml)、tokenizers。SortCut 用一行一個 JSON 跟它講話：
+  進：{"id": 1, "op": "search", ...}      出：{"id": 1, "ok": true, ...}；進度是 {"ev": "index", ...}
+資料：<data>\\ai.sqlite3（圖片清單、特徵）、<data>\\ai_th.sqlite3（縮圖）、<data>\\models\\<名字>\\（模型）。
+模型格式照 immich 放在 HuggingFace 的那種：config.json、visual/model.onnx＋preprocess_cfg.json、textual/model.onnx＋tokenizer.json。
+'fake' 模型＝測試用（平均顏色當特徵、「紅／綠／藍」當文字），不用下載任何東西。
+"""
+import sys, os, json, time, threading, sqlite3, io, traceback, string, base64, argparse
+from concurrent.futures import ThreadPoolExecutor
+
+IMG_EXT = ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff', '.jfif', '.heic', '.heif')
+SKIP_DIRS = {'$recycle.bin', 'system volume information', '.vsdata', '_vs_tmp', '_to_delete'}
+TH = 256
+_out_lock = threading.Lock()
+A = None; np = None; Image = None; ImageOps = None
+
+
+def out(o):
+    with _out_lock:
+        sys.stdout.write(json.dumps(o, ensure_ascii=False) + '\n'); sys.stdout.flush()
+
+
+def log(*a):
+    try: sys.stderr.write(time.strftime('%m-%d %H:%M:%S ') + ' '.join(str(x) for x in a) + '\n'); sys.stderr.flush()
+    except Exception: pass
+
+
+# ------------------------------------------------------------------ 資料庫
+class DB:
+    def __init__(self, d):
+        os.makedirs(d, exist_ok=True)
+        self.c = sqlite3.connect(os.path.join(d, 'ai.sqlite3'), check_same_thread=False, timeout=30); self.lock = threading.RLock()
+        c = self.c; c.execute('PRAGMA journal_mode=WAL'); c.execute('PRAGMA synchronous=NORMAL')
+        c.execute('ATTACH DATABASE ? AS t', (os.path.join(d, 'ai_th.sqlite3'),)); c.execute('PRAGMA t.journal_mode=WAL')
+        c.executescript('''
+CREATE TABLE IF NOT EXISTS img(id INTEGER PRIMARY KEY, path TEXT UNIQUE, size INTEGER, mtime REAL, w INTEGER, h INTEGER, bad INTEGER DEFAULT 0, t REAL);
+CREATE TABLE IF NOT EXISTS emb(img INTEGER, model TEXT, vec BLOB, PRIMARY KEY(img, model));
+CREATE INDEX IF NOT EXISTS emb_m ON emb(model);
+CREATE TABLE IF NOT EXISTS face(id INTEGER PRIMARY KEY, img INTEGER, x1 REAL, y1 REAL, x2 REAL, y2 REAL, score REAL, vec BLOB, person INTEGER DEFAULT 0, auto INTEGER DEFAULT 1);
+CREATE INDEX IF NOT EXISTS face_i ON face(img);
+CREATE INDEX IF NOT EXISTS face_p ON face(person);
+CREATE TABLE IF NOT EXISTS facedone(img INTEGER PRIMARY KEY, n INTEGER);
+CREATE TABLE IF NOT EXISTS person(id INTEGER PRIMARY KEY, name TEXT DEFAULT '', kind TEXT DEFAULT '', hidden INTEGER DEFAULT 0, cover INTEGER DEFAULT 0, t REAL);
+CREATE TABLE IF NOT EXISTS t.th(img INTEGER PRIMARY KEY, jpg BLOB);
+CREATE TABLE IF NOT EXISTS t.fth(face INTEGER PRIMARY KEY, jpg BLOB);
+''')
+        c.commit()
+
+    def q(self, sql, a=()):
+        with self.lock: return self.c.execute(sql, a).fetchall()
+
+    def x(self, sql, a=()):
+        with self.lock: cur = self.c.execute(sql, a); return cur
+
+    def many(self, sql, rows):
+        with self.lock: self.c.executemany(sql, rows)
+
+    def commit(self):
+        with self.lock: self.c.commit()
+
+
+# ------------------------------------------------------------------ 圖片
+def load_image(path, want=768):
+    """打開一張圖（JPEG 先用小倍率解，快很多）、照 EXIF 轉正 → (RGB 圖, 原圖寬, 原圖高)."""
+    im = Image.open(path); w0, h0 = im.size
+    try: im.draft('RGB', (want, want))
+    except Exception: pass
+    try: im = ImageOps.exif_transpose(im)
+    except Exception: pass
+    if im.mode != 'RGB': im = im.convert('RGB')
+    if max(im.size) > want * 2: im.thumbnail((want * 2, want * 2))
+    return im, w0, h0
+
+
+def thumb_bytes(im, size=TH):
+    t = im.copy(); t.thumbnail((size, size)); b = io.BytesIO(); t.save(b, 'JPEG', quality=74); return b.getvalue()
+
+
+def walk(folder):
+    st = [folder]
+    while st:
+        d = st.pop()
+        try: it = list(os.scandir(d))
+        except OSError: continue
+        for e in it:
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    if e.name.lower() not in SKIP_DIRS and not e.name.startswith('.'): st.append(e.path)
+                elif e.name.lower().endswith(IMG_EXT) and e.is_file(follow_symlinks=False):
+                    s = e.stat(); yield e.path, s.st_size, s.st_mtime
+            except OSError: pass
+
+
+def l2(v):
+    v = v.astype(np.float32); n = np.linalg.norm(v, axis=-1, keepdims=True); n[n == 0] = 1; return v / n
+
+
+# ------------------------------------------------------------------ 模型
+class Fake:
+    """測試用：圖片＝平均顏色（＋一點亮度），文字＝裡面有「紅 red／綠 green／藍 blue／亮 白／暗 黑」."""
+    dim = 4; size = 32; kind = 'fake'; provider = 'CPU'
+
+    def embed_images(self, ims):
+        V = []
+        for im in ims:
+            a = np.asarray(im.resize((8, 8)), dtype=np.float32).reshape(-1, 3).mean(0) / 255.0; V.append([a[0], a[1], a[2], a.mean() * 0.2])
+        return l2(np.array(V, dtype=np.float32))
+
+    def embed_text(self, s):
+        s = s.lower(); v = np.zeros(4, dtype=np.float32)
+        for k, i in (('紅', 0), ('red', 0), ('綠', 1), ('green', 1), ('藍', 2), ('blue', 2)):
+            if k in s: v[i] += 1
+        if '白' in s or '亮' in s or 'white' in s: v[:3] += 1
+        if not v.any(): v[:] = 1
+        return l2(v[None])[0]
+
+
+def make_session(path, threads=0):
+    import onnxruntime as ort
+    avail = ort.get_available_providers(); want = [p for p in ('DmlExecutionProvider', 'CUDAExecutionProvider') if p in avail and not A.cpu] + ['CPUExecutionProvider']
+    last = None
+    for i in range(len(want)):
+        try:
+            so = ort.SessionOptions(); so.log_severity_level = 3
+            if threads: so.intra_op_num_threads = threads
+            if want[i] == 'DmlExecutionProvider': so.enable_mem_pattern = False; so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+            s = ort.InferenceSession(path, sess_options=so, providers=want[i:]); log(f'載入 {path} → {s.get_providers()[0]}'); return s
+        except Exception as ex: last = ex; log(f'{want[i]} 載入 {os.path.basename(path)} 失敗：{ex}')
+    raise RuntimeError(f'載入不了 {path}：{last}')
+
+
+NPT = {'tensor(float)': 'float32', 'tensor(float16)': 'float16', 'tensor(uint8)': 'uint8', 'tensor(int32)': 'int32', 'tensor(int64)': 'int64'}
+_PUNCT = str.maketrans('', '', string.punctuation)
+
+
+class Clip:
+    """immich 格式的 CLIP／SigLIP：visual/model.onnx（圖 → 特徵）、textual/model.onnx＋tokenizer.json（字 → 特徵）."""
+    kind = 'clip'
+
+    def __init__(self, mdir, name):
+        self.dir = mdir; self.name = name; self.t_load = time.time()
+        self.cfg = json.load(open(os.path.join(mdir, 'config.json'), encoding='utf-8')) if os.path.exists(os.path.join(mdir, 'config.json')) else {}
+        pre = json.load(open(os.path.join(mdir, 'visual', 'preprocess_cfg.json'), encoding='utf-8'))
+        sz = pre.get('size', 224); self.size = int(sz[0] if isinstance(sz, (list, tuple)) else sz)
+        self.mean = np.array(pre.get('mean', [0.5, 0.5, 0.5]), dtype=np.float32); self.std = np.array(pre.get('std', [0.5, 0.5, 0.5]), dtype=np.float32)
+        self.resample = getattr(Image.Resampling, str(pre.get('interpolation', 'bicubic')).upper(), Image.Resampling.BICUBIC)
+        self.resize_mode = pre.get('resize_mode', 'shortest')
+        self.vis = make_session(os.path.join(mdir, 'visual', 'model.onnx')); i0 = self.vis.get_inputs()[0]
+        self.v_name = i0.name; self.v_dt = NPT.get(i0.type, 'float32'); self.v_u8 = self.v_dt == 'uint8'; sh = list(i0.shape)
+        self.v_cf = (not self.v_u8) or (len(sh) == 4 and sh[1] == 3)                 # 浮點的都是 NCHW；uint8 的看形狀
+        self.v_batch = not (len(sh) and isinstance(sh[0], int))                       # 第一維不是固定數字＝可以一次好幾張
+        self.provider = {'DmlExecutionProvider': 'DirectML（顯示卡）', 'CUDAExecutionProvider': 'CUDA（顯示卡）'}.get(self.vis.get_providers()[0], 'CPU')
+        self.txt = None; self.tok = None; self.dim = 0
+        log(f'{name}：圖 {self.size}px {self.resize_mode} 輸入 {i0.name} {i0.type} {sh}；輸出 {[(o.name, o.shape) for o in self.vis.get_outputs()]}；{self.provider}')
+
+    def _prep(self, im):
+        s = self.size
+        if self.resize_mode == 'squash': im = im.resize((s, s), resample=self.resample)
+        else:
+            w, h = im.size
+            im = im.resize((s, max(s, int(h / w * s))) if w < h else (max(s, int(w / h * s)), s), resample=self.resample)
+            l = int(im.size[0] / 2 - s / 2); u = int(im.size[1] / 2 - s / 2); im = im.crop((l, u, l + s, u + s))
+        a = np.asarray(im, dtype=np.uint8)
+        if self.v_u8: return a.transpose(2, 0, 1) if self.v_cf else a
+        f = a.astype(np.float32) / 255.0; f = (f - self.mean) / self.std
+        return f.transpose(2, 0, 1).astype(self.v_dt)
+
+    def _run_vis(self, X):
+        o = self.vis.run(None, {self.v_name: X})[0]; o = np.asarray(o, dtype=np.float32)
+        return o.reshape(X.shape[0], -1)
+
+    def embed_images(self, ims):
+        X = np.stack([self._prep(im) for im in ims])
+        if self.v_batch and len(ims) > 1:
+            try: return l2(self._run_vis(X))
+            except Exception as ex: log(f'{self.name} 一次多張不行（{str(ex)[:120]}）→ 改一張一張'); self.v_batch = False
+        return l2(np.concatenate([self._run_vis(X[i:i + 1]) for i in range(len(ims))]))
+
+    def _load_txt(self):
+        from tokenizers import Tokenizer
+        td = os.path.join(self.dir, 'textual'); tc = self.cfg.get('text_cfg') or {}
+        tk = json.load(open(os.path.join(td, 'tokenizer_config.json'), encoding='utf-8')) if os.path.exists(os.path.join(td, 'tokenizer_config.json')) else {}
+        tok = Tokenizer.from_file(os.path.join(td, 'tokenizer.json')); ctx = int(tc.get('context_length', 77)); pad = tk.get('pad_token')
+        if isinstance(pad, dict): pad = pad.get('content')
+        pid = tok.token_to_id(pad) if pad else None
+        if pid is None:
+            for pad in ('<pad>', '[PAD]', '<|endoftext|>', '!'):
+                pid = tok.token_to_id(pad)
+                if pid is not None: break
+        if pid is not None: tok.enable_padding(length=ctx, pad_token=pad, pad_id=pid)
+        tok.enable_truncation(max_length=ctx)
+        self.canon = ((tc.get('tokenizer_kwargs') or {}).get('clean') == 'canonicalize'); self.tok = tok
+        self.txt = make_session(os.path.join(td, 'model.onnx'), threads=4)
+        self.t_in = [(n.name, NPT.get(n.type, 'int32'), list(n.shape)) for n in self.txt.get_inputs()]
+        self.t_emb = None; meta = {}
+        try: meta = self.txt.get_modelmeta().custom_metadata_map or {}
+        except Exception: pass
+        if any(n == 'token_embeds' for n, _d, _s in self.t_in): self.t_emb = self._mapped(os.path.join(td, 'model.onnx'), meta.get('embedding'))
+        log(f'{self.name}：字 輸入 {self.t_in}；長度 {ctx}、pad {pad!r}={pid}、canonicalize={self.canon}、meta={list(meta)}')
+
+    @staticmethod
+    def _mapped(model_path, name):
+        """文字模型把「字 → 向量」那張表留在外面的檔案（immich 新格式）：照 ONNX 裡寫的位置讀出來."""
+        try: import onnx
+        except ImportError:
+            import subprocess
+            subprocess.run([sys.executable, '-m', 'pip', 'install', '--no-warn-script-location', '--disable-pip-version-check', '-q', 'onnx'], check=True); import onnx
+        ini = next(i for i in onnx.load(model_path, load_external_data=False).graph.initializer if i.name == name)
+        d = {e.key: e.value for e in ini.external_data}; dt = onnx.helper.tensor_dtype_to_np_dtype(ini.data_type)
+        return np.memmap(os.path.join(os.path.dirname(model_path), d['location']), dtype=dt, mode='r', offset=int(d.get('offset', 0)), shape=tuple(ini.dims))
+
+    def embed_text(self, s):
+        if self.txt is None: self._load_txt()
+        s = ' '.join(str(s).split())
+        if self.canon: s = s.translate(_PUNCT).lower()
+        if self.name.startswith('nllb'): s = ('zho_Hant' if any('一' <= ch <= '鿿' for ch in s) else 'eng_Latn') + s
+        e = self.tok.encode(s); feed = {}; ids = np.array([e.ids])
+        for n, dt, _sh in self.t_in:
+            if n == 'token_embeds': feed[n] = np.asarray(self.t_emb[ids[0]])[None]
+            elif 'mask' in n: feed[n] = np.array([e.attention_mask], dtype=dt)
+            elif 'type' in n: feed[n] = np.zeros_like(ids, dtype=dt)
+            else: feed[n] = ids.astype(dt)
+        o = np.asarray(self.txt.run(None, feed)[0], dtype=np.float32).reshape(1, -1)
+        return l2(o)[0]
+
+
+class Models:
+    def __init__(self, data): self.data = data; self.m = {}; self.used = {}; self.lock = threading.RLock()
+
+    def get(self, name):
+        with self.lock:
+            self.used[name] = time.time()
+            if name not in self.m:
+                t = time.time()
+                self.m[name] = Fake() if name == 'fake' else Clip(os.path.join(self.data, 'models', name), name)
+                self.m[name].load_s = round(time.time() - t, 1)
+            return self.m[name]
+
+    def unload_idle(self, sec=300):
+        with self.lock:
+            for k in [k for k, t in self.used.items() if time.time() - t > sec and k in self.m]:
+                log(f'{k} 閒了 {sec} 秒：從記憶體放掉'); self.m.pop(k, None)
+
+    def unload(self):
+        with self.lock: self.m.clear()
+
+
+# ------------------------------------------------------------------ 建索引
+class Indexer(threading.Thread):
+    def __init__(self, W, folders, models):
+        super().__init__(daemon=True, name='AiIndex'); self.W = W; self.folders = folders; self.models = models; self.stop = False
+        self.st = {'ev': 'index', 'run': True, 'stage': 'scan', 'done': 0, 'total': 0, 'err': 0, 'rate': 0.0, 'cur': '', 't0': time.time(), 'models': models, 'msg': '看有哪些照片…', 'scan_n': 0}
+
+    def emit(self, force=False):
+        if force or time.time() - getattr(self, '_te', 0) > 0.5: self._te = time.time(); out(dict(self.st))
+
+    def run(self):
+        st = self.st; db = self.W.db
+        try:
+            files = {}; okroots = []
+            for f in self.folders:
+                if not os.path.isdir(f): continue
+                okroots.append(os.path.normcase(os.path.normpath(f)).rstrip('\\/') + os.sep)
+                for p, sz, mt in walk(f):
+                    if self.stop: break
+                    files[p] = (sz, mt); st['scan_n'] = len(files); self.emit()
+            have = {r[0]: (r[1], r[2], r[3], r[4]) for r in db.q('SELECT path, id, size, mtime, bad FROM img')}
+            embs = {m: {r[0] for r in db.q('SELECT img FROM emb WHERE model=?', (m,))} for m in self.models}
+            gone = [v[0] for p, v in have.items() if p not in files and any(os.path.normcase(p).startswith(r) for r in okroots)]   # 資料夾讀得到、檔案不在了才拿掉
+            if gone and not self.stop:
+                for i in range(0, len(gone), 500):
+                    g = gone[i:i + 500]; qm = ','.join('?' * len(g))
+                    db.x(f'DELETE FROM emb WHERE img IN ({qm})', g); db.x(f'DELETE FROM t.th WHERE img IN ({qm})', g); db.x(f'DELETE FROM face WHERE img IN ({qm})', g); db.x(f'DELETE FROM facedone WHERE img IN ({qm})', g); db.x(f'DELETE FROM img WHERE id IN ({qm})', g)
+                db.commit(); self.W.mat.clear()
+            todo = []
+            for p, (sz, mt) in files.items():
+                h = have.get(p)
+                if h is None or h[1] != sz or abs((h[2] or 0) - mt) > 2: todo.append((p, sz, mt, h[0] if h else None, list(self.models), True))
+                elif not h[3]:
+                    need = [m for m in self.models if h[0] not in embs[m]]
+                    if need: todo.append((p, sz, mt, h[0], need, False))
+            st.update(stage='embed', total=len(todo), gone=len(gone), n_files=len(files), msg=f'{len(files):,} 張照片，要算 {len(todo):,} 張'); self.emit(True)
+            M = {m: self.W.models.get(m) for m in self.models} if todo else {}
+            want = max([getattr(x, 'size', 224) for x in M.values()] + [TH]) if M else TH
+            B = 8; t0 = time.time(); n0 = 0
+
+            def dec(it):
+                try: im, w, h = load_image(it[0], want); return it, im, w, h, thumb_bytes(im) if it[5] else None
+                except Exception as ex: return it, None, 0, 0, str(ex)[:100]
+            with ThreadPoolExecutor(4) as pool:
+                for i in range(0, len(todo), B * 4):
+                    if self.stop: break
+                    R = list(pool.map(dec, todo[i:i + B * 4]))
+                    for j in range(0, len(R), B):
+                        if self.stop: break
+                        chunk = R[j:j + B]; good = []
+                        for it, im, w, h, th in chunk:
+                            p, sz, mt, iid, need, fresh = it
+                            if im is None:
+                                st['err'] += 1
+                                if iid is None: db.x('INSERT OR REPLACE INTO img(path,size,mtime,w,h,bad,t) VALUES(?,?,?,?,?,1,?)', (p, sz, mt, 0, 0, time.time()))
+                                else: db.x('UPDATE img SET size=?, mtime=?, bad=1 WHERE id=?', (sz, mt, iid))
+                                continue
+                            if iid is None: iid = db.x('INSERT OR REPLACE INTO img(path,size,mtime,w,h,bad,t) VALUES(?,?,?,?,?,0,?)', (p, sz, mt, w, h, time.time())).lastrowid
+                            elif fresh:
+                                db.x('UPDATE img SET size=?, mtime=?, w=?, h=?, bad=0 WHERE id=?', (sz, mt, w, h, iid)); db.x('DELETE FROM emb WHERE img=?', (iid,)); db.x('DELETE FROM face WHERE img=?', (iid,)); db.x('DELETE FROM facedone WHERE img=?', (iid,))
+                            if th: db.x('INSERT OR REPLACE INTO t.th(img, jpg) VALUES(?,?)', (iid, th))
+                            good.append((iid, im, need))
+                        for m, mod in M.items():
+                            g = [(iid, im) for iid, im, need in good if m in need]
+                            if not g: continue
+                            V = mod.embed_images([im for _i, im in g]).astype(np.float16)
+                            db.many('INSERT OR REPLACE INTO emb(img, model, vec) VALUES(?,?,?)', [(iid, m, V[k].tobytes()) for k, (iid, _im) in enumerate(g)])
+                        db.commit(); st['done'] += len(chunk); st['cur'] = chunk[-1][0][0]
+                        el = time.time() - t0
+                        if el > 1: st['rate'] = round((st['done'] - n0) / el, 1); st['eta'] = round((st['total'] - st['done']) / st['rate']) if st['rate'] > 0 else None
+                        self.emit()
+            self.W.mat.clear()
+            st['msg'] = ('⏹ 停了' if self.stop else '✅ 索引好了') + f"：這次算了 {st['done']:,} 張" + (f"、讀不了 {st['err']:,} 張" if st['err'] else '') + (f"、拿掉不在的 {len(gone):,} 張" if gone else '') + f"（{time.time() - st['t0']:.0f} 秒）"
+        except Exception as ex:
+            st['msg'] = f'建索引出錯：{type(ex).__name__}: {ex}'; st['error'] = traceback.format_exc()[-1500:]; log(traceback.format_exc())
+        finally:
+            st['run'] = False; st['stage'] = 'done'; st['t1'] = time.time(); self.emit(True)
+
+
+# ------------------------------------------------------------------ 工人
+class Worker:
+    def __init__(self, data):
+        self.data = data; self.db = DB(data); self.models = Models(data); self.idx = None; self.mat = {}; self.last = time.time()
+
+    def matrix(self, model):
+        n = self.db.q('SELECT COUNT(*), MAX(rowid) FROM emb WHERE model=?', (model,))[0]; c = self.mat.get(model)
+        if c and c[0] == n: return c[1], c[2]
+        R = self.db.q('SELECT img, vec FROM emb WHERE model=?', (model,))
+        if not R: return np.zeros(0, dtype=np.int64), np.zeros((0, 1), dtype=np.float32)
+        ids = np.array([r[0] for r in R], dtype=np.int64); Mx = np.frombuffer(b''.join(r[1] for r in R), dtype=np.float16).reshape(len(R), -1)
+        self.mat[model] = (n, ids, Mx); return ids, Mx
+
+    def _top(self, model, q, k, exclude=None, folder=None):
+        ids, Mx = self.matrix(model)
+        if not len(ids): return []
+        q = q.astype(np.float32); S = np.empty(len(ids), dtype=np.float32)
+        for i in range(0, len(ids), 50000): S[i:i + 50000] = Mx[i:i + 50000].astype(np.float32) @ q
+        if exclude is not None: S[ids == exclude] = -9
+        k2 = min(len(ids), k * (4 if folder else 1)); top = np.argpartition(-S, k2 - 1)[:k2]; top = top[np.argsort(-S[top])]
+        out_ = []; qm = ','.join('?' * len(top))
+        P = {r[0]: (r[1], r[2], r[3]) for r in self.db.q(f'SELECT id, path, w, h FROM img WHERE id IN ({qm})', [int(ids[t]) for t in top])} if len(top) <= 900 else {}
+        if not P:
+            for i in range(0, len(top), 900):
+                tt = [int(ids[t]) for t in top[i:i + 900]]
+                P.update({r[0]: (r[1], r[2], r[3]) for r in self.db.q(f"SELECT id, path, w, h FROM img WHERE id IN ({','.join('?' * len(tt))})", tt)})
+        fn = os.path.normcase(os.path.normpath(folder)).rstrip('\\/') + os.sep if folder else None
+        for t in top:
+            i = int(ids[t]); p = P.get(i)
+            if not p or S[t] <= -5: continue
+            if fn and not os.path.normcase(p[0]).startswith(fn): continue
+            out_.append({'id': i, 'p': p[0], 's': round(float(S[t]), 4), 'w': p[1], 'h': p[2]})
+            if len(out_) >= k: break
+        return out_
+
+    def op_info(self, r):
+        o = {'py': sys.version.split()[0], 'numpy': np.__version__, 'pil': Image.__version__}
+        try: import onnxruntime as ort; o['ort'] = ort.__version__; o['providers'] = ort.get_available_providers()
+        except Exception as ex: o['ort'] = ''; o['ort_err'] = str(ex)[:300]
+        try: import tokenizers; o['tokenizers'] = tokenizers.__version__
+        except Exception as ex: o['tokenizers'] = ''; o['tok_err'] = str(ex)[:200]
+        o['loaded'] = {k: {'provider': getattr(m, 'provider', ''), 'size': getattr(m, 'size', 0)} for k, m in self.models.m.items()}
+        o['n_img'] = self.db.q('SELECT COUNT(*) FROM img WHERE bad=0')[0][0]
+        return o
+
+    def op_index(self, r):
+        if self.idx and self.idx.is_alive(): return {'ok': False, 'message': '已經在建索引了'}
+        self.idx = Indexer(self, r.get('folders') or [], r.get('models') or ['fake']); self.idx.start(); return {'message': '開始建索引'}
+
+    def op_index_stop(self, r):
+        if self.idx and self.idx.is_alive(): self.idx.stop = True
+        return {'message': '停止中…'}
+
+    def op_search(self, r):
+        k = int(r.get('k') or 200); res = {}; t0 = time.time()
+        for m in (r.get('models') or ['fake']):
+            mod = self.models.get(m); ex = None
+            if r.get('img'):                                                    # 以圖搜圖（索引裡的那張）；'id' 是指令編號，不能混
+                v = self.db.q('SELECT vec FROM emb WHERE img=? AND model=?', (int(r['img']), m))
+                if not v: res[m] = {'rows': [], 'message': '這張還沒算這個模型的特徵'}; continue
+                q = np.frombuffer(v[0][0], dtype=np.float16).astype(np.float32); ex = int(r['img'])
+            elif r.get('path') or r.get('b64'):
+                im = Image.open(io.BytesIO(base64.b64decode(r['b64']))) if r.get('b64') else Image.open(r['path'])
+                try: im = ImageOps.exif_transpose(im)
+                except Exception: pass
+                q = mod.embed_images([im.convert('RGB')])[0]
+            else:
+                tq = time.time(); q = mod.embed_text(r.get('text') or '')
+                if r.get('neg'): q = l2((q - 0.5 * mod.embed_text(r['neg']))[None])[0]
+            res[m] = {'rows': self._top(m, q, k, ex, r.get('folder')), 'n': int(len(self.matrix(m)[0])), 'provider': getattr(mod, 'provider', '')}
+        return {'res': res, 'ms': round((time.time() - t0) * 1000)}
+
+    def op_bench(self, r):
+        """每個模型：載入幾秒、每秒幾張、打一句話幾毫秒（用已經在索引裡的照片，最多 n 張）."""
+        n = int(r.get('n') or 32); P = [x[0] for x in self.db.q('SELECT path FROM img WHERE bad=0 ORDER BY id LIMIT ?', (n,))]; ims = []
+        for p in P:
+            try: ims.append(load_image(p, 768)[0])
+            except Exception: pass
+        if not ims: ims = [Image.new('RGB', (640, 480), (i * 7 % 255, 90, 160)) for i in range(n)]
+        outl = []
+        for m in (r.get('models') or []):
+            o = {'model': m}
+            try:
+                self.models.m.pop(m, None); t = time.time(); mod = self.models.get(m); o['load_s'] = round(time.time() - t, 1); mod.embed_images(ims[:2])
+                t = time.time(); c = 0
+                for i in range(0, len(ims), 8): mod.embed_images(ims[i:i + 8]); c += len(ims[i:i + 8])
+                o['img_s'] = round(c / max(1e-6, time.time() - t), 1); t = time.time(); mod.embed_text('一隻狗在草地上'); o['text_first_ms'] = round((time.time() - t) * 1000)
+                t = time.time(); mod.embed_text('聖誕節'); o['text_ms'] = round((time.time() - t) * 1000); o['provider'] = getattr(mod, 'provider', ''); o['dim'] = int(mod.embed_images(ims[:1]).shape[1]); o['size'] = getattr(mod, 'size', 0)
+            except Exception as ex: o['error'] = f'{type(ex).__name__}: {ex}'[:300]; log(traceback.format_exc())
+            outl.append(o)
+        return {'rows': outl, 'n': len(ims)}
+
+    def op_moved(self, r):
+        for i, p in (r.get('rows') or []):
+            try: self.db.x('UPDATE OR REPLACE img SET path=? WHERE id=?', (p, int(i)))
+            except Exception: pass
+        self.db.commit(); return {}
+
+    def op_forget(self, r):
+        """不找這個資料夾了：把它底下的索引拿掉."""
+        f = os.path.normcase(os.path.normpath(r.get('folder') or '')).rstrip('\\/') + os.sep
+        g = [x[0] for x in self.db.q('SELECT id, path FROM img') if os.path.normcase(x[1]).startswith(f)]
+        for i in range(0, len(g), 500):
+            c = g[i:i + 500]; qm = ','.join('?' * len(c))
+            for t in ('emb WHERE img', 't.th WHERE img', 'face WHERE img', 'facedone WHERE img', 'img WHERE id'): self.db.x(f'DELETE FROM {t} IN ({qm})', c)
+        self.db.commit(); self.mat.clear(); return {'n': len(g)}
+
+    def op_unload(self, r): self.models.unload(); return {}
+
+    def handle(self, r):
+        self.last = time.time()
+        try:
+            fn = getattr(self, 'op_' + str(r.get('op')), None)
+            if fn is None: o = {'ok': False, 'message': f"不認得的指令 {r.get('op')}"}
+            else: o = fn(r) or {}; o.setdefault('ok', True)
+        except Exception as ex:
+            log(traceback.format_exc()); o = {'ok': False, 'message': f'{type(ex).__name__}: {ex}'[:500]}
+        o['id'] = r.get('id'); out(o)
+
+
+def main():
+    global A, np, Image, ImageOps
+    ap = argparse.ArgumentParser(); ap.add_argument('--data', required=True); ap.add_argument('--cpu', action='store_true'); A = ap.parse_args()
+    for s in (sys.stdout, sys.stdin, sys.stderr):
+        try: s.reconfigure(encoding='utf-8', errors='replace')
+        except Exception: pass
+    try:
+        import numpy as np_; from PIL import Image as Im, ImageOps as IO_
+        np = np_; Image = Im; ImageOps = IO_; Image.MAX_IMAGE_PIXELS = None
+        try: import pillow_heif; pillow_heif.register_heif_opener()
+        except Exception: pass
+    except Exception as ex:
+        out({'ev': 'fatal', 'message': f'缺套件：{ex}'}); return 2
+    W = Worker(A.data); out({'ev': 'ready', **W.op_info({})})
+
+    def idle():
+        while True:
+            time.sleep(30)
+            if not (W.idx and W.idx.is_alive()): W.models.unload_idle(300)
+    threading.Thread(target=idle, daemon=True).start()
+    pool = ThreadPoolExecutor(2)                                                 # 建索引時也能同時回答搜尋
+    for line in sys.stdin:
+        line = line.strip()
+        if not line: continue
+        try: r = json.loads(line)
+        except Exception: continue
+        if r.get('op') == 'quit': break
+        pool.submit(W.handle, r)
+    if W.idx and W.idx.is_alive(): W.idx.stop = True; W.idx.join(20)
+    return 0
+
+
+if __name__ == '__main__': sys.exit(main())

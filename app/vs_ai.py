@@ -1,0 +1,373 @@
+"""🧠 AI 找照片（V0.7.18）：打字「聖誕節」「狗狗」就找到照片、以圖搜圖、一次分類.
+
+SortCut 本身不裝 AI 套件（熱更新不能加），所以：
+  ① 一鍵安裝：下載一份獨立的 Python 3.11（官方 embeddable zip）到 Data\\ai\\py，再用 pip 裝 onnxruntime-directml（顯示卡，不用 CUDA）、
+     numpy、pillow、tokenizers. 不會動到你電腦裡別的 Python／ComfyUI.
+  ② 模型：immich 放在 HuggingFace 的 CLIP／SigLIP（ONNX），多選、各自下載；「比一比」看哪個又快又準.
+  ③ vs_ai_worker.py 用那份 Python 跑（一行一個 JSON 講話），建索引（特徵存 Data\\ai\\ai.sqlite3）、搜尋.
+設定：ai_folders（要找的資料夾）、ai_models（用哪幾個模型）、ai_cpu（不用顯示卡）. 預設什麼都不做，按了才開始.
+"""
+import os, sys, json, time, threading, subprocess, zipfile, sqlite3, urllib.request, urllib.parse, shutil
+from pathlib import Path
+
+PY_VER = '3.11.9'
+PY_URL = f'https://www.python.org/ftp/python/{PY_VER}/python-{PY_VER}-embed-amd64.zip'
+GETPIP = 'https://bootstrap.pypa.io/get-pip.py'
+PKGS = ['numpy<2.3', 'pillow', 'onnxruntime-directml', 'tokenizers', 'pillow-heif', 'onnx']
+HF = ['https://huggingface.co', 'https://hf-mirror.com']
+NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
+LOWPRI = 0x00004000 if os.name == 'nt' else 0                                     # BELOW_NORMAL：建索引時電腦不卡
+
+# (名字, 顯示, 大約大小 MB, 語言, 等級, 說明)
+MODELS = [
+    ('nllb-clip-base-siglip__v1', 'NLLB-SigLIP 基本', 2030, '中英多語', '中', '★ 建議先用：中文直接打，準度好，1060 也跑得動'),
+    ('XLM-Roberta-Base-ViT-B-32__laion5b_s13b_b90k', 'XLM-R 基本 B/32', 1500, '中英多語', '小', '最快的多語模型；準度普通'),
+    ('ViT-B-16-SigLIP-i18n-256__webli', 'SigLIP 多語 B/16', 1480, '中英多語', '中', 'Google SigLIP 多語版'),
+    ('XLM-Roberta-Large-Vit-B-16Plus', 'XLM-R 大 B/16+', 1800, '中英多語', '大', 'immich 推薦的多語模型之一'),
+    ('nllb-clip-large-siglip__v1', 'NLLB-SigLIP 大', 3100, '中英多語', '大', '3060 推薦：多語最準的一批'),
+    ('ViT-SO400M-16-SigLIP2-384__webli', 'SigLIP2 SO400M 384', 4300, '多語', '特大', '3060（12GB）才用：最準、最慢'),
+    ('ViT-B-32__openai', 'OpenAI CLIP B/32', 610, '只有英文', '小', '最小最快；要打英文（dog、christmas）'),
+    ('ViT-L-14__openai', 'OpenAI CLIP L/14', 1710, '只有英文', '大', '英文準度高'),
+]
+INFO = {m[0]: m for m in MODELS}
+
+
+def _G(E):
+    G = E.__dict__.get('_aiG')
+    if G is None:
+        G = E.__dict__['_aiG'] = {'lock': threading.RLock(), 'inst': {'run': False, 'msg': ''}, 'dl': {}, 'ev': {}, 'w': None, 'bench': None}
+    return G
+
+
+def adir(E):
+    d = Path(E.data) / 'ai'; d.mkdir(parents=True, exist_ok=True); return d
+
+
+def py_exe(E):
+    o = E.cfg.get('ai_py') or ''                                                  # 測試／進階：指定別的 Python
+    if o: return o
+    p = adir(E) / 'py' / ('python.exe' if os.name == 'nt' else 'bin/python3')
+    return str(p) if p.exists() else ''
+
+
+def installed(E):
+    p = py_exe(E)
+    return bool(p) and (bool(E.cfg.get('ai_py')) or (adir(E) / 'py' / '.ok').exists())
+
+
+def _ctx():
+    try:
+        from vs_cloudupd import _ctx as c; return c()
+    except Exception:
+        import ssl; return ssl.create_default_context()
+
+
+def _get(url, dest, prog=None, timeout=60):
+    """下載（可以接著下載：.part 存著，斷了下次從斷的地方繼續）."""
+    dest = Path(dest); dest.parent.mkdir(parents=True, exist_ok=True); part = dest.with_name(dest.name + '.part')
+    have = part.stat().st_size if part.exists() else 0
+    h = {'User-Agent': 'SortCut'}
+    if have: h['Range'] = f'bytes={have}-'
+    with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout, context=_ctx()) as r:
+        if have and r.status != 206: have = 0                                     # 伺服器不給接著下載：重來
+        tot = have + int(r.headers.get('Content-Length') or 0)
+        with open(part, 'ab' if have else 'wb') as f:
+            n = have; t = 0
+            while True:
+                b = r.read(1 << 20)
+                if not b: break
+                f.write(b); n += len(b)
+                if prog and time.time() - t > 0.4: t = time.time(); prog(n, tot)
+    if prog: prog(n, tot)
+    os.replace(part, dest); return dest
+
+
+# ------------------------------------------------------------------ ① 安裝
+def install(E):
+    G = _G(E); S = G['inst']
+    if S.get('run'): return {'ok': False, 'message': '已經在安裝了'}
+    if os.name != 'nt' and not E.cfg.get('ai_py'): return {'ok': False, 'message': '只有 Windows 能一鍵安裝'}
+    S.clear(); S.update(run=True, step=0, msg='準備中…', t0=time.time(), err='')
+    threading.Thread(target=_install, args=(E,), name='AiInstall', daemon=True).start()
+    return {'ok': True, 'message': '開始安裝 AI 元件（約 300 MB，裝一次就好）'}
+
+
+def _install(E):
+    G = _G(E); S = G['inst']; d = adir(E); py = d / 'py'
+
+    def say(step, msg): S.update(step=step, msg=msg); E.log.w('🧠 ' + msg)
+    try:
+        if E.cfg.get('ai_py'): say(3, '用指定的 Python：' + E.cfg.get('ai_py'))
+        else:
+            if not (py / 'python.exe').exists():
+                say(1, f'⬇ 下載 Python {PY_VER}（約 11 MB）…')
+                z = _get(PY_URL, d / 'dl' / f'python-{PY_VER}-embed-amd64.zip', lambda n, t: S.update(msg=f'⬇ 下載 Python {n / 1e6:.1f}／{t / 1e6:.1f} MB'))
+                py.mkdir(parents=True, exist_ok=True)
+                with zipfile.ZipFile(z) as zf: zf.extractall(py)
+            for pth in py.glob('python*._pth'):                                     # 打開 site-packages（embeddable 版預設關著）
+                t = pth.read_text(encoding='utf-8', errors='ignore')
+                if 'import site' not in t.replace('#import site', ''): t = t.replace('#import site', 'import site')
+                if 'import site' not in t: t += '\nimport site\n'
+                if 'Lib\\site-packages' not in t: t = 'Lib\\site-packages\n' + t
+                pth.write_text(t, encoding='utf-8')
+            if not (py / 'Scripts' / 'pip.exe').exists() and not (py / 'Lib' / 'site-packages' / 'pip').exists():
+                say(2, '⬇ 下載 pip…'); gp = _get(GETPIP, d / 'dl' / 'get-pip.py')
+                _run(E, [str(py / 'python.exe'), str(gp), '--no-warn-script-location', '--disable-pip-version-check'], S, '裝 pip')
+        say(3, '⬇ 安裝 onnxruntime-directml、numpy、pillow、tokenizers（約 250 MB）…')
+        _run(E, [py_exe(E), '-m', 'pip', 'install', '--upgrade', '--no-warn-script-location', '--disable-pip-version-check', '--prefer-binary'] + PKGS, S, '安裝套件')
+        say(4, '🔎 檢查…')
+        r = subprocess.run([py_exe(E), '-c', 'import numpy, PIL, tokenizers, onnxruntime as o; print(o.__version__, ",".join(o.get_available_providers()))'],
+                           capture_output=True, text=True, timeout=300, creationflags=NO_WINDOW)
+        if r.returncode: raise RuntimeError('裝好了但載入失敗：' + (r.stderr or '')[-400:])
+        S['providers'] = r.stdout.strip()
+        if not E.cfg.get('ai_py'): (py / '.ok').write_text(time.strftime('%Y-%m-%d %H:%M:%S ') + r.stdout.strip(), encoding='utf-8')
+        gpu = 'Dml' in r.stdout
+        say(5, '✅ AI 元件裝好了（' + ('會用顯示卡 DirectML' if gpu else '這台只能用 CPU，會慢一點') + '）；下一步：下載一個模型')
+    except Exception as ex:
+        S['err'] = f'{type(ex).__name__}: {ex}'[-800:]; S['msg'] = '✖ 安裝失敗：' + S['err']; E.log.err('🧠 安裝 AI 元件')
+    finally:
+        S['run'] = False; S['t1'] = time.time()
+
+
+def _run(E, cmd, S, what):
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace', creationflags=NO_WINDOW)
+    tail = []
+    for line in p.stdout:
+        line = line.strip()
+        if not line: continue
+        tail = (tail + [line])[-30:]
+        if any(k in line for k in ('Collecting', 'Downloading', 'Installing', 'Successfully')): S['msg'] = f'{what}：{line[:140]}'
+    if p.wait(): raise RuntimeError(f'{what}失敗：' + ' | '.join(tail[-6:]))
+
+
+# ------------------------------------------------------------------ ② 模型
+def mdir(E, name): return adir(E) / 'models' / name
+
+
+def have_model(E, name): return name == 'fake' or (mdir(E, name) / '.ok').exists()
+
+
+def _files(name):
+    err = ''
+    for h in HF:
+        try:
+            u = f'{h}/api/models/immich-app/{urllib.parse.quote(name)}/tree/main?recursive=true'
+            with urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'SortCut'}), timeout=30, context=_ctx()) as r: L = json.loads(r.read().decode('utf-8'))
+            F = [(f['path'], int(f.get('size') or 0)) for f in L if f.get('type') == 'file']
+            F = [(p, z) for p, z in F if not any(x in p.lower() for x in ('rknpu', 'armnn', '/fp16/', 'openvino')) and not p.lower().endswith(('.md', '.gitattributes', '.rknn', '.armnn'))]
+            if F: return h, F
+        except Exception as ex: err = f'{h}：{type(ex).__name__}: {ex}'
+    raise RuntimeError('拿不到模型清單 ' + err)
+
+
+def download(E, name):
+    G = _G(E)
+    if name not in INFO: return {'ok': False, 'message': '不認得的模型'}
+    if G['dl'].get(name, {}).get('run'): return {'ok': False, 'message': '已經在下載了'}
+    G['dl'][name] = {'run': True, 'msg': '查檔案清單…', 'n': 0, 'tot': 0}
+    threading.Thread(target=_download, args=(E, name), name='AiDl', daemon=True).start()
+    return {'ok': True, 'message': f'開始下載 {INFO[name][1]}（約 {INFO[name][2] / 1000:.1f} GB）'}
+
+
+def _download(E, name):
+    G = _G(E); S = G['dl'][name]; d = mdir(E, name)
+    try:
+        h, F = _files(name); tot = sum(z for _p, z in F); S['tot'] = tot; done = 0; t0 = time.time()
+        for p, z in F:
+            if S.get('cancel'): raise RuntimeError('取消了')
+            dst = d / p
+            if dst.exists() and (not z or dst.stat().st_size == z): done += z; continue
+            for k, hh in enumerate([h] + [x for x in HF if x != h]):
+                try:
+                    _get(f'{hh}/immich-app/{name}/resolve/main/{p}', dst, lambda n, t, done=done: S.update(n=done + n, msg=f'⬇ {(done + n) / 1e6:,.0f}／{tot / 1e6:,.0f} MB', rate=(done + n) / max(1, time.time() - t0)), timeout=120)
+                    break
+                except Exception:
+                    if k == len(HF) - 1: raise
+            done += z; S['n'] = done
+        (d / '.ok').write_text(json.dumps({'t': time.time(), 'bytes': tot, 'files': len(F)}), encoding='utf-8')
+        S['msg'] = f'✅ 下載好了（{tot / 1e9:.2f} GB）'; E.log.w(f'🧠 下載好模型 {name}')
+        sel = list(E.cfg.get('ai_models') or [])
+        if not sel: E.cfg.set('ai_models', [name])
+    except Exception as ex:
+        S['msg'] = f'✖ 下載失敗：{type(ex).__name__}: {ex}'[:400]; E.log.err(f'🧠 下載模型 {name}')
+    finally:
+        S['run'] = False
+
+
+def remove_model(E, name):
+    if name not in INFO: return {'ok': False, 'message': '不認得的模型'}
+    w = _G(E).get('w')
+    if w: w.call('unload', timeout=20)
+    shutil.rmtree(mdir(E, name), ignore_errors=True)
+    E.cfg.set('ai_models', [m for m in (E.cfg.get('ai_models') or []) if m != name])
+    return {'ok': True, 'message': f'刪掉 {INFO[name][1]}（索引裡它的特徵下次建索引會清）'}
+
+
+def models(E):
+    G = _G(E); R = []
+    for n, lab, mb, lang, tier, note in MODELS:
+        d = mdir(E, n); got = have_model(E, n); sz = 0
+        if got:
+            try: sz = json.loads((d / '.ok').read_text(encoding='utf-8')).get('bytes', 0)
+            except Exception: pass
+        R.append({'name': n, 'label': lab, 'mb': mb, 'lang': lang, 'tier': tier, 'note': note, 'have': got, 'bytes': sz, 'dl': dict(G['dl'].get(n) or {}), 'on': n in (E.cfg.get('ai_models') or [])})
+    return R
+
+
+def set_models(E, names):
+    E.cfg.set('ai_models', [n for n in names if n in INFO or n == 'fake']); return {'ok': True}
+
+
+# ------------------------------------------------------------------ ③ 工人
+class Worker:
+    def __init__(self, E):
+        self.E = E; self.p = None; self.n = 0; self.wait = {}; self.lock = threading.Lock(); self.ready = threading.Event(); self.info = {}; self.err = ''
+
+    def alive(self): return self.p is not None and self.p.poll() is None
+
+    def start(self):
+        if self.alive(): return True
+        E = self.E; py = py_exe(E)
+        if not py: self.err = '還沒安裝 AI 元件'; return False
+        src = Path(__file__).with_name('vs_ai_worker.py')
+        cmd = [py, '-I', str(src), '--data', str(adir(E))] + (['--cpu'] if E.cfg.get('ai_cpu') else [])
+        env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1'); env.pop('PYTHONPATH', None); env.pop('PYTHONHOME', None)
+        self.ready.clear(); self.err = ''
+        logf = open(adir(E) / 'worker.log', 'a', encoding='utf-8', errors='replace')
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=logf, text=True, encoding='utf-8', errors='replace', env=env, creationflags=NO_WINDOW | LOWPRI, bufsize=1)
+        threading.Thread(target=self._read, args=(self.p,), name='AiRead', daemon=True).start()
+        if not self.ready.wait(120): self.err = self.err or 'AI 工人沒有回應（看 Data\\ai\\worker.log）'; return False
+        return not self.err
+
+    def _read(self, p):
+        G = _G(self.E)
+        for line in p.stdout:
+            try: o = json.loads(line)
+            except Exception: continue
+            ev = o.get('ev')
+            if ev == 'ready': self.info = o; self.ready.set()
+            elif ev == 'fatal': self.err = o.get('message') or '工人出錯'; self.ready.set()
+            elif ev: G['ev'][ev] = o
+            elif o.get('id') in self.wait: w = self.wait[o['id']]; w[1] = o; w[0].set()
+        if not self.ready.is_set(): self.err = self.err or 'AI 工人一開就關了（看 Data\\ai\\worker.log）'; self.ready.set()
+        for w in list(self.wait.values()): w[1] = w[1] or {'ok': False, 'message': 'AI 工人關掉了'}; w[0].set()
+        ix = G['ev'].get('index')
+        if ix and ix.get('run'): ix['run'] = False; ix['msg'] = 'AI 工人關掉了'
+
+    def call(self, op, timeout=120, **kw):
+        if not self.start(): return {'ok': False, 'message': self.err}
+        with self.lock:
+            self.n += 1; i = self.n; w = self.wait[i] = [threading.Event(), None]
+            try: self.p.stdin.write(json.dumps(dict(kw, op=op, id=i), ensure_ascii=False) + '\n'); self.p.stdin.flush()
+            except Exception as ex: self.wait.pop(i, None); return {'ok': False, 'message': f'送不出去：{ex}'}
+        w[0].wait(timeout); self.wait.pop(i, None)
+        return w[1] or {'ok': False, 'message': f'等了 {timeout} 秒沒回（模型第一次載入比較久，再按一次）'}
+
+    def stop(self):
+        if self.alive():
+            try: self.p.stdin.write('{"op":"quit"}\n'); self.p.stdin.flush(); self.p.wait(25)
+            except Exception:
+                try: self.p.kill()
+                except Exception: pass
+
+
+def worker(E):
+    G = _G(E)
+    with G['lock']:
+        if G['w'] is None: G['w'] = Worker(E)
+        return G['w']
+
+
+def shutdown(E):
+    w = _G(E).get('w')
+    if w: w.stop()
+
+
+# ------------------------------------------------------------------ ④ 用
+def _sel(E, models_=None):
+    L = [m for m in (models_ or E.cfg.get('ai_models') or []) if have_model(E, m)]
+    return L
+
+
+def index(E, folders=None, models_=None):
+    if folders is not None: E.cfg.set('ai_folders', [f for f in folders if f])
+    F = [f for f in (E.cfg.get('ai_folders') or []) if os.path.isdir(f)]
+    if not F: return {'ok': False, 'message': '先選要找的資料夾（讀不到的資料夾會跳過）'}
+    M = _sel(E, models_)
+    if not M: return {'ok': False, 'message': '先下載並勾一個模型'}
+    _G(E)['ev'].pop('index', None)
+    r = worker(E).call('index', timeout=60, folders=F, models=M)
+    if r.get('ok'): E.log.w(f'🧠 建索引：{len(F)} 個資料夾、模型 {", ".join(M)}')
+    return r
+
+
+def index_stop(E): return worker(E).call('index_stop', timeout=20) if worker(E).alive() else {'ok': True}
+
+
+def search(E, text='', iid=None, path='', models_=None, k=200, folder='', neg=''):
+    M = _sel(E, models_)
+    if not M: return {'ok': False, 'message': '先下載並勾一個模型'}
+    kw = {'models': M, 'k': int(k or 200), 'folder': folder or None}
+    if iid: kw['img'] = int(iid)
+    elif path: kw['path'] = path
+    else:
+        text = (text or '').strip()
+        if not text: return {'ok': False, 'message': '打要找的東西，例如：聖誕節、狗狗、海邊'}
+        kw['text'] = text
+        if neg: kw['neg'] = neg
+    r = worker(E).call('search', timeout=300, **kw)
+    if r.get('ok'):
+        H = E.cfg.get('ai_hist') or []
+        if text: E.cfg.set('ai_hist', ([text] + [h for h in H if h != text])[:20])
+    return r
+
+
+def bench(E, models_=None, n=32):
+    M = _sel(E, models_ or [m for m, *_x in MODELS])
+    if not M: return {'ok': False, 'message': '至少要下載一個模型'}
+    return worker(E).call('bench', timeout=1800, models=M, n=int(n))
+
+
+def state(E):
+    G = _G(E); w = G.get('w'); n = 0
+    try:
+        p = adir(E) / 'ai.sqlite3'
+        if p.exists():
+            c = sqlite3.connect(f'file:{p}?mode=ro', uri=True, timeout=5)
+            try: n = c.execute('SELECT COUNT(*) FROM img WHERE bad=0').fetchone()[0]
+            finally: c.close()
+    except Exception: pass
+    return {'installed': installed(E), 'win': os.name == 'nt', 'inst': dict(G['inst']), 'models': models(E), 'folders': E.cfg.get('ai_folders') or [], 'sel': E.cfg.get('ai_models') or [],
+            'cpu': bool(E.cfg.get('ai_cpu')), 'index': dict(G['ev'].get('index') or {}), 'n_img': n, 'worker': bool(w and w.alive()), 'winfo': (w.info if w else {}), 'werr': (w.err if w else ''),
+            'hist': E.cfg.get('ai_hist') or []}
+
+
+def thumb(E, iid):
+    p = adir(E) / 'ai_th.sqlite3'
+    if not p.exists(): return None
+    c = sqlite3.connect(f'file:{p}?mode=ro', uri=True, timeout=5)
+    try:
+        r = c.execute('SELECT jpg FROM th WHERE img=?', (int(iid),)).fetchone(); return r[0] if r else None
+    finally: c.close()
+
+
+def path_of(E, iid):
+    p = adir(E) / 'ai.sqlite3'
+    c = sqlite3.connect(f'file:{p}?mode=ro', uri=True, timeout=5)
+    try:
+        r = c.execute('SELECT path FROM img WHERE id=?', (int(iid),)).fetchone(); return r[0] if r else ''
+    finally: c.close()
+
+
+def classify(E, paths, dst, mode='copy', note=''):
+    """一次分類：把選的照片排進 🚛 穩定搬檔（複製或搬到 dst，同名會自動改名）."""
+    if not dst: return {'ok': False, 'message': '選要放到哪個資料夾'}
+    P = []; seen = set()
+    for a in paths:
+        if not a or not os.path.isfile(a): continue
+        b = os.path.join(dst, os.path.basename(a)); base, ext = os.path.splitext(b); k = 1
+        while b.lower() in seen: k += 1; b = f'{base} ({k}){ext}'
+        seen.add(b.lower()); P.append([a, b])
+    if not P: return {'ok': False, 'message': '選的照片都找不到了（可能搬走了，重建索引）'}
+    import vs_xfer
+    return vs_xfer.enqueue_pairs(E, P, 'move' if mode == 'move' else 'copy', dst, note=note or '🧠 AI 找照片')

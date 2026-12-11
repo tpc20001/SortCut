@@ -1,0 +1,55 @@
+"""V0.7.18 🧠 AI 找照片：不開畫面的測試（假模型 fake＝平均顏色；不用下載任何東西）.
+要有 numpy＋pillow（CI 的 Python 沒有就跳過）。用 SortCut 自己的 Python 當「AI 的 Python」（ai_py）."""
+import os, sys, time, json, tempfile
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app'))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from t_xfer import eng, wait
+import vs_ai as A, vs_xfer as X
+
+
+def main():
+    try: import numpy, PIL  # noqa
+    except ImportError: print('AI TEST SKIP（沒有 numpy／pillow）'); return
+    from PIL import Image
+    T = tempfile.mkdtemp(); data = os.path.join(T, 'data'); os.makedirs(data); ph = os.path.join(T, 'photos', 'sub'); os.makedirs(ph)
+    C = {'red': (230, 20, 20), 'green': (20, 210, 30), 'blue': (20, 30, 220), 'white': (250, 250, 250)}
+    for i in range(40):
+        k = list(C)[i % 4]; Image.new('RGB', (300 + i, 200), tuple(max(0, c - i) for c in C[k])).save(os.path.join(ph, f'{k}_{i}.jpg'), quality=90)
+    open(os.path.join(ph, 'broken.jpg'), 'wb').write(b'not a jpeg')
+    e = eng(data, cfg={'ai_py': sys.executable})
+    st = A.state(e); assert st['installed'] and st['n_img'] == 0, st
+    assert not A.index(e, [os.path.join(T, 'photos')])['ok'], '沒有模型不能建索引'
+    A.set_models(e, ['fake'])
+    r = A.index(e, [os.path.join(T, 'photos')]); assert r['ok'], r
+    for _ in range(300):
+        ix = A.state(e)['index']
+        if ix and not ix.get('run'): break
+        time.sleep(0.1)
+    assert ix.get('done') == 41 and ix.get('err') == 1, ix
+    assert A.state(e)['n_img'] == 40
+    r = A.search(e, text='紅色'); assert r['ok'], r
+    rows = r['res']['fake']['rows']; assert rows and all('red_' in os.path.basename(x['p']) for x in rows[:10]), [x['p'] for x in rows[:10]]
+    r = A.search(e, text='藍', k=5); rows = r['res']['fake']['rows']; assert len(rows) == 5 and 'blue_' in rows[0]['p']
+    gid = next(x['id'] for x in A.search(e, text='綠')['res']['fake']['rows'])
+    r = A.search(e, iid=gid, k=8); rows = r['res']['fake']['rows']; assert all('green_' in os.path.basename(x['p']) for x in rows), rows   # 以圖搜圖：找像這張的
+    assert gid not in [x['id'] for x in rows], '以圖搜圖不要列自己'
+    assert A.thumb(e, gid)[:2] == b'\xff\xd8', '縮圖要是 JPEG'
+    assert A.path_of(e, gid).endswith('.jpg')
+    # 改一張、刪一張、加一張 → 只算變的
+    os.remove(os.path.join(ph, 'red_0.jpg')); Image.new('RGB', (50, 50), (0, 0, 255)).save(os.path.join(ph, 'new_blue.jpg'))
+    A.index(e)
+    for _ in range(300):
+        ix = A.state(e)['index']
+        if ix and not ix.get('run') and ix.get('stage') == 'done': break
+        time.sleep(0.1)
+    assert ix.get('total') == 1 and ix.get('gone') == 1, ix
+    # 一次分類：找到的紅色照片 → 複製到「紅」資料夾（走穩定搬檔）
+    rows = A.search(e, text='紅', k=9)['res']['fake']['rows']; dst = os.path.join(T, 'out', '紅')
+    r = A.classify(e, [x['p'] for x in rows], dst, 'copy'); assert r['ok'], r
+    v = wait(e); assert v['jobs'][-1]['state'] == 'done', v['jobs'][-1]
+    assert len(os.listdir(dst)) == 9 and all(n.startswith('red_') for n in os.listdir(dst)), os.listdir(dst)
+    b = A.bench(e, ['fake'], n=8); assert b['ok'] and b['rows'][0].get('img_s'), b
+    A.shutdown(e); print('AI TEST OK')
+
+
+if __name__ == '__main__': main()
