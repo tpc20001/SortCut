@@ -424,8 +424,12 @@ def ev_state(E):
     """給 api_state／電腦狀態列：最近一則通知、在傳幾筆（還沒用過穩定搬檔就是 None，不去讀設定）."""
     G = E.__dict__.get('_xferG')
     if G is None: return None
-    run = sum(1 for L in G['live'].values() if L.get('run'))
-    return {'seq': G.get('ev_seq', 0), 'msg': (G.get('ev') or {}).get('msg', ''), 'kind': (G.get('ev') or {}).get('kind', ''), 'run': run}
+    R = [L for L in G['live'].values() if L.get('run')]; now = time.time(); left = rate = 0
+    for L in R:                                                                  # V0.6.97 工具卡片：在傳幾筆、還要多久
+        left += max(0, (L.get('total_b') or 0) - (L.get('done_b') or 0)); H = [h for h in list(L.get('hist') or []) if now - h[0] < 20]
+        if len(H) > 1 and H[-1][0] - H[0][0] > 1 and not L.get('pause'): rate += (H[-1][1] - H[0][1]) / (H[-1][0] - H[0][0])
+    return {'seq': G.get('ev_seq', 0), 'msg': (G.get('ev') or {}).get('msg', ''), 'kind': (G.get('ev') or {}).get('kind', ''), 'run': len(R),
+            'left': left, 'rate': round(rate / 1e6, 1), 'eta': round(left / rate) if rate > 1e5 else None}
 
 
 AFTER = {'': '不動', 'sleep': '😴 睡眠', 'off': '⏻ 關機'}

@@ -226,6 +226,10 @@ def main():
         if (XF._draft(A.ENG).get('ex') or {}).get(str(d)): raise RuntimeError('穩定搬檔：全部勾回來沒清掉')
         XF.ctl(A.ENG, jid, 'stop'); pump(2.0); XF.ctl(A.ENG, jid, 'remove'); XF.setup(A.ENG, src=[], cap=0)
     step('🚛 穩定搬檔', xfer)
+    def xfer2():                                                                # V0.6.97 不開畫面的穩定搬檔測試（熱更新接手、讓別的搬檔…）
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import t_xfer
+        print('  ' + t_xfer.main(), flush=True)
+    step('🚛 穩定搬檔（假引擎）', xfer2)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的
         import cProfile, pstats, io
         w._page(0); pump(2.0); pr = cProfile.Profile(); c0 = time.process_time(); pr.enable(); pump(10.0); pr.disable()

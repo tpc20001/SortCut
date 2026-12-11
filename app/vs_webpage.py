@@ -1181,7 +1181,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
       if(op&&I.isdir)IT+=`<div class="xfTree">${await rows(I.p,'',0,0,I.scan,false)}</div>`}
     if($('#tb')!==tb)return;
     const tot=live.reduce((a,x)=>a+(x.total_b||0),0),dn=live.reduce((a,x)=>a+(x.done_b||0),0),rate=J.reduce((a,x)=>a+(x.state==='run'?x.rate||0:0),0),eta=Math.max(0,...J.filter(x=>x.state==='run').map(x=>x.eta||0));
-    let h=`<div class="xfHero"><div><small>還要傳</small><b>${tot?fmtB(tot-dn):'—'}</b><em>${live.length?live.length+' 筆・'+J.filter(x=>x.state==='run').length+' 筆在傳':'清單空的'}</em></div>
+    let h=(LS.get('xfHint','')?'':`<div class="si" style="font-size:12.5px;border:1px solid rgba(127,127,127,.3);border-radius:10px;margin-bottom:6px">🧭 <b>四個搬檔怎麼選</b>：🚛 <b>這裡</b>＝任意檔案／資料夾一筆一筆排隊搬・📦 整顆搬（電腦版）＝整顆硬碟搬到另一顆（預覽圖、紀錄跟著走）・🚚 <a href="#tool/rsplit">多步搬硬碟</a>＝D⇄H 兩顆互換分配・📤 複製到上傳＝分好級的影片放到上傳資料夾 <button class="pill" id="xfHintX" style="padding:0 8px;font-size:11px">知道了</button></div>`)+`<div class="xfHero"><div><small>還要傳</small><b>${tot?fmtB(tot-dn):'—'}</b><em>${live.length?live.length+' 筆・'+J.filter(x=>x.state==='run').length+' 筆在傳':'清單空的'}</em></div>
       <div><small>總速度</small><b>${rate?rate.toFixed(1)+'<small> MB/s</small>':'—'}</b><em>${J.filter(x=>x.state==='run').length>1?'不同硬碟同時傳':'　'}</em></div>
       <div class="hl"><small>全部預計</small><b>${eta?fin(eta):'—'}</b><em>${eta?'還要 '+sec(eta):'　'}</em></div></div>`;
     if(K.length)h+=`<div class="tgh">💽 每顆硬碟（累計）</div><div class="xfDks">${K.map(disk).join('')}</div>`;
@@ -1205,6 +1205,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
     if(b.dataset.more){MORE[b.dataset.more]=(MORE[b.dataset.more]||400)+400;lastH='';return draw()}
     if(b.dataset.only!==undefined){await post({a:'only',src:b.dataset.src,rel:b.dataset.only});ACT.v='';for(const k in TC)delete TC[k];lastH='';return draw()}
     if(b.dataset.chkall!==undefined){await post({a:'check_all',src:b.dataset.chkall});ACT.v='';for(const k in TC)delete TC[k];lastH='';return draw()}
+    if(b.id==='xfHintX'){LS.set('xfHint','1');lastH='';return draw()}
     if(b.id==='xfAdd')return addRoot('',{title:'⬅ 要搬的資料夾',ok:async p=>{await post({a:'setup',add:[p]},1);lastH='';draw()}});
     if(b.id==='xfDst')return addRoot('',{title:'➡ 目標資料夾',ok:async p=>{await post({a:'setup',dst:p},1);lastH='';draw()}});
     if(b.id==='xfPa'){const v=$('#xfP').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!v.length)return toast('先貼路徑');$('#xfP').value='';await post({a:'setup',add:v},1);lastH='';return draw()}
@@ -1326,8 +1327,9 @@ async function tSpace(){const j=await api(U('/api/new',{a:'space'}));if(!j.ok)re
     <div style="display:flex;height:14px;border-radius:7px;overflow:hidden;background:rgba(127,127,127,.25);margin-top:6px">${['S','A','E','F','','other'].map(k=>o[k]>0?`<i style="width:${(o[k]/tot*100).toFixed(2)}%;background:${C[k]}"></i>`:'').join('')}</div></div>`}).join('')||'<div class="empty">影片庫還沒有影片</div>'}
 function weekHTML(j){const tr=j.trend||0;return `<div class="si"><b>📆 這 7 天回顧</b><div>分級 <b>${j.graded.toLocaleString()}</b> 部（S ${j.S}・A ${j.A}）　${tr>0?'⬆ +':tr<0?'⬇ ':'➡ '}${tr}%（前 7 天 ${j.graded_prev.toLocaleString()}）</div><small>有審的天數 <b>${j.active}</b>／7${j.best_day?'・最拚 <b>'+j.best_day.slice(5)+'</b>':''}${labOn('copy_to')?'・📤 上傳 <b>'+j.up+'</b> 部（前 7 天 '+j.up_prev+'）・✅ 發佈 <b>'+(j.pub||0)+'</b> 部':''}・✂ ${j.cuts} 段・💾 ${fmtB(j.saved)}${j.sprint_n?'・⏱ 衝刺 '+j.sprint_n+' 次最快每分 '+j.sprint_best:''}・還沒分 ${(+j.left||0).toLocaleString()} 部</small></div>`}   // V0.3.80 📆
 async function tWeek(){const j=await api(U('/api/new',{a:'week'}));if(!j.ok)return;LS.set('weekSeen',j.wk);const HS=await heatSvg();$('#tb').innerHTML=weekHTML(j)+HS}   // V0.4.35 加 🗓 熱圖
-function cardLive(){try{const st=S.state||{};const put=(k,t)=>{const c=$(`.wsCard[data-tl="${k}"]:not([data-off])`);if(!c||!t)return;let e=$('.live',c);if(!e){e=document.createElement('em');e.className='live';e.style.cssText='display:block;font-style:normal;font-size:11px;color:#ffc94d;margin-top:2px';c.appendChild(e)}e.textContent=t};   // V0.4.54 工具卡片顯示即時狀態
+function cardLive(){try{const st=S.state||{};const put=(k,t)=>{const c=$(`.wsCard[data-tl="${k}"]:not([data-off])`);if(!c)return;let e=$('.live',c);if(!t){if(e)e.remove();return}if(!e){e=document.createElement('em');e.className='live';e.style.cssText='display:block;font-style:normal;font-size:11px;color:#ffc94d;margin-top:2px';c.appendChild(e)}e.textContent=t};   // V0.4.54 工具卡片顯示即時狀態
   put('upb',[st.unpub?'⬜ 沒發佈 '+st.unpub:'',st.up_goal?('今天 '+st.up_goal.n+'／'+st.up_goal.goal):'',st.copy&&st.copy.q?'排隊 '+st.copy.q:''].filter(Boolean).join('・'));
+  {const x=st.xfer;put('xfer',x&&x.run?`🚛 在傳 ${x.run} 筆・${fmtB(x.left)}${x.rate?'・'+x.rate+' MB/s':''}${x.eta?'・還要 '+(x.eta<3600?Math.round(x.eta/60)+' 分':(x.eta/3600).toFixed(1)+' 小時'):''}`:'')}   // V0.6.97
   put('spr',st.sprint&&st.sprint.on?'衝刺中・已分 '+st.sprint.n+' 部':'');put('report',st.goal?('今天 '+st.goal.n+'／'+st.goal.goal):'')}catch(e){}}
 async function wnBanner(){if(!labOn('whats_new'))return;const sn=LS.get('verSeen','');let j;try{j=await api(U('/api/new',{a:'whatsnew',since:sn}),undefined,{quiet:true})}catch(e){return}if(!j.ok)return;   // V0.3.97 🆕
   if(!sn||sn===j.cur||!(j.rows||[]).length){LS.set('verSeen',j.cur);return}if(!$('#tbgS')||$('#wnb'))return;
@@ -1743,7 +1745,8 @@ async function tOps(q=''){$('#tb').innerHTML=`<button class="pill acc" id="oundo
    ${['arch','trash','fav','rename','cat'].includes(r.kind)&&!r.undone&&r.ok?`<button class="pill" onclick="undoOp(${r.id})">↩ 搬回</button>`:''}</div>`).join('')||'<div class="empty">沒有紀錄</div>'}
 async function undoOp(id){if(!confirm('搬回原來的位置？'))return;const j=await api('/api/ops_undo',{id});toast(j.message||(j.ok?'已搬回':'不行'));tOps($('#oq')?$('#oq').value:'')}
 let LT;
-async function tLog(){$('#tb').innerHTML=`<div class="tools"><input class="search" id="lq" placeholder="🔍 篩選（空格隔開＝都要有）"><button class="pill" id="lw" style="height:40px">只看警告</button><button class="pill" id="lpz" style="height:40px">⏸</button></div><pre class="log" id="lp" style="margin-top:8px">讀取中…</pre>`;
+async function tLog(){$('#tb').innerHTML=`<div class="tools"><input class="search" id="lq" placeholder="🔍 篩選（空格隔開＝都要有）"><button class="pill" id="lw" style="height:40px">只看警告</button><button class="pill" id="lpz" style="height:40px">⏸</button></div><div class="chips" style="margin-top:6px">${[['全部',''],['🚛 穩定搬檔','🚛'],['🔁 兩邊比對','🔁 兩邊'],['🖼 JPG','🖼'],['🗜 轉檔','轉檔'],['🖼 預覽圖','預覽圖'],['🚚 搬硬碟','🚚'],['⚠ 失敗','失敗']].map(([t,q])=>`<button class="pill" data-lq="${esc(q)}">${t}</button>`).join('')}</div><pre class="log" id="lp" style="margin-top:8px">讀取中…</pre>`;
+  $('#tb').querySelectorAll('[data-lq]').forEach(b=>b.onclick=()=>{$('#lq').value=b.dataset.lq;load(true)});   // V0.6.97 一按只看某一類
   let warn=false,pz=false;$('#lw').onclick=e=>{warn=!warn;e.target.classList.toggle('on',warn);load(true)};$('#lpz').onclick=e=>{pz=!pz;e.target.classList.toggle('on',pz);e.target.textContent=pz?'▶':'⏸'};
   const load=async(force)=>{if(!$('#lp'))return clearInterval(LT);if((pz||document.hidden)&&!force)return;const j=await api(U('/api/log',{q:$('#lq').value,warn:warn?1:0}),undefined,{quiet:true});const p=$('#lp');if(!p)return;const atEnd=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.textContent=(j.lines||[]).join('\n')||'（沒有符合的）';if(atEnd)p.scrollTop=p.scrollHeight};
   $('#lq').oninput=()=>load(true);clearInterval(LT);LT=setInterval(load,3000);load(true)}

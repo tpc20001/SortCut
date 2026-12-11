@@ -223,6 +223,8 @@ class XferPage(QWidget):
         import vs_xfer as XF; self.XF = XF
         v = QVBoxLayout(self); v.setContentsMargins(10, 10, 10, 10)
         t = QLabel('🚛 穩定搬檔（排隊、不卡硬碟）'); t.setStyleSheet('font-size:20px;font-weight:700;color:#4dc9ff'); v.addWidget(t)
+        hn = QLabel('🧭 四個搬檔怎麼選：🚛 <b>這裡</b>＝任意檔案／資料夾一筆一筆排隊搬・📦 整顆搬＝整顆硬碟搬到另一顆（預覽圖、紀錄跟著走）・🚚 多步搬硬碟＝D⇄H 兩顆互換分配・📤 複製到上傳＝分好級的影片放到上傳資料夾')
+        hn.setWordWrap(True); hn.setTextFormat(Qt.RichText); hn.setStyleSheet('color:#9aa4b2;font-size:12px'); v.addWidget(hn)   # V0.6.97
         hero = QFrame(); hero.setObjectName('xfh'); hero.setStyleSheet('#xfh{border:1px solid #3a4656;border-radius:12px;background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 rgba(47,155,255,40),stop:1 rgba(77,214,138,20))}')
         hl = QHBoxLayout(hero); self.h = []
         for nm in ('還要傳', '總速度', '全部預計'):

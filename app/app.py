@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.6.96'
+APP_VERSION = '0.6.97'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -5625,6 +5625,10 @@ class LogPage(QWidget):
         self.fw = QCheckBox('只看警告／失敗'); self.fp = QCheckBox('⏸ 暫停更新'); self.fc = QLabel(''); self.fc.setObjectName('muted')
         for w in (self.fq, self.fw, self.fp, self.fc): r2.addWidget(w, 1 if w is self.fq else 0)
         self.fq.textChanged.connect(lambda _t: self._refresh(True)); self.fw.toggled.connect(lambda _o: self._refresh(True)); self.fp.toggled.connect(lambda on: None if on else self._refresh(True))
+        r3 = QHBoxLayout(); v.addLayout(r3); r3.addWidget(QLabel('只看：'))                     # V0.6.97 一按只看某一類
+        for t_, q_ in (('全部', ''), ('🚛 穩定搬檔', '🚛'), ('🔁 兩邊比對', '🔁 兩邊'), ('🖼 JPG', '🖼'), ('🗜 轉檔', '轉檔'), ('🖼 預覽圖', '預覽圖'), ('🚚 搬硬碟', '🚚'), ('⚠ 失敗', '失敗')):
+            bq = QPushButton(t_); bq.setStyleSheet('QPushButton{padding:2px 10px}'); bq.clicked.connect(lambda _c=False, q_=q_: self.fq.setText(q_)); r3.addWidget(bq)
+        r3.addStretch(1)
         self.tx = QPlainTextEdit(); self.tx.setReadOnly(True); self.tx.setMaximumBlockCount(3000); v.addWidget(self.tx, 1)
         b1.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(ENG.log.d))))
         b2.clicked.connect(self.export); b3.clicked.connect(lambda: self.show_file('error_log.txt')); b4.clicked.connect(lambda: self.show_file('ui_freeze_log.txt'))
