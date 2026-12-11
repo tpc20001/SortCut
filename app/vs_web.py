@@ -687,7 +687,7 @@ class WebServer:
         if req.method == 'GET':
             a = req.q('a')
             if a == 'th':
-                b = AI.thumb(E, int(req.q('id', '0') or 0))
+                b = AI.thumb(E, int(req.q('id', '0') or 0)) or AI.preview(E, int(req.q('id', '0') or 0), 256)     # V0.7.34 沒有縮圖：現做一張
                 return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else Resp(404, b'', 'text/plain')
             if a == 'fth':
                 b = AI.face_thumb(E, int(req.q('id', '0') or 0))
@@ -696,8 +696,10 @@ class WebServer:
                 p = AI.path_of(E, int(req.q('id', '0') or 0))
                 if not p or not os.path.isfile(p): return Resp(404, b'', 'text/plain')
                 ext = os.path.splitext(p)[1].lower(); mt = {'.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp'}.get(ext, 'image/jpeg')
-                if ext in ('.heic', '.heif', '.tif', '.tiff'):
-                    b = AI.thumb(E, int(req.q('id', '0'))); return Resp(200, b or b'', 'image/jpeg')
+                iid_ = int(req.q('id', '0'))
+                if ext not in ('.jpg', '.jpeg', '.jfif', '.png', '.webp', '.gif', '.bmp') or os.path.getsize(p) > 4 * 1024 * 1024:   # V0.7.34 大檔、HEIC、TIF、RAW：轉成 1600 的 JPEG（手機才看得到、也比較快）
+                    b = AI.preview(E, iid_, 1600) or AI.thumb(E, iid_)
+                    if b: return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=3600'})
                 return Resp(200, open(p, 'rb').read(), mt, {'Cache-Control': 'private, max-age=3600'})
             return jresp(AI.state(E))
         d = req.json() or {}; a = d.get('a')

@@ -742,6 +742,16 @@ class Worker:
         R = self.db.q(f'SELECT id, path, w, h, vid, vt FROM img WHERE {w} ORDER BY ' + ('path' if r.get('bypath') else 'COALESCE(NULLIF(taken,0), t) DESC, id DESC') + ' LIMIT ? OFFSET ?', A_ + [lim, off])
         return {'rows': [{'id': a, 'p': v or b, 's': 0.0, 'w': c, 'h': d, **({'vt': t, 'frame': b} if v else {})} for a, b, c, d, v, t in R], 'n': n, 'off': off}
 
+    def op_preview(self, r):
+        """V0.7.34 手機看大圖／補縮圖：大檔、HEIC、TIF、RAW、怪格式 → 轉成 JPEG（size 邊長）."""
+        iid = int(r['img']); q = self.db.q('SELECT path FROM img WHERE id=?', (iid,))
+        if not q: return {'ok': False, 'message': '索引裡沒有這張'}
+        size = max(64, min(4096, int(r.get('size') or 1600)))
+        im, _w, _h = load_image(q[0][0], size)
+        t = im.copy(); t.thumbnail((size, size)); b = io.BytesIO(); t.save(b, 'JPEG', quality=85 if size > TH else 74); jb = b.getvalue()
+        if size <= TH: self.db.x('INSERT OR REPLACE INTO t.th(img, jpg) VALUES(?,?)', (iid, jb)); self.db.commit()
+        return {'b64': base64.b64encode(jb).decode('ascii')}
+
     def op_unload(self, r): self.models.unload(); return {}
 
     paused = ''

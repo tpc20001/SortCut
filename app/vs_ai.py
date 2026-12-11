@@ -490,6 +490,15 @@ def thumbs(E, ids):
     finally: c.close()
 
 
+def preview(E, iid, size=1600):
+    """V0.7.34 轉成 JPEG 給手機看（大檔、HEIC、RAW…）；失敗回 None."""
+    import base64
+    try:
+        r = worker(E).call('preview', timeout=60, img=int(iid), size=int(size))
+        return base64.b64decode(r['b64']) if r.get('ok') and r.get('b64') else None
+    except Exception: return None
+
+
 def path_of(E, iid):
     p = adir(E) / 'ai.sqlite3'
     if not p.exists(): return ''
