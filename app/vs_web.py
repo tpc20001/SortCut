@@ -707,6 +707,7 @@ class WebServer:
         if a == 'sel': return jresp(AI.set_models(E, d.get('names') or []))
         if a == 'folders': E.cfg.set('ai_folders', [f for f in (d.get('folders') or []) if f]); return jresp({'ok': True})
         if a == 'cpu': E.cfg.set('ai_cpu', bool(d.get('v'))); AI.shutdown(E); return jresp({'ok': True})
+        if a in ('auto', 'mix'): E.cfg.set('ai_' + a, bool(d.get('v'))); AI.start_auto(E); return jresp({'ok': True})
         if a == 'index': return jresp(AI.index(E))
         if a == 'stop': return jresp(AI.index_stop(E))
         if a == 'search': return jresp(AI.search(E, text=d.get('q', ''), iid=d.get('img'), b64=d.get('b64', ''), k=d.get('k') or 200, models_=d.get('models')))

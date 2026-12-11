@@ -47,6 +47,10 @@ class AiPage(QWidget):
             b = QPushButton(tx); b.clicked.connect(fn); r.addWidget(b)
         self.b_idx = QPushButton('🔄 建／更新索引'); self.b_idx.setStyleSheet('QPushButton{background:#ff7eb6;color:#111;font-weight:700;padding:6px 14px;border-radius:8px}'); self.b_idx.clicked.connect(self._index); r.addWidget(self.b_idx)
         self.b_stop = QPushButton('⏹'); self.b_stop.clicked.connect(lambda: A.index_stop(self.E)); r.addWidget(self.b_stop)
+        self.auto = QCheckBox('每天凌晨 3 點自動更新（新照片、人臉）'); self.auto.setChecked(bool(self.E.cfg.get('ai_auto'))); self.auto.toggled.connect(lambda on: self.E.cfg.set('ai_auto', bool(on))); r.addWidget(self.auto)
+        self.mix = QCheckBox('混合找'); self.mix.setToolTip('HotZone 的作法：路徑／檔名有同義字（聖誕節 → christmas、xmas…）、或節日期間拍的照片加分'); self.mix.setChecked(self.E.cfg.get('ai_mix') is not False); self.mix.toggled.connect(lambda on: self.E.cfg.set('ai_mix', bool(on))); r.addWidget(self.mix)
+        try: A.start_auto(self.E)
+        except Exception: pass
         self.bar = QProgressBar(); self.bar.setTextVisible(True); self.bar.setMaximumHeight(16); v.addWidget(self.bar)
         self.l_idx = QLabel(''); self.l_idx.setStyleSheet('color:#8a96a8'); v.addWidget(self.l_idx)
         # ④ 搜尋
@@ -181,7 +185,7 @@ class AiPage(QWidget):
         rows = R.get('rows') or []; self.grid.clear()
         self.l_res.setText((f"找「{self.lastq}」：" if self.lastq else '') + f"{len(rows)} 張（索引裡 {R.get('n', 0):,} 張・{self._ms} ms・{R.get('provider', '')}）" + (f"　{R['message']}" if R.get('message') else '') + '　雙擊打開、右鍵「找像這張的」')
         for x in rows:
-            it = QListWidgetItem(f"{os.path.basename(x['p'])}\n{x['s']:.3f}"); it.setData(Qt.UserRole, x); it.setToolTip(x['p'])
+            it = QListWidgetItem(f"{os.path.basename(x['p'])}\n{x['s']:.3f}" + (' ' + ''.join(c for c in x['why'] if c in '📁📅') if x.get('why') else '')); it.setData(Qt.UserRole, x); it.setToolTip(x['p'] + ('\n' + x['why'] if x.get('why') else ''))
             try:
                 b = A.thumb(self.E, x['id'])
                 if b: pm = QPixmap(); pm.loadFromData(b); it.setIcon(QIcon(pm))

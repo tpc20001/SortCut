@@ -320,11 +320,26 @@ def search(E, text='', iid=None, path='', models_=None, k=200, folder='', neg=''
         if not text: return {'ok': False, 'message': '打要找的東西，例如：聖誕節、狗狗、海邊'}
         kw['text'] = text
         if neg: kw['neg'] = neg
+        if E.cfg.get('ai_mix') is not False and not kx.get('raw'): kw['boost'] = mix_boost(text)
     r = worker(E).call('search', timeout=300, **kw)
     if r.get('ok'):
         H = E.cfg.get('ai_hist') or []
         if text: E.cfg.set('ai_hist', ([text] + [h for h in H if h != text])[:20])
     return r
+
+
+def mix_boost(text):
+    """V0.7.20 混合找：用 HotZone 的同義字表（聖誕節 → christmas、xmas、santa…）比對路徑檔名；節日比對拍攝日期."""
+    try:
+        import hz_words as HW
+        words = set(); md = None; rg = []
+        for t in text.split():
+            syn, head, _c = HW.expand(t); words.update(syn)
+            h = HW.holiday_ranges(head) if head else None
+            if isinstance(h, tuple): md = list(h)
+            elif h: rg = [list(x) for x in h]
+        return {'words': sorted(words)[:60], 'md': md, 'ranges': rg}
+    except Exception: return {'words': [w for w in text.split() if len(w) >= 2]}
 
 
 def bench(E, models_=None, n=32):
@@ -344,7 +359,7 @@ def state(E):
     except Exception: pass
     return {'installed': installed(E), 'win': os.name == 'nt', 'inst': dict(G['inst']), 'models': models(E), 'folders': E.cfg.get('ai_folders') or [], 'sel': E.cfg.get('ai_models') or [],
             'cpu': bool(E.cfg.get('ai_cpu')), 'index': dict(G['ev'].get('index') or {}), 'n_img': n, 'worker': bool(w and w.alive()), 'winfo': (w.info if w else {}), 'werr': (w.err if w else ''),
-            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS}
+            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS, 'auto': bool(E.cfg.get('ai_auto')), 'mix': E.cfg.get('ai_mix') is not False}
 
 
 def thumb(E, iid):
@@ -415,3 +430,30 @@ def face_thumb(E, fid):
     try:
         r = c.execute('SELECT jpg FROM fth WHERE face=?', (int(fid),)).fetchone(); return r[0] if r else None
     finally: c.close()
+
+
+# ------------------------------------------------------------------ ⑥ 每天自動更新（V0.7.20，預設關）
+def start_auto(E):
+    G = _G(E)
+    if G.get('auto_t') and G['auto_t'].is_alive(): G['auto_E'] = E; return
+    G['auto_E'] = E
+
+    def loop():
+        while True:
+            time.sleep(300)
+            e = G.get('auto_E')
+            try:
+                if not e or not e.cfg.get('ai_auto') or not installed(e): continue
+                if getattr(e, 'alive', lambda: True)() is False: return
+                h = int(e.cfg.get('ai_auto_h') or 3); today = time.strftime('%Y-%m-%d')
+                if time.localtime().tm_hour != h or e.cfg.get('ai_auto_last') == today: continue
+                e.cfg.set('ai_auto_last', today); e.log.w('🧠 每天自動更新照片索引')
+                if not index(e).get('ok'): continue
+                for _ in range(24 * 120):
+                    time.sleep(30); ix = G['ev'].get('index') or {}
+                    if not ix.get('run'): break
+                if have_model(e, FACE[0]) and e.cfg.get('ai_auto_face') is not False: faces(e)
+            except Exception:
+                try: e.log.err('🧠 自動更新索引')
+                except Exception: pass
+    G['auto_t'] = threading.Thread(target=loop, name='AiAuto', daemon=True); G['auto_t'].start()

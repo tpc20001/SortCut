@@ -44,15 +44,15 @@ def main():
     for m in MS:
         en = '英文' in A.INFO[m][3]
         Q = ([('cat', 'cats'), ('a bear', 'bear'), ('stop sign', 'stop'), ('red', 'red'), ('people at a party', 't1')] if en else
-             [('貓咪', 'cats'), ('兩隻貓在睡覺', 'cats'), ('熊', 'bear'), ('停車標誌', 'stop'), ('紅色', 'red'), ('一群人合照', 't1'), ('客廳', 'room')])
+             [('貓', 'cats'), ('貓咪', 'cats'), ('兩隻貓在睡覺', 'cats'), ('熊', 'bear'), ('停車標誌', 'stop'), ('紅色', 'red'), ('一群人合照', 't1'), ('客廳', 'room')])
         for q, want in Q:
             r = A.search(e, text=q, models_=[m], k=4); rows = r.get('res', {}).get(m, {}).get('rows') or []
             top = nm(rows[0]) if rows else '?'; good = top == want or (want == 't1' and top.startswith('t1'))
             out.append(f"{'✔' if good else '✖'} {m} 「{q}」 → {[(nm(x), x['s']) for x in rows]} {r.get('ms')}ms")
             ok = ok and good
         if m.startswith('nllb'):                                                 # NLLB 語言碼比一比：哪個對中文最好
-            for pre in ('zho_Hant', 'zho_Hans', 'eng_Latn', ''):
-                for q in ('貓', '猫', '一張貓的照片', '熊', '聖誕節'):
+            for pre in ('zho_Hant', ''):
+                for q in ('貓咪', '小貓', '一隻熊', '狗狗'):
                     r = A.search(e, text=q, models_=[m], k=8, raw=True, prefix=pre); rows = r.get('res', {}).get(m, {}).get('rows') or []
                     out.append(f"  探 {pre or '(無)'} 「{q}」 → {[(nm(x), x['s']) for x in rows[:3]]}")
         r = A.search(e, path=os.path.join(fc, 't1_flip.jpg'), models_=[m], k=3); top = nm(r['res'][m]['rows'][0])

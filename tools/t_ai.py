@@ -17,6 +17,9 @@ def main():
         k = list(C)[i % 4]; Image.new('RGB', (300 + i, 200), tuple(max(0, c - i) for c in C[k])).save(os.path.join(ph, f'{k}_{i}.jpg'), quality=90)
     open(os.path.join(ph, 'broken.jpg'), 'wb').write(b'not a jpeg')
     e = eng(data, cfg={'ai_py': sys.executable})
+    class Strict(type(e.cfg)):                                                    # 跟 SortCut 的 Settings 一樣：get 只收一個參數
+        def get(s, k): return dict.get(s, k)
+    e.cfg = Strict(e.cfg)
     st = A.state(e); assert st['installed'] and st['n_img'] == 0, st
     assert not A.index(e, [os.path.join(T, 'photos')])['ok'], '沒有模型不能建索引'
     A.set_models(e, ['fake'])
@@ -48,6 +51,16 @@ def main():
     r = A.classify(e, [x['p'] for x in rows], dst, 'copy'); assert r['ok'], r
     v = wait(e); assert v['jobs'][-1]['state'] == 'done', v['jobs'][-1]
     assert len(os.listdir(dst)) == 9 and all(n.startswith('red_') for n in os.listdir(dst)), os.listdir(dst)
+    # 混合找：檔名有 christmas、或 12/24 拍的 → 「聖誕節」排前面，說為什麼
+    Image.new('RGB', (60, 60), (10, 10, 200)).save(os.path.join(ph, 'christmas_party.jpg'))
+    ex = Image.Exif(); ex[306] = '2023:12:24 20:00:00'; Image.new('RGB', (60, 60), (10, 200, 10)).save(os.path.join(ph, 'IMG_0001.jpg'), exif=ex)
+    A.index(e)
+    for _ in range(300):
+        ix = A.state(e)['index']
+        if ix and not ix.get('run') and ix.get('stage') == 'done' and ix.get('total') == 2: break
+        time.sleep(0.1)
+    rows = A.search(e, text='聖誕節', k=60)['res']['fake']['rows']; top2 = {os.path.basename(x['p']): x.get('why') for x in rows if x.get('why')}
+    assert set(top2) == {'christmas_party.jpg', 'IMG_0001.jpg'} and 'christmas' in top2['christmas_party.jpg'] and '2023/12/24' in top2['IMG_0001.jpg'], rows
     b = A.bench(e, ['fake'], n=8); assert b['ok'] and b['rows'][0].get('img_s'), b
     A.shutdown(e)
     # 人臉分人（不用模型：直接放假的臉特徵）：3 個人、各 4 張臉，加一點雜訊 → 要分成 3 個；取名一樣 → 合併

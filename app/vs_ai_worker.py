@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS person(id INTEGER PRIMARY KEY, name TEXT DEFAULT '', 
 CREATE TABLE IF NOT EXISTS t.th(img INTEGER PRIMARY KEY, jpg BLOB);
 CREATE TABLE IF NOT EXISTS t.fth(face INTEGER PRIMARY KEY, jpg BLOB);
 ''')
+        try: c.execute('ALTER TABLE img ADD COLUMN taken REAL')               # V0.7.20 拍攝時間（EXIF）：「聖誕節」也比對 12/20～12/26 拍的
+        except Exception: pass
         c.commit()
 
     def q(self, sql, a=()):
@@ -70,6 +72,15 @@ def load_image(path, want=768):
     if im.mode != 'RGB': im = im.convert('RGB')
     if max(im.size) > want * 2: im.thumbnail((want * 2, want * 2))
     return im, w0, h0
+
+
+def taken_of(path):
+    """EXIF 拍攝時間 → 本地時間的 epoch；沒有就 0."""
+    try:
+        ex = Image.open(path).getexif(); v = ex.get_ifd(0x8769).get(36867) or ex.get(306)
+        if not v: return 0.0
+        return time.mktime(time.strptime(str(v).strip()[:19], '%Y:%m:%d %H:%M:%S'))
+    except Exception: return 0.0
 
 
 def thumb_bytes(im, size=TH):
@@ -214,10 +225,9 @@ class Clip:
         if self.txt is None: self._load_txt()
         s = ' '.join(str(s).split()); cjk = any('一' <= ch <= '鿿' for ch in s)
         if raw: pass
-        elif cjk and len(s) <= 5 and '照片' not in s and '的' not in s: s = f'一張{s}的照片'          # 只打一兩個字（貓、聖誕節）：包成一句話，準很多
         elif not cjk and s and len(s.split()) <= 3 and not s.lower().startswith(('a ', 'an ', 'the ')): s = f'a photo of {s}'
         if self.canon: s = s.translate(_PUNCT).lower()
-        if self.name.startswith('nllb'): s = (prefix if prefix is not None else self.lang if cjk else 'eng_Latn') + s
+        if self.name.startswith('nllb'): s = (prefix if prefix is not None else ('' if len(s) <= 3 else self.lang) if cjk else 'eng_Latn') + s   # V0.7.19 雲端比過：一兩個中文字不加語言碼最準（貓 → 貓）、一句話加 zho_Hant
         e = self.tok.encode(s); feed = {}; ids = np.array([e.ids])
         for n, dt, _sh in self.t_in:
             if n == 'token_embeds': feed[n] = np.asarray(self.t_emb[ids[0]])[None]
@@ -319,6 +329,11 @@ class Indexer(threading.Thread):
                         el = time.time() - t0
                         if el > 1: st['rate'] = round((st['done'] - n0) / el, 1); st['eta'] = round((st['total'] - st['done']) / st['rate']) if st['rate'] > 0 else None
                         self.emit()
+            if not self.stop:                                                    # 拍攝時間（新的、以前沒讀過的）
+                R = db.q('SELECT id, path FROM img WHERE taken IS NULL AND bad=0'); st['msg'] = f'讀拍攝時間 {len(R):,} 張…'; self.emit(True)
+                for i in range(0, len(R), 200):
+                    if self.stop: break
+                    db.many('UPDATE img SET taken=? WHERE id=?', [(taken_of(p), iid) for iid, p in R[i:i + 200]]); db.commit()
             self.W.mat.clear()
             st['msg'] = ('⏹ 停了' if self.stop else '✅ 索引好了') + f"：這次算了 {st['done']:,} 張" + (f"、讀不了 {st['err']:,} 張" if st['err'] else '') + (f"、拿掉不在的 {len(gone):,} 張" if gone else '') + f"（{time.time() - st['t0']:.0f} 秒）"
         except Exception as ex:
@@ -440,11 +455,35 @@ class Worker:
         ids = np.array([r[0] for r in R], dtype=np.int64); Mx = np.frombuffer(b''.join(r[1] for r in R), dtype=np.float16).reshape(len(R), -1)
         self.mat[model] = (n, ids, Mx); return ids, Mx
 
-    def _top(self, model, q, k, exclude=None, folder=None):
+    def meta(self):
+        """每張照片的路徑（小寫）、拍攝時間：「混合找」加分用（快取到索引變了為止）."""
+        n = self.db.q('SELECT COUNT(*), MAX(id), COUNT(taken) FROM img')[0]; c = self.mat.get('#meta')
+        if c and c[0] == n: return c[1]
+        R = self.db.q('SELECT id, path, taken FROM img'); D = {i: (p.lower(), t or 0) for i, p, t in R}; self.mat['#meta'] = (n, D); return D
+
+    def _boost(self, ids, S, B):
+        """V0.7.20 混合找（HotZone 的作法）：路徑／檔名有同義字、或在節日期間拍的 → 加分；回 {列: 為什麼}."""
+        D = self.meta(); W_ = [w.lower() for w in (B.get('words') or []) if len(w) >= 2]; md = B.get('md'); rg = B.get('ranges') or []
+        if not (W_ or md or rg) or not len(S): return {}
+        sp = float(S.max() - np.median(S)); why = {}; lt = time.localtime
+        for j, i in enumerate(ids.tolist()):
+            p, t = D.get(i, ('', 0)); r_ = []
+            w = next((w for w in W_ if w in p), None)
+            if w: r_.append(f'📁 名字有「{w}」')
+            if t and (md or rg):
+                d = time.strftime('%m-%d', lt(t)); hit = False
+                if md: hit = (md[0] <= d <= md[1]) if md[0] <= md[1] else (d >= md[0] or d <= md[1])
+                if not hit and rg: hit = any(a <= t <= b for a, b in rg)
+                if hit: r_.append('📅 ' + time.strftime('%Y/%m/%d', lt(t)) + ' 拍的')
+            if r_: S[j] += sp * ((1.0 if w else 0) + (0.6 if len(r_) > (1 if w else 0) else 0)); why[i] = '・'.join(r_)
+        return why
+
+    def _top(self, model, q, k, exclude=None, folder=None, boost=None):
         ids, Mx = self.matrix(model)
         if not len(ids): return []
         q = q.astype(np.float32); S = np.empty(len(ids), dtype=np.float32)
         for i in range(0, len(ids), 50000): S[i:i + 50000] = Mx[i:i + 50000].astype(np.float32) @ q
+        why = self._boost(ids, S, boost) if boost else {}
         if exclude is not None: S[ids == exclude] = -9
         k2 = min(len(ids), k * (4 if folder else 1)); top = np.argpartition(-S, k2 - 1)[:k2]; top = top[np.argsort(-S[top])]
         out_ = []; qm = ','.join('?' * len(top))
@@ -458,7 +497,7 @@ class Worker:
             i = int(ids[t]); p = P.get(i)
             if not p or S[t] <= -5: continue
             if fn and not os.path.normcase(p[0]).startswith(fn): continue
-            out_.append({'id': i, 'p': p[0], 's': round(float(S[t]), 4), 'w': p[1], 'h': p[2]})
+            out_.append({'id': i, 'p': p[0], 's': round(float(S[t]), 4), 'w': p[1], 'h': p[2], **({'why': why[i]} if i in why else {})})
             if len(out_) >= k: break
         return out_
 
@@ -496,7 +535,7 @@ class Worker:
             else:
                 tq = time.time(); q = mod.embed_text(r.get('text') or '', bool(r.get('raw')), r.get('prefix'))
                 if r.get('neg'): q = l2((q - 0.5 * mod.embed_text(r['neg']))[None])[0]
-            res[m] = {'rows': self._top(m, q, k, ex, r.get('folder')), 'n': int(len(self.matrix(m)[0])), 'provider': getattr(mod, 'provider', '')}
+            res[m] = {'rows': self._top(m, q, k, ex, r.get('folder'), r.get('boost')), 'n': int(len(self.matrix(m)[0])), 'provider': getattr(mod, 'provider', '')}
         return {'res': res, 'ms': round((time.time() - t0) * 1000)}
 
     def op_bench(self, r):
