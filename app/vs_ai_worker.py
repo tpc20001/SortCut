@@ -500,6 +500,7 @@ class Worker:
         q = q.astype(np.float32); S = np.empty(len(ids), dtype=np.float32)
         for i in range(0, len(ids), 50000): S[i:i + 50000] = Mx[i:i + 50000].astype(np.float32) @ q
         why = self._boost(ids, S, boost) if boost else {}
+        ok_ = S > -5; self.last_med = float(np.median(S[ok_])) if ok_.any() else 0.0           # V0.7.25「至少多像」用：大部分照片的分數
         if exclude is not None: S[ids == exclude] = -9
         if only is not None: S[~np.isin(ids, np.array(sorted(only), dtype=np.int64))] = -9      # V0.7.20 只在某個人的照片裡找
         if year:                                                               # 只看那一年拍的（EXIF）
@@ -563,7 +564,7 @@ class Worker:
                 tq = time.time(); q = mod.embed_text(r.get('text') or '', bool(r.get('raw')), r.get('prefix'))
                 if r.get('neg'): q = l2((q - 0.5 * mod.embed_text(r['neg']))[None])[0]
             only = {x[0] for x in self.db.q('SELECT DISTINCT img FROM face WHERE person=?', (int(r['pid']),))} if r.get('pid') else None
-            res[m] = {'rows': self._top(m, q, k, ex, r.get('folder'), r.get('boost'), only, r.get('kind') or 'photo', r.get('year')), 'n': int(len(self.matrix(m)[0])), 'provider': getattr(mod, 'provider', '')}
+            res[m] = {'rows': self._top(m, q, k, ex, r.get('folder'), r.get('boost'), only, r.get('kind') or 'photo', r.get('year')), 'n': int(len(self.matrix(m)[0])), 'provider': getattr(mod, 'provider', ''), 'med': round(getattr(self, 'last_med', 0.0), 4)}
         return {'res': res, 'ms': round((time.time() - t0) * 1000)}
 
     def op_bench(self, r):

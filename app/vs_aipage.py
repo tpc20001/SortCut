@@ -3,7 +3,7 @@ import os, threading
 
 from PySide6.QtCore import Qt, QTimer, QSize, Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
-                               QProgressBar, QComboBox, QLineEdit, QListWidget, QListWidgetItem, QCheckBox, QMenu, QFrame, QListView, QMessageBox, QInputDialog)
+                               QProgressBar, QComboBox, QLineEdit, QListWidget, QListWidgetItem, QCheckBox, QMenu, QFrame, QListView, QMessageBox, QInputDialog, QSlider)
 from PySide6.QtGui import QPixmap, QIcon, QGuiApplication, QDesktopServices, QImage
 from PySide6.QtCore import QUrl
 
@@ -74,7 +74,9 @@ class AiPage(QWidget):
         self.ppl = QListWidget(); self.ppl.setViewMode(QListView.IconMode); self.ppl.setFlow(QListView.LeftToRight); self.ppl.setWrapping(False); self.ppl.setIconSize(QSize(72, 72)); self.ppl.setGridSize(QSize(92, 112))
         self.ppl.setFixedHeight(132); self.ppl.setMovement(QListView.Static); self.ppl.itemClicked.connect(self._pick_person); self.ppl.setContextMenuPolicy(Qt.CustomContextMenu); self.ppl.customContextMenuRequested.connect(self._pmenu)
         self.ppl.setVisible(False); v.addWidget(self.ppl); self._fsig = None
-        self.l_res = QLabel(''); v.addWidget(self.l_res)
+        rr = QHBoxLayout(); v.addLayout(rr); self.l_res = QLabel(''); rr.addWidget(self.l_res, 1)
+        rr.addWidget(QLabel('至少多像')); self.sim = QSlider(Qt.Horizontal); self.sim.setRange(0, 90); self.sim.setFixedWidth(160); self.sim.setToolTip('往右＝只留比較像的（0＝全部列出）')
+        self.sim.setValue(int(self.E.cfg.get('ai_minsim') or 0)); self.sim.valueChanged.connect(lambda x: (self.E.cfg.set('ai_minsim', int(x)), self._show())); rr.addWidget(self.sim)
         self.grid = QListWidget(); self.grid.setViewMode(QListView.IconMode); self.grid.setIconSize(QSize(180, 180)); self.grid.setGridSize(QSize(196, 214)); self.grid.setResizeMode(QListView.Adjust)
         self.grid.setMovement(QListView.Static); self.grid.setSelectionMode(QAbstractItemView.ExtendedSelection); self.grid.setUniformItemSizes(True); self.grid.setWordWrap(True)
         self.grid.itemDoubleClicked.connect(lambda it: self._open(it.data(Qt.UserRole)['p'])); self.grid.setContextMenuPolicy(Qt.CustomContextMenu); self.grid.customContextMenuRequested.connect(self._menu)
@@ -194,8 +196,9 @@ class AiPage(QWidget):
 
     def _show(self):
         m = self.mc.currentText() or (list(self.res)[0] if self.res else ''); R = (self.res.get(m) or {})
-        rows = R.get('rows') or []; self.grid.clear()
-        self.l_res.setText((f"找「{self.lastq}」：" if self.lastq else '') + f"{len(rows)} 張（索引裡 {R.get('n', 0):,} 張・{self._ms} ms・{R.get('provider', '')}）" + (f"　{R['message']}" if R.get('message') else '') + '　雙擊打開、右鍵「找像這張的」')
+        rows = R.get('rows') or []; self.grid.clear(); n0 = len(rows); x_ = self.sim.value() / 100.0
+        if rows and x_ > 0 and 'med' in R: top = rows[0]['s']; cut = R['med'] + (top - R['med']) * x_; rows = [r for r in rows if r['s'] >= cut]
+        self.l_res.setText((f"找「{self.lastq}」：" if self.lastq else '') + f"{len(rows)} 張" + (f"（滑桿藏掉 {n0 - len(rows)} 張）" if n0 > len(rows) else '') + f"（索引裡 {R.get('n', 0):,} 張・{self._ms} ms・{R.get('provider', '')}）" + (f"　{R['message']}" if R.get('message') else '') + '　雙擊打開、右鍵「找像這張的」')
         for x in rows:
             it = QListWidgetItem(f"{os.path.basename(x['p'])}\n{x['s']:.3f}" + (' ' + ''.join(c for c in x['why'] if c in '📁📅') if x.get('why') else '')); it.setData(Qt.UserRole, x); it.setToolTip(x['p'] + ('\n' + x['why'] if x.get('why') else ''))
             try:
