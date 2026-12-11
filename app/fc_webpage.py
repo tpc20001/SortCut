@@ -233,7 +233,7 @@ async function rJpg(again){
   $('#jpback').onclick=()=>go('home');$('#jpdir').onclick=()=>jpPick(JP.folder||'');$('#jpgo').onclick=jpGo;$('#jpmv').onclick=jpMove;$('#jpundo').onclick=jpUndo;$('#jpst').onclick=jpStats;
   $('#jpprev').onclick=()=>jpStep(-1);$('#jpnext').onclick=()=>jpStep(1);$('#jpadd').onclick=jpAddCat;$('#jpmgr').onclick=jpMgr;
   jpDirT();jpCats();jpPend();
-  document.onkeydown=e=>{if(!$('#jpf')||e.target.closest('input,select,textarea')||$('#jpdd').style.display!=='none')return;
+  document.onkeydown=e=>{if(!$('#jpf')||e.target.closest('input,select,textarea')||$('#jpdd').style.display!=='none'||[...document.body.children].some(x=>x.style&&x.style.zIndex==='80'))return;
     if(e.key==='ArrowLeft'){e.preventDefault();return jpStep(-1)}if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();return jpStep(1)}
     if(/^[0-9]$/.test(e.key)){const k=e.key==='0'?9:+e.key-1;if(JS.cats[k]){e.preventDefault();jpTag(JS.cats[k].id)}}
     if(e.key==='Delete'){e.preventDefault();const c=JS.cats.find(c=>/^(delete|del|刪除|删除|要刪的|垃圾)$/i.test(String(c.name).trim()));return c?jpTag(c.id):toast('沒有叫「刪除」的分類（先在分類 ⚙ 新增一個）')}   // V0.6.96 ⌨
@@ -243,6 +243,7 @@ async function rJpg(again){
   const st=$('#jps');let sx=null,sy=0;st.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY},{passive:true});
   st.addEventListener('touchend',e=>{if(sx==null)return;const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;sx=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.3)jpStep(dx<0?1:-1)},{passive:true});
   st.onclick=e=>{const c=e.target.closest('.jpc');if(!c)return;const o=+c.dataset.o;if(o)jpStep(o>0?1:-1)};
+  st.ondblclick=e=>{const c=e.target.closest('.jpc[data-o="0"]');if(c&&JS.ids[JS.i])zoomImg(String(JS.ids[JS.i]),'photo',JS.ids.slice(Math.max(0,JS.i-50),JS.i+50).map(x=>[String(x),'photo']))};   // V0.7.07 點兩下全螢幕看（可以放大）
   const s=await api('/api/jpg');if(s.folder&&s.folder===JP.folder&&s.kind!=='video'&&(s.count||s.run)){JS.load=s.run;if(s.run)$('#jpmsg').textContent='⏳ '+s.msg;else jpList(true)}
   else if(JP.folder)$('#jpe').innerHTML='上次看到 <b>'+esc(JP.folder)+'</b><br>按「▶ 開始篩選」接著看';}
 function jpDirT(){const p=JP.folder||'',P=p.split(/[\\/]/).filter(Boolean),Q=P.length>3?['…',...P.slice(-3)]:P;$('#jpdirT').innerHTML=p?'📁 '+Q.map(x=>esc(x)).join('<i>›</i>'):'📁 選資料夾';$('#jpdir').title=p||'選資料夾'}

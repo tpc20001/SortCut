@@ -26,9 +26,17 @@ class _Bridge(QObject):
     call = Signal(object)
 
 
+def fcore_lp(p):
+    try:
+        import fc_fcore
+        return fc_fcore.lp(p)
+    except Exception: return p
+
+
 class Flow(QWidget):
     """Cover Flow：pos 是浮點數（動畫時在兩張之間），中間＝pos，左右各兩張."""
     clicked = Signal(int)
+    zoom = Signal()                                                              # V0.7.07 中間那張點兩下＝全螢幕看
 
     def __init__(self, page):
         super().__init__(); self.page = page; self.pos = 0.0; self.setMinimumSize(300, 240); self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -89,6 +97,10 @@ class Flow(QWidget):
         if x < W * 0.25: self.clicked.emit(-1)
         elif x > W * 0.75: self.clicked.emit(1)
 
+    def mouseDoubleClickEvent(self, e):
+        W = self.width(); x = e.position().x()
+        if W * 0.25 <= x <= W * 0.75: self.zoom.emit()
+
     def wheelEvent(self, e):
         d = e.angleDelta().y() or e.angleDelta().x()
         if d: self.clicked.emit(-1 if d > 0 else 1)
@@ -130,7 +142,7 @@ class JpgPage(QWidget):
         self.sp.splitterMoved.connect(lambda *_a: (self._cfg(sw=int(self.sp.sizes()[1])), self._relayout()))
         self.b_dir.clicked.connect(self.pick); self.b_go.clicked.connect(self.start); self.b_mv.clicked.connect(self.move)
         self.b_prev.clicked.connect(lambda: self.step(-1)); self.b_next.clicked.connect(lambda: self.step(1)); self.b_add.clicked.connect(self.add_cat); self.b_mgr.clicked.connect(self._mgr_menu)
-        self.flow.clicked.connect(self.step)
+        self.flow.clicked.connect(self.step); self.flow.zoom.connect(self.zoom)
         self.tm = QTimer(self); self.tm.timeout.connect(self._tick); self.tm.start(1500)
         self.flt.currentIndexChanged.connect(lambda _i: self._cfg(fl=self.flt.currentData()))
         for w_ in self.findChildren(QPushButton) + [self.flt]: w_.setFocusPolicy(Qt.NoFocus)          # 數字鍵、方向鍵、空白鍵都給這頁（不要被按鈕吃掉）
@@ -382,6 +394,42 @@ class JpgPage(QWidget):
         import fc_jpg as J
         f = self._cfg().get('folder') or ''
         self._bg(lambda: (len(J.pending(self.E, f)), {k: v for k, v in self.E.vc.mv.items() if k != 'err'}), self._pend_got)
+
+    def zoom(self):
+        """V0.7.07 全螢幕看原圖：滾輪放大縮小、拖著移動、雙擊回到整張、Esc／點右上 ✕ 關掉、← → 換張."""
+        if not self.ids or self.E is None: return
+        from PySide6.QtWidgets import QDialog, QGraphicsView, QGraphicsScene, QGraphicsPixmapItem
+        from PySide6.QtGui import QImageReader, QPixmap, QPainter
+        P = self
+
+        class V(QGraphicsView):
+            def __init__(s):
+                super().__init__(); s.sc = QGraphicsScene(); s.setScene(s.sc); s.it = QGraphicsPixmapItem(); s.sc.addItem(s.it); s.it.setTransformationMode(Qt.SmoothTransformation)
+                s.setDragMode(QGraphicsView.ScrollHandDrag); s.setRenderHint(QPainter.SmoothPixmapTransform); s.setStyleSheet('background:#000;border:0')
+                s.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); s.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); s.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+
+            def load(s, fid):
+                f = P.E.fc_file(int(fid)) or {}; r = QImageReader(fcore_lp(f.get('path') or '')); r.setAutoTransform(True); im = r.read()
+                if im.isNull():
+                    import fc_jpg as J
+                    p_, _m = J.img_path(P.E, fid, 1600); r = QImageReader(p_ or ''); r.setAutoTransform(True); im = r.read()
+                s.it.setPixmap(QPixmap.fromImage(im)); s.sc.setSceneRect(s.it.boundingRect()); s.fit(); d.setWindowTitle(f"🔍 {os.path.basename(f.get('path') or '')}（{im.width()}×{im.height()}）")
+
+            def fit(s): s.resetTransform(); s.fitInView(s.it, Qt.KeepAspectRatio)
+            def wheelEvent(s, e): f_ = 1.25 if e.angleDelta().y() > 0 else 0.8; s.scale(f_, f_)
+            def mouseDoubleClickEvent(s, e): s.fit()
+            def resizeEvent(s, e): super().resizeEvent(e); s.fit()
+
+        d = QDialog(self); d.setWindowFlag(Qt.FramelessWindowHint, True); lay = QVBoxLayout(d); lay.setContentsMargins(0, 0, 0, 0); v = V(); lay.addWidget(v)
+        x = QPushButton('✕', d); x.setStyleSheet('QPushButton{background:#000a;color:white;font-size:20px;border-radius:18px;min-width:36px;min-height:36px}'); x.clicked.connect(d.close)
+        k = {'i': self.i}
+
+        def kp(e):
+            if e.key() == Qt.Key_Escape: return d.close()
+            if e.key() in (Qt.Key_Left, Qt.Key_Right):
+                k['i'] = max(0, min(len(P.ids) - 1, k['i'] + (1 if e.key() == Qt.Key_Right else -1))); v.load(P.ids[k['i']])
+        d.keyPressEvent = kp; d.showFullScreen(); x.move(d.width() - 52, 14); x.raise_(); v.load(self.ids[self.i]); d.exec()
+        if k['i'] != self.i: self.step(k['i'] - self.i)
 
     def undo_last(self):
         import fc_jpg as J
