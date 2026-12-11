@@ -1193,13 +1193,16 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
         <div class="row" style="gap:6px"><button class="pill" id="xfDst">📂 選目標</button><input id="xfDp" placeholder="或貼上路徑" style="flex:1;min-width:0"><button class="pill" id="xfDpa">設</button></div></div></div>
       <div class="rsSeg"><span>方式：</span><button data-mode="copy" class="${D.mode!=='move'?'on':''}">📄 複製（原本的留著）</button><button data-mode="move" class="${D.mode==='move'?'on':''}">✂ 搬移（確認好才刪原本的）</button></div>
       <div class="rsSeg"><span>速度上限：</span>${[[0,'🧠 自動（塞住就降）'],[50,'50'],[100,'100'],[200,'200 MB/s']].map(([v,n])=>`<button data-cap="${v}" class="${(+D.cap||0)===v?'on':''}">${n}</button>`).join('')}</div>
+      <div class="rsSeg"><span>雜檔：</span><button data-junk="0" class="${D.junk?'':'on'}">全部傳</button><button data-junk="1" class="${D.junk?'on':''}" title="Thumbs.db、desktop.ini、.DS_Store、~$ 開頭、.tmp">🧹 跳過系統雜檔</button></div>
       ${j.win?`<div class="rsSeg"><span>全部做完後：</span>${[['','不動'],['sleep','😴 睡眠'],['off','⏻ 關機（60 秒後）']].map(([v,n])=>`<button data-after="${v}" class="${(j.after||'')===v?'on':''}">${n}</button>`).join('')}</div>`:''}
       <button class="rsGo xfGo" id="xfGo"${D.src.length&&D.dst?'':' disabled'}>▶ 開始傳送（排進下面的清單）</button>`;
-    h+=`<div class="tgh">📋 傳送清單${J.some(x=>x.state==='done')?'<button class="pill" id="xfClr" style="float:right;padding:2px 10px;font-size:12px">🧹 清掉做完的</button>':''}</div>`+(J.length?J.map(job).join(''):'<div class="xfEmpty">還沒有。上面拉好一筆按「開始傳送」就會出現在這裡；正在傳的時候也可以一直加。</div>');
+    h+=`<div class="tgh">📋 傳送清單${J.some(x=>x.state==='run'||x.state==='wait')?'<button class="pill" id="xfPA" style="float:right;padding:2px 10px;font-size:12px;margin-left:4px">⏸ 全部暫停</button>':''}${J.some(x=>x.state==='pause')?'<button class="pill" id="xfRA" style="float:right;padding:2px 10px;font-size:12px;margin-left:4px">▶ 全部繼續</button>':''}${J.some(x=>x.state==='done')?'<button class="pill" id="xfClr" style="float:right;padding:2px 10px;font-size:12px">🧹 清掉做完的</button>':''}</div>`+(J.length?J.map(job).join(''):'<div class="xfEmpty">還沒有。上面拉好一筆按「開始傳送」就會出現在這裡；正在傳的時候也可以一直加。</div>');
     h+=`<details class="rsWarn" style="background:transparent;border-color:rgba(127,127,127,.3)"><summary>❓ 怎麼不卡的</summary><small>用到同一顆硬碟的一筆做完才換下一筆（不會好幾筆擠在同一顆上互卡）；不同硬碟的同時傳。每寫 32 MB 叫 Windows 真的寫進硬碟，量花多久：超過 1.2 秒就把速度砍一半、順了再慢慢加回去（檔案總管卡 100%、回應 10000 ms 就是它先塞滿記憶體再一次灌硬碟）。小檔：邊掃邊傳、一次讀寫完。同一顆硬碟上搬移＝直接改位置、一瞬間。目標已經有同名同大小的跳過；同名不同大小另存「名字 (2)」。</small></details>`;
     if(h===lastH)return;lastH=h;const op=[...tb.querySelectorAll('details')].map(d=>d.open);tb.innerHTML=h;[...tb.querySelectorAll('details')].forEach((d,i)=>{if(op[i])d.open=true})}
   tb.onclick=async e=>{const sp=e.target.closest('[data-act]');if(sp&&!e.target.closest('button')){ACT.v=ACT.v===sp.dataset.act?'':sp.dataset.act;lastH='';return draw()}
     const b=e.target.closest('button');if(!b||b.disabled)return;
+    if(b.dataset.junk!==undefined){await post({a:'setup',junk:b.dataset.junk==='1'},1);lastH='';return draw()}
+    if(b.id==='xfPA'||b.id==='xfRA'){await post({a:'ctl',op:b.id==='xfPA'?'pause_all':'resume_all'});lastH='';return draw()}
     if(b.dataset.after!==undefined){await post({a:'after',v:b.dataset.after});lastH='';return draw()}
     if(b.dataset.retry){await post({a:'retry',id:+b.dataset.retry});lastH='';return draw()}
     if(b.dataset.more){MORE[b.dataset.more]=(MORE[b.dataset.more]||400)+400;lastH='';return draw()}

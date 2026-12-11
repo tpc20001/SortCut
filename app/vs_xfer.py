@@ -65,7 +65,7 @@ def _saveQ(E, Q): _CE(E).cfg.set('xferq', Q)
 def _draft(E): return dict(_CE(E).cfg.get('xfer') or {'src': [], 'dst': '', 'mode': 'copy', 'cap': 0})
 
 
-def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None):
+def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None, junk=None):
     C = _draft(E); S = list(C.get('src') or [])
     if src is not None: S = [os.path.normpath(str(x)) for x in src if str(x).strip()]
     for x in (add or []):
@@ -83,6 +83,7 @@ def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None):
     if C.get('ex'): C['ex'] = {k: v for k, v in C['ex'].items() if k in S}
     if dst is not None: C['dst'] = os.path.normpath(str(dst).strip().strip('"')) if str(dst).strip() else ''
     if mode in ('copy', 'move'): C['mode'] = mode
+    if junk is not None: C['junk'] = bool(junk)                                  # V0.7.02 跳過系統雜檔（預設關）
     if cap is not None:
         try: C['cap'] = max(0, min(5000, int(cap)))
         except Exception: pass
@@ -111,8 +112,16 @@ def _exd(rel, ex):
     return False
 
 
-def _walk(top, ex=None):
-    """scandir 一層一層走（Windows 上大小跟著目錄一起來，不用每個檔再問一次）→ (路徑, 相對資料夾, 大小)；ex＝取消勾選的（相對路徑）."""
+JUNK_N = {'thumbs.db', 'desktop.ini', '.ds_store', 'ehthumbs.db', 'ehthumbs_vista.db'}
+
+
+def _junk(n):
+    """V0.7.02 系統雜檔：Thumbs.db、desktop.ini、.DS_Store、~$ 開頭（Office 暫存）、.tmp."""
+    n = n.lower(); return n in JUNK_N or n.startswith('~$') or n.endswith('.tmp') or n.startswith('._')
+
+
+def _walk(top, ex=None, junk=False):
+    """scandir 一層一層走（Windows 上大小跟著目錄一起來，不用每個檔再問一次）→ (路徑, 相對資料夾, 大小)；ex＝取消勾選的（相對路徑）；junk＝跳過系統雜檔."""
     ex = {_nc(x) for x in (ex or ())}; st = [(top, '')]
     while st:
         d, rel = st.pop()
@@ -125,7 +134,7 @@ def _walk(top, ex=None):
                 if ex and _nc(r_) in ex: continue
                 if e.is_dir(follow_symlinks=False):
                     if e.name.lower() not in SKIP_DIRS: sub.append((e.path, r_))
-                elif e.is_file(follow_symlinks=False) and not e.name.endswith('.sortcut_part'): yield e.path, rel, e.stat().st_size
+                elif e.is_file(follow_symlinks=False) and not e.name.endswith('.sortcut_part') and not (junk and _junk(e.name)): yield e.path, rel, e.stat().st_size
             except OSError: pass
         st.extend(reversed(sub))
 
@@ -142,7 +151,7 @@ def _estimate(E, J):
                 try: z = os.path.getsize(s)
                 except OSError: continue
                 n += 1; b += z; by[k] = by.get(k, 0) + z; continue
-            for _p, _r, z in _walk(s, (J.get('ex') or {}).get(s)):
+            for _p, _r, z in _walk(s, (J.get('ex') or {}).get(s), J.get('junk')):
                 n += 1; b += z; by[k] = by.get(k, 0) + z
                 if n % 2000 == 0: G['est'][jid] = {'n': n, 'b': b, 'by': dict(by), 'scan': True}
         G['est'][jid] = {'n': n, 'b': b, 'by': by, 'scan': False}
@@ -304,7 +313,7 @@ def enqueue(E):
         Q = _Q(E); jid = max([j['id'] for j in Q] + [0]) + 1
         sd = sorted({_disk(s) for s in C['src']}); dd = _disk(C['dst'])
         J = {'id': jid, 'src': C['src'], 'dst': C['dst'], 'mode': C['mode'], 'cap': int(C.get('cap') or 0), 'sd': sd, 'dd': dd,
-             'disks': sorted(set(sd) | {dd}), 'state': 'wait', 't': time.time(), 'msg': '排隊中'}
+             'disks': sorted(set(sd) | {dd}), 'state': 'wait', 't': time.time(), 'msg': '排隊中', 'junk': bool(C.get('junk'))}
         X = {k: v for k, v in (C.get('ex') or {}).items() if k in C['src'] and v}
         if X: J['ex'] = X
         Q.append(J); _saveQ(E, Q); C['src'] = []; C['ex'] = {}; _CE(E).cfg.set('xfer', C); _rmcsv(E, jid)
@@ -325,6 +334,19 @@ def ctl(E, jid, a):
     G = _G(E); jid = int(jid or 0)
     with G['lock']:
         Q = _Q(E)
+        if a in ('pause_all', 'resume_all'):                                     # V0.7.02 全部暫停／全部繼續
+            n = 0
+            for j in Q:
+                L_ = G['live'].get(j['id'])
+                if a == 'pause_all':
+                    if L_ and L_.get('run') and not L_.get('pause'): L_['pause'] = True; n += 1
+                    elif j['state'] == 'wait': j['state'] = 'pause'; j['msg'] = '暫停'; n += 1
+                else:
+                    if L_ and L_.get('run') and L_.get('pause'): L_['pause'] = False; n += 1
+                    elif j['state'] == 'pause': j['state'] = 'wait'; j['msg'] = '排隊中'; n += 1
+            _saveQ(E, Q)
+            if a == 'resume_all': _kick(E)
+            return {'ok': True, 'message': ('⏸ 全部暫停' if a == 'pause_all' else '▶ 全部繼續') + f'（{n} 筆）'}
         if a == 'clear_done':
             for j in Q:
                 if j['state'] == 'done': G['live'].pop(j['id'], None); G['est'].pop(j['id'], None); _rmcsv(E, j['id'])
@@ -699,7 +721,7 @@ def _run(E, J, L):
         pace = _Pace(L, int(J.get('cap') or 0)); Qf = queue.Queue(maxsize=20000); todo = []
         for s in ([] if J.get('pairs') else J['src']):                           # 同一顆硬碟上搬移整個資料夾：直接改位置
             t = os.path.join(J['dst'], os.path.basename(s.rstrip('\\/')) or s[:1])
-            if same_disk and not os.path.exists(t):
+            if same_disk and not os.path.exists(t) and not (J.get('ex') or {}).get(s) and not J.get('junk'):   # V0.7.02 有取消勾選／跳過雜檔：不能整包改位置
                 try:
                     os.makedirs(J['dst'], exist_ok=True); es = _G(E)['est'].get(jid) or {}
                     os.rename(s, t); L['done_n'] += 1; L['msg'] = f'同一顆硬碟：直接改位置 {os.path.basename(t)}'; RC.w('直接改位置', s, t)
@@ -722,7 +744,7 @@ def _run(E, J, L):
                         except OSError: continue
                         L['total_n'] += 1; L['total_b'] += z; Qf.put((s, os.path.join(J['dst'], os.path.basename(s)), z)); continue
                     base = os.path.basename(s.rstrip('\\/')) or s[:1]
-                    for p, rel, z in _walk(s, (J.get('ex') or {}).get(s)):
+                    for p, rel, z in _walk(s, (J.get('ex') or {}).get(s), J.get('junk')):
                         if L['stop']: break
                         L['total_n'] += 1; L['total_b'] += z; Qf.put((p, os.path.join(J['dst'], base, rel, os.path.basename(p)), z))
             finally: L['scan'] = False; Qf.put(None)
@@ -816,7 +838,7 @@ def _label(E, X, p):
 
 def view(E):
     G = _G(E); C = _draft(E); now = time.time()
-    out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'cap': C.get('cap', 0)}, 'jobs': [], 'disks': [],
+    out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'cap': C.get('cap', 0), 'junk': bool(C.get('junk'))}, 'jobs': [], 'disks': [],
            'after': _CE(E).cfg.get('xfer_after') or '', 'win': os.name == 'nt'}
     DR = G.setdefault('dr', {}); it = []; act = _active(E)
     for x in C.get('src', []):

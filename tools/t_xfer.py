@@ -64,8 +64,22 @@ def main():
     X.setup(e2, add=[s3], dst=os.path.join(T, 'out3')); X.enqueue(e2); time.sleep(2.5)
     j = X.view(e2)['jobs'][0]; assert j['state'] == 'wait' and '搬硬碟' in j['msg'], (j['state'], j['msg'])
     BZ['v'] = []; X._OT['t'] = 0; wait(e2); X._disk = od; del E.drive_busy
+    # V0.7.02 跳過系統雜檔、全部暫停／繼續
+    X.ctl(e2, 0, 'clear_done'); s4 = os.path.join(T, 'src', 'D'); os.makedirs(s4)
+    for n in ('a.jpg', 'Thumbs.db', 'desktop.ini', '~$x.docx', 'b.tmp'): open(os.path.join(s4, n), 'wb').write(b'x' * 50)
+    open(os.path.join(s4, 'big.bin'), 'wb').write(os.urandom(30_000_000))
+    X.setup(e2, add=[s4], dst=os.path.join(T, 'out4'), junk=True, cap=10, mode='copy'); X.enqueue(e2); time.sleep(1.0)
+    r = X.ctl(e2, 0, 'pause_all'); assert '1 筆' in r['message'], (r, [(x['state'], x['msg']) for x in X.view(e2)['jobs']]); time.sleep(0.6)
+    assert X.view(e2)['jobs'][0]['state'] == 'pause'
+    X.ctl(e2, 0, 'resume_all'); X.setup(e2, cap=0); wait(e2)
+    got = sorted(os.listdir(os.path.join(T, 'out4', 'D'))); assert got == ['a.jpg', 'big.bin'], got
+    # 同一顆硬碟「搬移」＋取消勾選一個子資料夾：取消的要留在原處（不能整包改位置）
+    X.ctl(e2, 0, 'clear_done'); s5 = os.path.join(T, 'src', 'E')
+    for sub in ('keep', 'go'): os.makedirs(os.path.join(s5, sub)); open(os.path.join(s5, sub, 'f'), 'wb').write(b'y' * 10)
+    X.setup(e2, add=[s5], dst=os.path.join(T, 'out5'), mode='move', junk=False); X.toggle(e2, s5, 'keep', False); X.enqueue(e2); wait(e2)
+    assert os.path.exists(os.path.join(s5, 'keep', 'f')) and os.path.exists(os.path.join(T, 'out5', 'E', 'go', 'f')) and not os.path.exists(os.path.join(T, 'out5', 'E', 'keep'))
     shutil.rmtree(T, ignore_errors=True)
-    return '穩定搬檔測試全過：複製（跳過／改名）、搬移、熱更新接手、讓別的搬檔'
+    return '穩定搬檔測試全過：複製（跳過／改名）、搬移、熱更新接手、讓別的搬檔、跳過雜檔、全部暫停'
 
 
 if __name__ == '__main__': print(main())

@@ -6,7 +6,7 @@ import os, time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QBrush
-from PySide6.QtWidgets import (QStyledItemDelegate, QMenu, QStyle, QTreeWidget, QTreeWidgetItem, QHeaderView, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QListWidget, QListWidgetItem, QFrame,
+from PySide6.QtWidgets import (QCheckBox, QStyledItemDelegate, QMenu, QStyle, QTreeWidget, QTreeWidgetItem, QHeaderView, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QListWidget, QListWidgetItem, QFrame,
                                QProgressBar, QComboBox, QScrollArea, QInputDialog, QMessageBox, QSizePolicy)
 
 
@@ -260,12 +260,16 @@ class XferPage(QWidget):
         self.aft = QComboBox()
         for k_, n_ in (('', '全部做完後：不動'), ('sleep', '全部做完後：😴 睡眠'), ('off', '全部做完後：⏻ 關機（60 秒後）')): self.aft.addItem(n_, k_)
         self.aft.activated.connect(lambda _i: self.win.msg(self.XF.set_after(self.E, self.aft.currentData()).get('message', ''), 3000))
-        o.addWidget(QLabel('　')); o.addWidget(self.aft); o.addStretch(1)
+        o.addWidget(QLabel('　')); o.addWidget(self.aft)
+        self.junk = QCheckBox('🧹 跳過系統雜檔'); self.junk.setToolTip('Thumbs.db、desktop.ini、.DS_Store、~$ 開頭（Office 暫存）、.tmp 不傳'); o.addWidget(self.junk)   # V0.7.02
+        self.junk.toggled.connect(lambda on: self._setup(junk=bool(on))); o.addStretch(1)
         self.mode.activated.connect(lambda _i: self._setup(mode=self.mode.currentData())); self.cap.activated.connect(lambda _i: self._setup(cap=self.cap.currentData()))
         self.go = QPushButton('▶ 開始傳送（排進下面的清單）'); self.go.setMinimumHeight(46)
         self.go.setStyleSheet('QPushButton{font-size:16px;font-weight:700;color:white;border:0;border-radius:10px;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #1e7d4a,stop:1 #2f9bff)}QPushButton:disabled{background:#3a4656;color:#8a96a8}')
         self.go.clicked.connect(self._go); dv.addWidget(self.go)
         jh = QHBoxLayout(); v.addLayout(jh); jh.addWidget(QLabel('<b>📋 傳送清單</b>　<small style="color:#9aa4b2">同一顆硬碟一筆一筆來、不同硬碟同時傳；硬碟塞住自動降速</small>')); jh.addStretch(1)
+        self.pa = QPushButton('⏸ 全部暫停'); self.pa.clicked.connect(lambda: self.ctl(0, 'pause_all')); jh.addWidget(self.pa)        # V0.7.02
+        self.ra = QPushButton('▶ 全部繼續'); self.ra.clicked.connect(lambda: self.ctl(0, 'resume_all')); jh.addWidget(self.ra)
         self.clr = QPushButton('🧹 清掉做完的'); self.clr.clicked.connect(lambda: self.ctl(0, 'clear_done')); jh.addWidget(self.clr)
         sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame); self.jw = JobArea(self); self.jl = QVBoxLayout(self.jw); self.jl.setContentsMargins(0, 0, 0, 0)
         self.empty = QLabel('還沒有。上面拉好一筆按「開始傳送」就會出現在這裡；正在傳的時候也可以一直加。'); self.empty.setStyleSheet('color:#8a96a8;padding:16px'); self.empty.setAlignment(Qt.AlignCenter)
@@ -491,11 +495,12 @@ class XferPage(QWidget):
         if not self.isVisible(): return
         try: j = self.XF.view(self.E)
         except Exception: return
-        D = j['draft']; sig = (tuple(D['src']), D['dst'], D['mode'], D['cap'])
+        D = j['draft']; sig = (tuple(D['src']), D['dst'], D['mode'], D['cap'], D.get('junk'))
         if sig != self._dsig:
             self._dsig = sig
             self.srcl.setText(f"<b>⬅ 要搬的（{len(D['src'])}）</b>"); self.dst.clear()
             if D['dst']: self.dst.addItem('📂 ' + D['dst'])
+            self.junk.blockSignals(True); self.junk.setChecked(bool(D.get('junk'))); self.junk.blockSignals(False)
             self.mode.setCurrentIndex(1 if D['mode'] == 'move' else 0); i = self.cap.findData(int(D.get('cap') or 0)); self.cap.setCurrentIndex(max(0, i))
             self.go.setEnabled(bool(D['src'] and D['dst']))
         sm = D.get('sum') or {}; scan = bool(sm.get('scan'))
@@ -533,6 +538,7 @@ class XferPage(QWidget):
             for i, k in enumerate(ids): self.jl.insertWidget(i, self.cards[k])
         for i, x in enumerate(J): self.cards[x['id']].set(x, i == 0, i == len(J) - 1)
         self.empty.setVisible(not J); self.clr.setVisible(any(x['state'] == 'done' for x in J))
+        self.pa.setVisible(any(x['state'] in ('run', 'wait') for x in J)); self.ra.setVisible(any(x['state'] == 'pause' for x in J))
 
     def showEvent(self, e):
         super().showEvent(e); self._dsig = None; self._tsig = None; self.refresh()
