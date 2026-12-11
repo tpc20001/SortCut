@@ -30,6 +30,8 @@ class AiPage(QWidget):
         sv = QVBoxLayout(self.setup); sv.setContentsMargins(10, 8, 10, 8)
         r = QHBoxLayout(); sv.addLayout(r)
         self.l_inst = QLabel(''); self.l_inst.setWordWrap(True); r.addWidget(self.l_inst, 1)
+        self.b_quick = QPushButton('⚡ 一鍵開始'); self.b_quick.setToolTip('裝元件 → 下載建議模型（XLM-R 基本）＋人臉 → 建索引 → 找臉；做過的會跳過'); self.b_quick.setStyleSheet('QPushButton{background:#2f9bff;color:white;font-weight:700;padding:6px 14px;border-radius:8px}')
+        self.b_quick.clicked.connect(lambda: (self.win.msg(A.quick(self.E).get('message', ''), 10000), self.refresh(True))); r.addWidget(self.b_quick)
         self.b_inst = QPushButton('① 一鍵安裝 AI 元件（約 300 MB）'); self.b_inst.clicked.connect(self._install); r.addWidget(self.b_inst)
         self.cpu = QCheckBox('不用顯示卡（只用 CPU）'); self.cpu.toggled.connect(lambda on: (self.E.cfg.set('ai_cpu', bool(on)), A.shutdown(self.E))); r.addWidget(self.cpu)
         h = QLabel('② 模型（勾「用」＝建索引、搜尋都用它；可以勾好幾個，按「⚡ 比一比」看哪個又快又準）'); h.setStyleSheet('font-weight:700;margin-top:4px'); sv.addWidget(h)
@@ -139,6 +141,7 @@ class AiPage(QWidget):
         if I.get('run'): self.l_inst.setText('⏳ ' + str(I.get('msg') or '')); self.b_inst.setEnabled(False)
         elif S['installed']: self.l_inst.setText('✅ AI 元件裝好了' + (f"（{I.get('providers')}）" if I.get('providers') else '') + (f"<br>🎮 {S['gpu']['name']}：{S['gpu']['tip']}" if (S.get('gpu') or {}).get('name') else '') + (f"　<span style='color:#e5484d'>{S['werr']}</span>" if S.get('werr') else '')); self.b_inst.setText('重裝／更新'); self.b_inst.setEnabled(True)
         else: self.l_inst.setText((('✖ ' + I['msg']) if I.get('err') else '① 先裝 AI 元件：一份獨立的 Python＋onnxruntime（不會動到你電腦裡別的 Python）') + ('' if S['win'] else '（只有 Windows 能裝）')); self.b_inst.setEnabled(S['win'])
+        self.b_quick.setEnabled(not S.get('quick') and S['win'] or bool(self.E.cfg.get('ai_py'))); self.b_quick.setText('⏳ 一鍵開始中…' if S.get('quick') else '⚡ 一鍵開始')
         self.l_inst.setTextFormat(Qt.RichText); self.cpu.blockSignals(True); self.cpu.setChecked(S['cpu']); self.cpu.blockSignals(False)
         sig = str([(m['name'], m['have'], m['on'], m['dl'].get('msg'), m['dl'].get('run')) for m in S['models']])
         if sig != self._sig:

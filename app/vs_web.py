@@ -701,6 +701,7 @@ class WebServer:
             return jresp(AI.state(E))
         d = req.json() or {}; a = d.get('a')
         if a == 'install': return jresp(AI.install(E))
+        if a == 'quick': return jresp(AI.quick(E))
         if a == 'dl': return jresp(AI.download(E, d.get('name', '')))
         if a == 'dl_stop': (AI._G(E)['dl'].get(d.get('name', '')) or {})['cancel'] = True; return jresp({'ok': True, 'message': '停止下載中…'})
         if a == 'rm': return jresp(AI.remove_model(E, d.get('name', '')))

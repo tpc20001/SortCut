@@ -146,6 +146,36 @@ def _run(E, cmd, S, what):
     if p.wait(): raise RuntimeError(f'{what}失敗：' + ' | '.join(tail[-6:]))
 
 
+def quick(E):
+    """V0.7.25 ⚡ 一鍵開始：沒裝就裝 → 下載建議的模型（XLM-R 基本）＋人臉 → 有選資料夾就建索引. 每一步做過就跳過."""
+    G = _G(E)
+    if G.get('quick'): return {'ok': False, 'message': '一鍵開始已經在跑了'}
+    G['quick'] = True
+
+    def job():
+        try:
+            if not installed(E):
+                r = install(E)
+                if not r.get('ok') and '已經' not in r.get('message', ''): return
+                while G['inst'].get('run'): time.sleep(2)
+                if not installed(E): return
+            rec = MODELS[0][0]
+            for m in (rec, FACE[0]):
+                if not have_model(E, m):
+                    download(E, m)
+                    while (G['dl'].get(m) or {}).get('run'): time.sleep(2)
+            if have_model(E, rec) and rec not in (E.cfg.get('ai_models') or []) and not _sel(E): E.cfg.set('ai_models', [rec])
+            if [f for f in (E.cfg.get('ai_folders') or []) if os.path.isdir(f)]:
+                index(E)
+                time.sleep(3)
+                while (G['ev'].get('index') or {}).get('run'): time.sleep(3)
+                if have_model(E, FACE[0]): faces(E)
+        except Exception: E.log.err('🧠 一鍵開始')
+        finally: G['quick'] = False
+    threading.Thread(target=job, name='AiQuick', daemon=True).start()
+    return {'ok': True, 'message': '⚡ 一鍵開始：裝元件 → 下載建議模型＋人臉 → 建索引 → 找臉（做過的會跳過）'}
+
+
 # ------------------------------------------------------------------ ② 模型
 def mdir(E, name): return adir(E) / 'models' / name
 
@@ -412,7 +442,7 @@ def state(E):
     except Exception: pass
     return {'installed': installed(E), 'win': os.name == 'nt', 'inst': dict(G['inst']), 'models': models(E), 'folders': E.cfg.get('ai_folders') or [], 'sel': E.cfg.get('ai_models') or [],
             'cpu': bool(E.cfg.get('ai_cpu')), 'index': dict(G['ev'].get('index') or {}), 'n_img': n, 'n_vid': nv, 'worker': bool(w and w.alive()), 'winfo': (w.info if w else {}), 'werr': (w.err if w else ''),
-            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS, 'gpu': gpu(E), 'auto': bool(E.cfg.get('ai_auto')), 'mix': E.cfg.get('ai_mix') is not False}
+            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS, 'quick': bool(G.get('quick')), 'gpu': gpu(E), 'auto': bool(E.cfg.get('ai_auto')), 'mix': E.cfg.get('ai_mix') is not False}
 
 
 def thumb(E, iid):
