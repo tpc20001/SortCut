@@ -103,6 +103,18 @@ def main():
     assert v['jobs'][0]['state'] == 'done', v['jobs'][0]['msg']
     assert open(big9, 'rb').read() == open(os.path.join(T, 'out9', 'G', 'big.bin'), 'rb').read(), '續傳後內容不一樣'
     assert not os.path.exists(part) and not os.path.exists(part + '.pos')
+    # V0.7.12 🧹 停了再拿掉：寫到一半的暫存檔清掉
+    X.ctl(e2, 0, 'clear_done'); od = X._disk; X._disk = lambda p: 'X:' if os.sep + 'src' + os.sep in p else 'Y:'
+    X.setup(e2, src=[s9], dst=os.path.join(T, 'outC'), mode='copy', cap=15); X.enqueue(e2); time.sleep(4.5)
+    jid = X.view(e2)['jobs'][0]['id']; X.ctl(e2, jid, 'stop'); wait(e2); X._disk = od; X.setup(e2, cap=0)
+    pc = os.path.join(T, 'outC', 'G', 'big.bin.sortcut_part'); assert os.path.exists(pc)
+    X.ctl(e2, jid, 'remove'); time.sleep(1.0); assert not os.path.exists(pc) and not os.path.exists(pc + '.pos'), '拿掉後暫存檔還在'
+    # V0.7.12 同名不同大小：比較新的蓋過去
+    X.ctl(e2, 0, 'clear_done'); sN = os.path.join(T, 'src', 'N'); os.makedirs(sN); oN = os.path.join(T, 'outN', 'N'); os.makedirs(oN)
+    open(os.path.join(sN, 'a'), 'wb').write(b'new-src'); open(os.path.join(oN, 'a'), 'wb').write(b'old'); os.utime(os.path.join(oN, 'a'), (time.time() - 999, time.time() - 999))
+    open(os.path.join(oN, 'b'), 'wb').write(b'dst-newer!'); open(os.path.join(sN, 'b'), 'wb').write(b'src'); os.utime(os.path.join(sN, 'b'), (time.time() - 999, time.time() - 999))
+    X.setup(e2, src=[sN], dst=os.path.join(T, 'outN'), mode='copy', conflict='newer'); X.enqueue(e2); wait(e2); X.setup(e2, conflict='rename')
+    assert open(os.path.join(oN, 'a'), 'rb').read() == b'new-src' and open(os.path.join(oN, 'b'), 'rb').read() == b'dst-newer!' and sorted(os.listdir(oN)) == ['a', 'b'], os.listdir(oN)
     # V0.7.11 👀 資料夾監看：原本就在的不算、新放進去的（不再變）自動排
     X.ctl(e2, 0, 'clear_done'); wsrc = os.path.join(T, 'src', 'W'); os.makedirs(wsrc); open(os.path.join(wsrc, 'old.txt'), 'wb').write(b'o')
     G = X._G(e2); G['watch_every'] = 0.5; G['watch_quiet'] = 1

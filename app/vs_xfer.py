@@ -66,7 +66,7 @@ def _saveQ(E, Q): _CE(E).cfg.set('xferq', Q)
 def _draft(E): return dict(_CE(E).cfg.get('xfer') or {'src': [], 'dst': '', 'mode': 'copy', 'cap': 0})
 
 
-def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None, junk=None, verify=None):
+def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None, junk=None, verify=None, conflict=None):
     C = _draft(E); S = list(C.get('src') or [])
     if src is not None: S = [os.path.normpath(str(x)) for x in src if str(x).strip()]
     for x in (add or []):
@@ -86,6 +86,7 @@ def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None, junk=No
     if mode in ('copy', 'move'): C['mode'] = mode
     if junk is not None: C['junk'] = bool(junk)                                  # V0.7.02 跳過系統雜檔（預設關）
     if verify is not None: C['verify'] = bool(verify)                            # V0.7.05 複製完再抽查一次（預設關）
+    if conflict in ('rename', 'newer'): C['conflict'] = conflict                 # V0.7.12 同名不同大小：另存 (2)（預設）／比較新的蓋過去
     if cap is not None:
         try: C['cap'] = max(0, min(5000, int(cap)))
         except Exception: pass
@@ -339,7 +340,7 @@ def enqueue(E):
         Q = _Q(E); jid = max([j['id'] for j in Q] + [0]) + 1
         sd = sorted({_disk(s) for s in C['src']}); dd = _disk(C['dst'])
         J = {'id': jid, 'src': C['src'], 'dst': C['dst'], 'mode': C['mode'], 'cap': int(C.get('cap') or 0), 'sd': sd, 'dd': dd,
-             'disks': sorted(set(sd) | {dd}), 'state': 'wait', 't': time.time(), 'msg': '排隊中', 'junk': bool(C.get('junk')), 'verify': bool(C.get('verify'))}
+             'disks': sorted(set(sd) | {dd}), 'state': 'wait', 't': time.time(), 'msg': '排隊中', 'junk': bool(C.get('junk')), 'verify': bool(C.get('verify')), 'conflict': C.get('conflict') or 'rename'}
         X = {k: v for k, v in (C.get('ex') or {}).items() if k in C['src'] and v}
         if X: J['ex'] = X
         Q.append(J); _saveQ(E, Q); C['src'] = []; C['ex'] = {}; _CE(E).cfg.set('xfer', C); _rmcsv(E, jid)
@@ -353,6 +354,22 @@ def enqueue(E):
     for x in J['src']: DR.pop(x, None)
     E.log.w(f"🚛 穩定搬檔：第 {jid} 筆排進去（{'搬移' if J['mode'] == 'move' else '複製'} {len(J['src'])} 項 → {J['dst']}；硬碟 {','.join(J['disks'])}）")
     _kick(E); return {'ok': True, 'message': f'第 {jid} 筆排進傳送清單'}
+
+
+def _clean_parts(E, J):
+    """V0.7.12 🧹 拿掉沒做完的那筆：它在目標寫到一半的 .sortcut_part（＋.pos）一起清掉（只看這一筆的目標資料夾）."""
+    n = b = 0
+    tops = [os.path.join(J['dst'], os.path.basename(s.rstrip('\\/')) or s[:1]) for s in (J.get('src') or [])[:50]] if not J.get('pairs') else sorted({os.path.dirname(x[1]) for x in J['pairs'][:5000]})
+    for t in tops:
+        if os.path.isfile(t + '.sortcut_part'): tops.append(os.path.dirname(t))
+        if not os.path.isdir(t): continue
+        for dp, _dn, fn in os.walk(t):
+            for f in fn:
+                if f.endswith(('.sortcut_part', '.sortcut_part.pos')):
+                    try: b += os.path.getsize(os.path.join(dp, f)); os.remove(os.path.join(dp, f)); n += 1
+                    except OSError: pass
+            if t == os.path.dirname(t) or t in (J['dst'],): break                 # 目標最外層只看那一層（不掃整顆硬碟）
+    if n: E.log.w(f'🧹 穩定搬檔第 {J["id"]} 筆拿掉了：清掉寫到一半的暫存檔 {n} 個（{b / 1e9:.2f} GB）')
 
 
 def _add_job(E, srcs, dst, mode='copy', junk=False, note=''):
@@ -469,6 +486,7 @@ def ctl(E, jid, a):
         elif a == 'remove':
             if run: return {'ok': False, 'message': '正在傳，先停止再拿掉'}
             Q = [j for j in Q if j['id'] != jid]; G['live'].pop(jid, None); G['est'].pop(jid, None); msg = '拿掉了'; _rmcsv(E, jid)
+            if J['state'] in ('stop', 'fail', 'pause'): threading.Thread(target=_clean_parts, args=(E, J), name='VsXferClean', daemon=True).start()   # V0.7.12
         elif a == 'up':
             i = Q.index(J)
             if i: Q[i - 1], Q[i] = Q[i], Q[i - 1]
@@ -930,6 +948,11 @@ def _run(E, J, L):
                         if sz <= SMALL or _same(src, dst, sz): os.remove(src); dirs.add(os.path.dirname(src)); L['skip'] += 1; L['done_b'] += sz; RC.w('跳過', src, dst, sz, '目標已經有一樣的（刪了來源）'); continue
                         dst = D.free(dst)
                     else: L['skip'] += 1; L['done_b'] += sz; RC.w('跳過', src, dst, sz, '目標已經有同名同大小'); continue
+                elif have is not None and have >= 0 and J.get('conflict') == 'newer':            # V0.7.12 同名不同大小：來源比較新才蓋過去，不然跳過
+                    try: newer = os.path.getmtime(src) > os.path.getmtime(dst) + 2
+                    except OSError: newer = False
+                    if not newer: L['skip'] += 1; L['done_b'] += sz; RC.w('跳過', src, dst, sz, '目標的比較新（同名不同大小）'); continue
+                    RC.w('蓋過去', src, dst, sz, '來源比較新')
                 elif have is not None: dst = D.free(dst)
                 _copy(src, dst, sz, L, pace); D.add(dst, sz); L['done_n'] += 1
                 if dst != d0:
@@ -1012,7 +1035,7 @@ def _label(E, X, p):
 
 def view(E):
     G = _G(E); C = _draft(E); now = time.time()
-    out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'cap': C.get('cap', 0), 'junk': bool(C.get('junk')), 'verify': bool(C.get('verify'))}, 'jobs': [], 'disks': [],
+    out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'cap': C.get('cap', 0), 'junk': bool(C.get('junk')), 'verify': bool(C.get('verify')), 'conflict': C.get('conflict') or 'rename'}, 'jobs': [], 'disks': [],
            'after': _CE(E).cfg.get('xfer_after') or '', 'win': os.name == 'nt', 'sched': _CE(E).cfg.get('xfer_sched') or '', 'watch': [{'src': w['src'], 'dst': w['dst'], 'mode': w.get('mode'), 'on': bool(w.get('on')), 'n': w.get('n', 0), 'last': w.get('last')} for w in watches(E)], 'routes': [{'name': r['name'], 'n': len(r['src']), 'dst': r['dst'], 'mode': r.get('mode')} for r in routes(E)]}
     DR = G.setdefault('dr', {}); it = []; act = _active(E)
     for x in C.get('src', []):

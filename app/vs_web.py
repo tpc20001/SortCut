@@ -661,7 +661,7 @@ class WebServer:
             return jresp(XF.view(E))
         if self.is_ro(req): return jresp({'ok': False, 'message': '👀 這支手機是唯讀登入：只能看，不能改'})
         d = req.json() or {}; a = d.get('a')
-        if a == 'setup': return jresp(XF.setup(E, src=d.get('src'), dst=d.get('dst'), mode=d.get('mode'), cap=d.get('cap'), add=d.get('add'), rm=d.get('rm'), junk=d.get('junk'), verify=d.get('verify')))
+        if a == 'setup': return jresp(XF.setup(E, src=d.get('src'), dst=d.get('dst'), mode=d.get('mode'), cap=d.get('cap'), add=d.get('add'), rm=d.get('rm'), junk=d.get('junk'), verify=d.get('verify'), conflict=d.get('conflict')))
         if a == 'enqueue': return jresp(XF.enqueue(E))
         if a == 'toggle': return jresp(XF.toggle(E, d.get('src', ''), d.get('rel', ''), bool(d.get('on'))))
         if a == 'dedup': return jresp(XF.dedup(E))

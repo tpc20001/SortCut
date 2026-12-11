@@ -1197,6 +1197,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
         <div class="row" style="gap:6px"><button class="pill" id="xfDst">📂 選目標</button><input id="xfDp" placeholder="或貼上路徑" style="flex:1;min-width:0"><button class="pill" id="xfDpa">設</button></div></div></div>
       <div class="rsSeg"><span>方式：</span><button data-mode="copy" class="${D.mode!=='move'?'on':''}">📄 複製（原本的留著）</button><button data-mode="move" class="${D.mode==='move'?'on':''}">✂ 搬移（確認好才刪原本的）</button></div>
       <div class="rsSeg"><span>速度上限：</span>${[[0,'🧠 自動（塞住就降）'],[50,'50'],[100,'100'],[200,'200 MB/s']].map(([v,n])=>`<button data-cap="${v}" class="${(+D.cap||0)===v?'on':''}">${n}</button>`).join('')}</div>
+      <div class="rsSeg"><span>同名不同大小：</span><button data-cf="rename" class="${D.conflict!=='newer'?'on':''}">另存「名字 (2)」</button><button data-cf="newer" class="${D.conflict==='newer'?'on':''}" title="來源的修改時間比較新才蓋過去，不然跳過（像同步）">比較新的蓋過去</button></div>
       <div class="rsSeg"><span>🕑 時段：</span>${[['','全天'],['22-8','晚上 22～8'],['0-7','半夜 0～7'],['9-18','白天 9～18']].map(([v,n])=>`<button data-sched="${v}" class="${(j.sched||'')===v?'on':''}">${n}</button>`).join('')}</div>
       ${D.mode!=='move'?`<div class="rsSeg"><span>✔ 複製完：</span><button data-vf="0" class="${D.verify?'':'on'}">不用再查</button><button data-vf="1" class="${D.verify?'on':''}" title="每個檔讀頭中尾各 64 KB 跟來源比（比較慢；搬移本來就會查）">再抽查一次</button></div>`:''}
       <div class="rsSeg"><span>雜檔：</span><button data-junk="0" class="${D.junk?'':'on'}">全部傳</button><button data-junk="1" class="${D.junk?'on':''}" title="Thumbs.db、desktop.ini、.DS_Store、~$ 開頭、.tmp">🧹 跳過系統雜檔</button></div>
@@ -1210,6 +1211,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
     const b=e.target.closest('button');if(!b||b.disabled)return;
     if(b.id==='xfRS'){const nm=prompt('常用路線的名字（空白＝自動取名）','');if(nm===null)return;await post({a:'route',op:'save',name:nm});lastH='';return draw()}
     if(b.dataset.rt){if(b.dataset.rt==='del'&&!confirm('刪掉這條常用路線？'))return;await post({a:'route',op:b.dataset.rt,i:+b.dataset.i});for(const k in TC)delete TC[k];lastH='';return draw()}
+    if(b.dataset.cf){if(b.dataset.cf==='newer'&&!confirm('同名不同大小時，來源比較新就直接蓋掉目標那個（蓋掉的找不回來）。確定？'))return;await post({a:'setup',conflict:b.dataset.cf},1);lastH='';return draw()}
     if(b.dataset.vf!==undefined){await post({a:'setup',verify:b.dataset.vf==='1'},1);lastH='';return draw()}
     if(b.id==='xfWA'){if(!confirm('監看左邊這個資料夾？之後新放進去的會自動用上面的方式（'+(j_last.draft.mode==='move'?'搬移':'複製')+'）搬到目標。現在裡面已經有的不算。'))return;await post({a:'watch',op:'add'});lastH='';return draw()}
     if(b.dataset.wt){if(b.dataset.wt==='del'&&!confirm('不監看這個資料夾了？'))return;await post({a:'watch',op:b.dataset.wt,i:+b.dataset.i});lastH='';return draw()}

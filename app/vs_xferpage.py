@@ -296,7 +296,14 @@ class XferPage(QWidget):
         self.junk = QCheckBox('🧹 跳過系統雜檔'); self.junk.setToolTip('Thumbs.db、desktop.ini、.DS_Store、~$ 開頭（Office 暫存）、.tmp 不傳'); o.addWidget(self.junk)   # V0.7.02
         self.junk.toggled.connect(lambda on: self._setup(junk=bool(on)))
         self.vfy = QCheckBox('✔ 複製完再抽查一次'); self.vfy.setToolTip('每個檔讀頭中尾各 64 KB 跟來源比（比較慢；搬移本來就會查）'); o.addWidget(self.vfy)   # V0.7.05
-        self.vfy.toggled.connect(lambda on: self._setup(verify=bool(on))); o.addStretch(1)
+        self.vfy.toggled.connect(lambda on: self._setup(verify=bool(on)))
+        self.cfl = QComboBox(); self.cfl.addItem('同名不同大小：另存 (2)', 'rename'); self.cfl.addItem('同名不同大小：比較新的蓋過去', 'newer'); o.addWidget(self.cfl)   # V0.7.12
+
+        def cf_(_i):
+            if self.cfl.currentData() == 'newer' and QMessageBox.question(self, '比較新的蓋過去', '同名不同大小時，來源比較新就直接蓋掉目標那個（蓋掉的找不回來）。確定？') != QMessageBox.Yes:
+                self.cfl.setCurrentIndex(0); return
+            self._setup(conflict=self.cfl.currentData())
+        self.cfl.activated.connect(cf_); o.addStretch(1)
         self.mode.activated.connect(lambda _i: self._setup(mode=self.mode.currentData())); self.cap.activated.connect(lambda _i: self._setup(cap=self.cap.currentData()))
         self.go = QPushButton('▶ 開始傳送（排進下面的清單）'); self.go.setMinimumHeight(46)
         self.go.setStyleSheet('QPushButton{font-size:16px;font-weight:700;color:white;border:0;border-radius:10px;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #1e7d4a,stop:1 #2f9bff)}QPushButton:disabled{background:#3a4656;color:#8a96a8}')
@@ -558,12 +565,13 @@ class XferPage(QWidget):
         if not self.isVisible(): return
         try: j = self.XF.view(self.E)
         except Exception: return
-        D = j['draft']; sig = (tuple(D['src']), D['dst'], D['mode'], D['cap'], D.get('junk'), D.get('verify'))
+        D = j['draft']; sig = (tuple(D['src']), D['dst'], D['mode'], D['cap'], D.get('junk'), D.get('verify'), D.get('conflict'))
         if sig != self._dsig:
             self._dsig = sig
             self.srcl.setText(f"<b>⬅ 要搬的（{len(D['src'])}）</b>"); self.dst.clear()
             if D['dst']: self.dst.addItem('📂 ' + D['dst'])
             self.junk.blockSignals(True); self.junk.setChecked(bool(D.get('junk'))); self.junk.blockSignals(False)
+            self.cfl.setCurrentIndex(1 if D.get('conflict') == 'newer' else 0)
             self.vfy.blockSignals(True); self.vfy.setChecked(bool(D.get('verify'))); self.vfy.setVisible(D['mode'] != 'move'); self.vfy.blockSignals(False)
             self.mode.setCurrentIndex(1 if D['mode'] == 'move' else 0); i = self.cap.findData(int(D.get('cap') or 0)); self.cap.setCurrentIndex(max(0, i))
             self.go.setEnabled(bool(D['src'] and D['dst']))
