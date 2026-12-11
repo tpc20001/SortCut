@@ -4,7 +4,8 @@ import os, threading
 from PySide6.QtCore import Qt, QTimer, QSize, Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
                                QProgressBar, QComboBox, QLineEdit, QListWidget, QListWidgetItem, QCheckBox, QMenu, QFrame, QListView, QMessageBox, QInputDialog)
-from PySide6.QtGui import QPixmap, QIcon
+from PySide6.QtGui import QPixmap, QIcon, QGuiApplication, QDesktopServices, QImage
+from PySide6.QtCore import QUrl
 
 import vs_ai as A
 
@@ -259,6 +260,7 @@ class AiPage(QWidget):
         x = it.data(Qt.UserRole); m = QMenu(self)
         m.addAction('🖼 找像這張的', lambda: self._like(x)); m.addAction('▶ 打開', lambda: self._open(x['p']))
         m.addAction('📂 在檔案總管顯示', lambda: __import__('core').explorer_select(x['p']))
+        m.addAction('🌐 以圖搜圖（Google／Bing，你自己貼上）', lambda: self._web(x['p']))
         if self.pid and self.lastq.startswith('👤'):
             ids = [i.data(Qt.UserRole)['id'] for i in self.grid.selectedItems()] or [x['id']]
             m.addAction(f'🚫 這 {len(ids)} 張不是 {self.b_pid.text()[2:-2]}', lambda: (self._bg('not', A.not_person, self.E, self.pid, ids), [self.grid.takeItem(self.grid.row(i)) for i in list(self.grid.selectedItems()) or [it]]))
@@ -290,6 +292,7 @@ class AiPage(QWidget):
         m.addAction('✏ 取名字…（取一樣的名字＝合併成同一個人）', lambda: self._rename(p))
         km = m.addMenu('🏷 分類')
         for k in A.KINDS: km.addAction(('✔ ' if p['kind'] == k else '') + k, lambda k=k: self._bg('name', A.name_person, self.E, p['id'], p['name'], k))
+        m.addAction('🌐 以圖搜圖：這個人是誰？（複製他的臉 → 網頁貼上）', lambda: self._web_face(p))
         m.addAction('🙈 不要列出這個人', lambda: self._bg('name', A.name_person, self.E, p['id'], p['name'], None, True))
         m.exec(self.ppl.mapToGlobal(pos)); QTimer.singleShot(600, self._people)
 
@@ -308,3 +311,28 @@ class AiPage(QWidget):
         k = {'kind': self._kind()}
         if self.fd.currentIndex() > 0: k['folder'] = self.fd.currentText()
         return k
+
+    # ------------------------------------------------------------ 以圖搜圖（網路，你自己按）
+    ENGINES = [('Google 以圖搜圖', 'https://images.google.com/'), ('Bing 以圖搜圖', 'https://www.bing.com/visualsearch')]
+
+    def _web_img(self, img):
+        if img.isNull(): self.win.msg('讀不到這張圖', 6000); return
+        QGuiApplication.clipboard().setImage(img)
+        names = [n for n, _u in self.ENGINES]; i = 0
+        try:
+            from PySide6.QtWidgets import QInputDialog as QI
+            n, ok = QI.getItem(self, '以圖搜圖', '圖已經複製好了。用哪個網站？（打開後在搜尋框按 Ctrl+V 貼上）', names, 0, False)
+            if not ok: return
+            i = names.index(n)
+        except Exception: pass
+        QDesktopServices.openUrl(QUrl(self.ENGINES[i][1])); self.win.msg('🌐 已打開網頁、圖已複製：在以圖搜圖的地方按 Ctrl+V 貼上', 10000)
+
+    def _web(self, path):
+        im = QImage(path)
+        if not im.isNull() and max(im.width(), im.height()) > 1600: im = im.scaled(1600, 1600, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        self._web_img(im)
+
+    def _web_face(self, p):
+        b = A.face_thumb(self.E, p['cover']); im = QImage()
+        if b: im.loadFromData(b)
+        self._web_img(im)
