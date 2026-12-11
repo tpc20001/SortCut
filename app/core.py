@@ -2017,7 +2017,7 @@ class Engine:
     # ---------- V0.2.26 💽 資料存在各硬碟自己身上（X:\VideoSIFT\.vsdata\）：預覽圖、分級、初剪紀錄…跟著硬碟走，接到哪台電腦都直接用
     PACK_EXCL = {'roots', 'root_vol', 'parked', 'vol_label', 'park_v224', 'th_dir', 'hz', 'perf_pos', 'cut_pending', 'e_fix', 'rv_pending', 'db_uid',
                  'pack_boot_done', 'ts_host', 'pack_skip', 'last_page', 'pc_uid', 'pc_name', 'pc_color', 'pc_mark', 'pack_t',
-                 'copy_q', 'copy_src', 'rule_last', 'free_hist', 'privacy_on', 'auto_rule_log', 'last_file', 'share_t', 'sprint', 'week_seen', 'ver_seen', 'web_tokens_ro', 'web_pin_ro_hash', 'web_pin_ro_salt', 'web_tok_meta', 'up_ac_day', 'xferq', 'xfer', 'xfer_after', 'jpg_last_move', 'bdcmp_ui', 'xfer_watch'}   # V0.6.97 穩定搬檔清單、這台的草稿／做完後關機、JPG 上一批、比對的兩邊路徑也不帶   # V0.3.01 這台電腦自己的（影片編號、這台的硬碟代號）          # 換電腦時不帶過去的設定（跟這台電腦綁在一起的）
+                 'copy_q', 'copy_src', 'rule_last', 'free_hist', 'privacy_on', 'auto_rule_log', 'last_file', 'share_t', 'sprint', 'week_seen', 'ver_seen', 'web_tokens_ro', 'web_pin_ro_hash', 'web_pin_ro_salt', 'web_tok_meta', 'up_ac_day', 'xferq', 'xfer', 'xfer_after', 'jpg_last_move', 'bdcmp_ui', 'xfer_watch', 'xfer_hist'}   # V0.6.97 穩定搬檔清單、這台的草稿／做完後關機、JPG 上一批、比對的兩邊路徑也不帶   # V0.3.01 這台電腦自己的（影片編號、這台的硬碟代號）          # 換電腦時不帶過去的設定（跟這台電腦綁在一起的）
     PACK_FIELDS = ('path', 'folder', 'root', 'cv_src', 'cv_del', 'cv_out', 'th_dir')
 
     # ---------- V0.2.27 🖥 這台電腦是誰（兩台都裝 SortCut 時分得出來）＋ 硬碟在兩台之間換來換去時，不會用舊的蓋掉新的
@@ -6656,6 +6656,10 @@ class Engine:
                'cuts': s_(a, 'cuts'), 'saved': s_(a, 'cv_save') + s_(a, 'purge_b'), 'active': sum(1 for x in a if x.get('graded')), 'best_day': max(a, key=lambda x: x.get('graded') or 0)['d'] if any(x.get('graded') for x in a) else '',
                'sprint_n': len(H), 'sprint_best': max((float(h.get('rate') or 0) for h in H), default=0), 'left': R.get('ungraded', R.get('left', 0))}
         g, p = out['graded'], out['graded_prev']; out['trend'] = (round((g - p) * 100 / p) if p else (100 if g else 0))
+        try:                                                                    # V0.7.16 🚛 這 7 天穩定搬檔搬了多少
+            XH = self.cfg.get('xfer_hist') or {}; d7 = time.strftime('%Y-%m-%d', time.localtime(time.time() - 6 * 86400))
+            out['xfer_b'] = sum(v[0] for k, v in XH.items() if k >= d7); out['xfer_n'] = sum(v[1] for k, v in XH.items() if k >= d7)
+        except Exception: pass
         return out
 
     def sprint_start(self, mins=15):

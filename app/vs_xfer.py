@@ -605,7 +605,13 @@ def _set_state(E, jid, state, msg, res=None):
         for j in Q:
             if j['id'] == jid:
                 j['state'] = state; j['msg'] = msg; j['t_end'] = time.time()
-                if res is not None: j['res'] = res
+                if res is not None:
+                    j['res'] = res
+                    try:                                                         # V0.7.16 每天搬了多少（每週回顧用，留 60 天）
+                        H = dict(_CE(E).cfg.get('xfer_hist') or {}); d = time.strftime('%Y-%m-%d'); x = H.get(d) or [0, 0]
+                        H[d] = [x[0] + int(res.get('done_b') or 0), x[1] + int(res.get('done_n') or 0)]
+                        _CE(E).cfg.set('xfer_hist', {k: H[k] for k in sorted(H)[-60:]})
+                    except Exception: pass
         _saveQ(E, Q)
     _kick(E)
 

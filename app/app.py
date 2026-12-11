@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.15'
+APP_VERSION = '0.7.16'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -9861,6 +9861,7 @@ class Main(QMainWindow):
                 + (f"<p>📤 上傳 <b>{R['up']:,}</b> 部（前 7 天 {R['up_prev']:,}）・✅ 發佈 <b>{R.get('pub', 0):,}</b> 部</p>" if lab_cfg().get('copy_to') else '')
                 + f"<p>✂ 剪 <b>{R['cuts']:,}</b> 段　💾 省下／清掉 <b>{fmt_b(R['saved'])}</b></p>"
                 + (f"<p>⏱ 衝刺 {R['sprint_n']} 次，最快每分鐘 <b>{R['sprint_best']:g}</b> 部</p>" if R.get('sprint_n') else '')
+                + (f"<p>🚛 穩定搬檔搬了 <b>{R['xfer_b'] / 1e9:.1f} GB</b>（{R.get('xfer_n', 0):,} 個檔）</p>" if R.get('xfer_b') else '')
                 + f"<p>還沒分級 <b>{int(R.get('left') or 0):,}</b> 部</p>")
 
     def week_dlg(self):
