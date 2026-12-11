@@ -92,8 +92,19 @@ def main():
     X.ctl(e2, 0, 'clear_done'); X.setup(e2, src=[src], dst=os.path.join(T, 'out8'), mode='copy', verify=True); X.enqueue(e2); v = wait(e2)
     assert '抽查 500 個都一樣' in v['jobs'][0]['msg'], v['jobs'][0]['msg']
     X.setup(e2, verify=False)
+    # V0.7.10 大檔停了再繼續：從上次寫到的地方接著寫
+    X.ctl(e2, 0, 'clear_done'); s9 = os.path.join(T, 'src', 'G'); os.makedirs(s9); big9 = os.path.join(s9, 'big.bin'); open(big9, 'wb').write(os.urandom(120_000_000))
+    od = X._disk; X._disk = lambda p: 'X:' if os.sep + 'src' + os.sep in p else 'Y:'
+    X.setup(e2, src=[s9], dst=os.path.join(T, 'out9'), mode='copy', cap=15); X.enqueue(e2); time.sleep(4.5)
+    jid = X.view(e2)['jobs'][0]['id']; X.ctl(e2, jid, 'stop'); wait(e2)
+    part = os.path.join(T, 'out9', 'G', 'big.bin.sortcut_part'); pos = int(open(part + '.pos').read()); assert pos >= 32 * 1024 * 1024, pos
+    X.setup(e2, cap=0); X.ctl(e2, jid, 'resume'); time.sleep(1.5); note = X.view(e2)['jobs'][0].get('note', ''); v = wait(e2); X._disk = od
+    assert (v['jobs'][0].get('resumed') or 0) >= 32 * 1024 * 1024, v['jobs'][0].get('resumed')
+    assert v['jobs'][0]['state'] == 'done', v['jobs'][0]['msg']
+    assert open(big9, 'rb').read() == open(os.path.join(T, 'out9', 'G', 'big.bin'), 'rb').read(), '續傳後內容不一樣'
+    assert not os.path.exists(part) and not os.path.exists(part + '.pos')
     shutil.rmtree(T, ignore_errors=True)
-    return '穩定搬檔測試全過：複製（跳過／改名）、搬移、熱更新接手、讓別的搬檔、跳過雜檔、全部暫停'
+    return '穩定搬檔測試全過：複製（跳過／改名）、搬移、熱更新接手、讓別的搬檔、跳過雜檔、全部暫停、大檔續傳'
 
 
 if __name__ == '__main__': print(main())

@@ -18,7 +18,7 @@ SMALL = 8 * 1024 * 1024
 SYNC_EVERY = 32 * 1024 * 1024
 SAMPLE = 65536
 SKIP_DIRS = {'$recycle.bin', 'system volume information'}
-LIVE = ('run', 'pause', 'msg', 'done_b', 'done_n', 'skip', 'total_b', 'total_n', 'scan', 'cur', 'cur_sz', 'cur_b', 'lat', 'lim', 'note', 't0', 't1')
+LIVE = ('resumed', 'run', 'pause', 'msg', 'done_b', 'done_n', 'skip', 'total_b', 'total_n', 'scan', 'cur', 'cur_sz', 'cur_b', 'lat', 'lim', 'note', 't0', 't1')
 
 
 def _G(E):
@@ -159,7 +159,7 @@ def _walk(top, ex=None, junk=False):
                 if ex and _nc(r_) in ex: continue
                 if e.is_dir(follow_symlinks=False):
                     if e.name.lower() not in SKIP_DIRS: sub.append((e.path, r_))
-                elif e.is_file(follow_symlinks=False) and not e.name.endswith('.sortcut_part') and not (junk and _junk(e.name)): yield e.path, rel, e.stat().st_size
+                elif e.is_file(follow_symlinks=False) and not e.name.endswith(('.sortcut_part', '.sortcut_part.pos')) and not (junk and _junk(e.name)): yield e.path, rel, e.stat().st_size
             except OSError: pass
         st.extend(reversed(sub))
 
@@ -680,13 +680,35 @@ def _thin(S, n):
     k = len(S) / n; return [S[int(i * k)] for i in range(n)]
 
 
+def _resume_at(src, part, sz):
+    """V0.7.10 大檔續傳：上次寫到哪（每次真的寫進硬碟就記一次位置）；位置前 64 KB 跟來源一樣才接著寫，不然從頭."""
+    try:
+        pos = int(open(part + '.pos', encoding='ascii').read().strip() or 0)
+        if not (0 < pos < sz) or os.path.getsize(part) < pos: return 0
+        with open(src, 'rb') as a, open(part, 'rb') as b:
+            k = max(0, pos - SAMPLE); a.seek(k); b.seek(k)
+            if a.read(pos - k) != b.read(pos - k): return 0
+        return pos
+    except Exception: return 0
+
+
 def _copy(src, dst, sz, L, pace):
     part = dst + '.sortcut_part'
-    with open(src, 'rb') as fi, open(part, 'wb') as fo:
-        if sz <= SMALL:                                                          # 小檔：一次讀寫完；累積到 32 MB 才 fsync 一次
+    if sz <= SMALL:                                                              # 小檔：一次讀寫完；累積到 32 MB 才 fsync 一次
+        with open(src, 'rb') as fi, open(part, 'wb') as fo:
             buf = fi.read(); fo.write(buf); n = len(buf); L['done_b'] += n; L['cur_b'] = n; pace.wrote(n)
             if pace.due(): pace.sync(fo)
-        else:
+    else:
+        pos = _resume_at(src, part, sz) if os.path.exists(part) else 0
+        if pos: L['done_b'] += pos; L['cur_b'] = pos; L['note'] = f'接著上次的 {pos / 1e9:.1f} GB 繼續寫'; L['resumed'] = L.get('resumed', 0) + pos
+        with open(src, 'rb') as fi, open(part, 'r+b' if pos else 'wb') as fo:
+            if pos: fi.seek(pos); fo.seek(pos); fo.truncate()
+
+            def ck():
+                pace.sync(fo)
+                try:
+                    with open(part + '.pos', 'w', encoding='ascii') as f_: f_.write(str(fo.tell()))
+                except Exception: pass
             while True:
                 if not _wait(L): raise InterruptedError
                 t_ = time.time(); buf = fi.read(CH)
@@ -694,8 +716,10 @@ def _copy(src, dst, sz, L, pace):
                 if time.time() - t_ > 2: L['note'] = f'來源讀很慢（{time.time() - t_:.1f} 秒）'
                 fo.write(buf); n = len(buf); L['done_b'] += n; L['cur_b'] = L.get('cur_b', 0) + n; pace.wrote(n)
                 L['hist'].append((time.time(), L['done_b'])); _spd(L)
-                if pace.due(): pace.sync(fo)
+                if pace.due(): ck()
             pace.sync(fo)
+        try: os.remove(part + '.pos')
+        except Exception: pass
     st = os.stat(src)
     try: os.utime(part, (st.st_atime, st.st_mtime))
     except Exception: pass
@@ -842,14 +866,16 @@ def _run(E, J, L):
                     else: L['fail'].append([src, '複製完對不上，來源留著', dst]); RC.w('失敗', src, dst, sz, '複製完對不上，來源留著')
                 elif dst == d0: RC.w('複製好', src, dst, sz)
                 if J.get('verify') and mode == 'copy' and len(VF) < 500000: VF.append((src, dst, sz))
-            except InterruptedError:
-                try: os.remove(dst + '.sortcut_part')
-                except Exception: pass
+            except InterruptedError:                                             # V0.7.10 停止：大檔寫到一半的留著，下次按繼續從那裡接
+                if sz <= SMALL:
+                    try: os.remove(dst + '.sortcut_part')
+                    except Exception: pass
                 break
             except Exception as ex:
                 L['fail'].append([src, str(ex)[:200], dst]); E.log.w(f'🚛 搬不了 {src}：{ex}'); RC.w('失敗', src, dst, sz, str(ex)[:200])
-                try: os.remove(dst + '.sortcut_part')
-                except Exception: pass
+                for x_ in ('.sortcut_part', '.sortcut_part.pos'):
+                    try: os.remove(dst + x_)
+                    except Exception: pass
         stopped = L['stop']; L['stop'] = True                                    # 讓掃描也停
         while True:                                                              # 把掃描卡住的 put 放掉
             try: Qf.get_nowait()
