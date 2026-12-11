@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.17'
+APP_VERSION = '0.7.18'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -8753,6 +8753,11 @@ class AdvPage(QWidget):
             if ev and ev.get('run'): live[77] = f"▶ 在傳 {ev['run']} 筆・還剩 {ev['left'] / 1e9:.1f} GB" + (f"・{ev['rate']} MB/s" if ev.get('rate') else '')
         except Exception: pass
         try:
+            import vs_ai as AI_
+            ix_ = AI_._G(ENG)['ev'].get('index') or {}
+            if ix_.get('run'): live[79] = f"▶ 建索引 {ix_.get('done', 0):,}／{ix_.get('total', 0):,} 張"
+        except Exception: pass
+        try:
             import vs_bdcmp as BD_
             J_ = BD_._job(ENG)
             if J_.get('run'): live[76] = '▶ ' + str(J_.get('msg') or '比對中')
@@ -8775,7 +8780,8 @@ class NavList(QListWidget):
                                     (61, '整理的操作紀錄', '🧾')]),
               ('設定與說明', '#9aa5b3', [(3, '設定：SortCut', '⚙'), (62, '設定：整理（FileCompare）', '🔧'), (33, '設定：HotZone', '🔥'), (5, '版本與更新', '⟳'),
                                      (8, '使用說明', '📖'), (64, '說明：整理', '📖'), (35, '說明：HotZone', '❓'), (4, 'LOG', '📜'), (63, 'LOG：整理', '📜'), (34, 'LOG：HotZone', '📜')])]
-    ADV = [('🚛 搬檔與比對', [(77, '穩定搬檔', '🚛', '排隊、不卡硬碟：一筆一筆排，同一顆硬碟一次一筆、不同硬碟同時傳'), (76, '兩邊比對', '🔁', '舊資料包 vs 硬碟：幾 % 已經有了、抽查內容、比影片長度'),
+    ADV = [('🧠 AI', [(79, 'AI 找照片', '🧠', '打「聖誕節」「狗狗」就找到照片、以圖搜圖、一次分類（自己電腦跑，不上傳）')]),
+           ('🚛 搬檔與比對', [(77, '穩定搬檔', '🚛', '排隊、不卡硬碟：一筆一筆排，同一顆硬碟一次一筆、不同硬碟同時傳'), (76, '兩邊比對', '🔁', '舊資料包 vs 硬碟：幾 % 已經有了、抽查內容、比影片長度'),
                               (73, '多步搬硬碟（D⇄H）', '🚚', '照順序搬：選的 → C、剩下 → B、B 原本的 → A'), (15, '整顆搬到另一顆', '📦', '整顆硬碟搬到另一顆，預覽圖、紀錄跟著走')]),
            ('🧪 新功能', [(16, '新功能工具箱', '🧰', '每個新功能一張卡：亮的一按就用、暗的一按先打開'), (7, '實驗工作區', '🧪', '所有實驗功能的開關')])]   # V0.7.17 🧩 進階功能：新功能不擠在左邊選單
     ADV_PAGES = {pg for _g, L in ADV for pg, *_x in L}
@@ -9361,6 +9367,10 @@ class Main(QMainWindow):
         except Exception: ENG.log.err('🚛 穩定搬檔頁'); self.xfp = QLabel('🚛 穩定搬檔載入失敗（LOG 有原因）')
         self.stack.addWidget(self.xfp)                                                    # 第 23 個：🚛 穩定搬檔（V0.6.83）
         self.advp = AdvPage(self); self.stack.addWidget(self.advp)                       # 第 24 個：🧩 進階功能（V0.7.17）
+        try:
+            import vs_aipage as AIP; self.aip = AIP.AiPage(self, ENG)
+        except Exception: ENG.log.err('🧠 AI 找照片頁'); self.aip = QLabel('🧠 AI 找照片載入失敗（LOG 有原因）')
+        self.stack.addWidget(self.aip)                                                    # 第 25 個：🧠 AI 找照片（V0.7.18）
         self.stack.setMinimumWidth(420); self.stat.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.nav.setCurrentRow(0)
         self.b_bg.clicked.connect(lambda: self.nav.setCurrentRow(2)); self.b_hide.clicked.connect(self.to_tray); self.b_perf.toggled.connect(self.perf)
@@ -10290,6 +10300,14 @@ class Main(QMainWindow):
         if i in NavList.ADV_PAGES and self.nav.currentRow() != i:
             try: it_ = self.nav._items.get(78); self.nav.blockSignals(True); QListWidget.setCurrentItem(self.nav, it_); self.nav.blockSignals(False); self.nav._page = i
             except Exception: pass
+        if i == 79 and hasattr(self, 'aip'):                                     # V0.7.18 🧠 AI 找照片
+            self.stack.setCurrentIndex(25)
+            if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
+            if self._cover_ready: ENG.cfg.set('last_page', int(i))
+            try: self.ptitle.setText('🧠 AI 找照片')
+            except Exception: pass
+            if hasattr(self.aip, 'refresh'): self.aip.refresh(True)
+            return
         if i == 77 and hasattr(self, 'xfp'):                                     # V0.6.83 🚛 穩定搬檔
             self.stack.setCurrentIndex(23)
             if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
@@ -10639,6 +10657,8 @@ class Main(QMainWindow):
         try:                                                                    # 🗂 整理（FileCompare）的背景工作也收掉
             import fc_app as F_
             F_.embed_shutdown()
+        except Exception: pass
+        try: import vs_ai as AI_; AI_.shutdown(ENG)                                # V0.7.18 關掉 AI 工人（放掉顯示卡記憶體）
         except Exception: pass
         mark_clean_exit(); ENG.shutdown(); e.accept(); QApplication.instance().quit()
 

@@ -3,7 +3,7 @@ name: AI test
 on:
   push:
     branches: [main]
-    paths: ['app/vs_ai.py', 'app/vs_ai_worker.py', 'tools/t_ai_real.py', '.github/workflows/ai.yml']
+    paths: ['app/vs_ai.py', 'tools/t_ai.py', 'app/vs_ai_worker.py', 'tools/t_ai_real.py', '.github/workflows/ai.yml']
   workflow_dispatch:
     inputs:
       models: { description: '模型（空白分開）', default: 'nllb-clip-base-siglip__v1 ViT-B-32__openai' }
@@ -17,7 +17,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - run: python -m pip install pillow
+      - run: python -m pip install pillow numpy
+      - run: python tools/t_ai.py
       - name: 真的跑
         shell: bash
         run: python tools/t_ai_real.py "$RUNNER_TEMP/ai" ${{ github.event.inputs.models || 'nllb-clip-base-siglip__v1 ViT-B-32__openai' }}

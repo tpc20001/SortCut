@@ -1,0 +1,227 @@
+"""🧠 AI 找照片：電腦版畫面（V0.7.18）. 做事都在 vs_ai（手機同一套）."""
+import os, threading
+
+from PySide6.QtCore import Qt, QTimer, QSize, Signal
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
+                               QProgressBar, QComboBox, QLineEdit, QListWidget, QListWidgetItem, QCheckBox, QMenu, QFrame, QListView, QMessageBox)
+from PySide6.QtGui import QPixmap, QIcon
+
+import vs_ai as A
+
+
+def _fb(b):
+    b = float(b or 0)
+    return f'{b / 1e9:.2f} GB' if b >= 1e9 else f'{b / 1e6:.0f} MB'
+
+
+class AiPage(QWidget):
+    done = Signal(object, object)                                                  # 背景做完 → 回到畫面
+
+    def __init__(self, win, eng):
+        super().__init__(); self.win = win; self.E = eng; self.res = {}; self.busy = False; self.lastq = ''
+        v = QVBoxLayout(self); v.setContentsMargins(10, 10, 10, 10)
+        t = QLabel('🧠 AI 找照片'); t.setStyleSheet('font-size:20px;font-weight:700;color:#ff7eb6'); v.addWidget(t)
+        n = QLabel('打字就找照片：「聖誕節」「狗狗」「海邊」「生日蛋糕」；或拿一張照片「找像這張的」。找到的勾一勾，一次複製／搬到一個資料夾（走 🚛 穩定搬檔）。'
+                   '<br><span style="color:#8a96a8">全部在你自己的電腦上跑（顯示卡 DirectML），照片不會上傳。</span>')
+        n.setWordWrap(True); n.setTextFormat(Qt.RichText); v.addWidget(n)
+        # ① 安裝＋模型
+        self.setup = QFrame(); self.setup.setStyleSheet('QFrame#aiset{border:1px solid rgba(127,127,127,.35);border-radius:10px}'); self.setup.setObjectName('aiset'); v.addWidget(self.setup)
+        sv = QVBoxLayout(self.setup); sv.setContentsMargins(10, 8, 10, 8)
+        r = QHBoxLayout(); sv.addLayout(r)
+        self.l_inst = QLabel(''); self.l_inst.setWordWrap(True); r.addWidget(self.l_inst, 1)
+        self.b_inst = QPushButton('① 一鍵安裝 AI 元件（約 300 MB）'); self.b_inst.clicked.connect(self._install); r.addWidget(self.b_inst)
+        self.cpu = QCheckBox('不用顯示卡（只用 CPU）'); self.cpu.toggled.connect(lambda on: (self.E.cfg.set('ai_cpu', bool(on)), A.shutdown(self.E))); r.addWidget(self.cpu)
+        h = QLabel('② 模型（勾「用」＝建索引、搜尋都用它；可以勾好幾個，按「⚡ 比一比」看哪個又快又準）'); h.setStyleSheet('font-weight:700;margin-top:4px'); sv.addWidget(h)
+        self.tb = QTableWidget(0, 7); self.tb.setHorizontalHeaderLabels(['用', '模型', '語言', '等級', '大小', '狀態', '']); self.tb.verticalHeader().hide()
+        self.tb.setEditTriggers(QAbstractItemView.NoEditTriggers); self.tb.setSelectionMode(QAbstractItemView.NoSelection)
+        hh = self.tb.horizontalHeader(); hh.setSectionResizeMode(QHeaderView.ResizeToContents); hh.setSectionResizeMode(5, QHeaderView.Stretch)
+        self.tb.setMinimumHeight(220); sv.addWidget(self.tb); self.tb.cellClicked.connect(self._cell)
+        r2 = QHBoxLayout(); sv.addLayout(r2)
+        self.b_bench = QPushButton('⚡ 比一比（下載好的模型：載入多久、每秒幾張）'); self.b_bench.clicked.connect(self._bench); r2.addWidget(self.b_bench)
+        self.l_bench = QLabel(''); self.l_bench.setWordWrap(True); self.l_bench.setTextFormat(Qt.RichText); r2.addWidget(self.l_bench, 1)
+        self.b_fold = QPushButton('▲ 收起設定'); self.b_fold.clicked.connect(lambda: self._fold(not self.tb.isHidden())); r2.addWidget(self.b_fold)
+        # ③ 資料夾＋索引
+        r = QHBoxLayout(); v.addLayout(r)
+        self.l_fold = QLabel(''); self.l_fold.setWordWrap(True); r.addWidget(self.l_fold, 1)
+        for tx, fn in (('＋ 加資料夾', self._addf), ('清掉', self._clrf)):
+            b = QPushButton(tx); b.clicked.connect(fn); r.addWidget(b)
+        self.b_idx = QPushButton('🔄 建／更新索引'); self.b_idx.setStyleSheet('QPushButton{background:#ff7eb6;color:#111;font-weight:700;padding:6px 14px;border-radius:8px}'); self.b_idx.clicked.connect(self._index); r.addWidget(self.b_idx)
+        self.b_stop = QPushButton('⏹'); self.b_stop.clicked.connect(lambda: A.index_stop(self.E)); r.addWidget(self.b_stop)
+        self.bar = QProgressBar(); self.bar.setTextVisible(True); self.bar.setMaximumHeight(16); v.addWidget(self.bar)
+        self.l_idx = QLabel(''); self.l_idx.setStyleSheet('color:#8a96a8'); v.addWidget(self.l_idx)
+        # ④ 搜尋
+        r = QHBoxLayout(); v.addLayout(r)
+        self.q = QLineEdit(); self.q.setPlaceholderText('🔍 打要找的：聖誕節、狗狗、海邊、生日蛋糕、穿紅衣服的小孩…'); self.q.returnPressed.connect(self._search); self.q.setMinimumHeight(34); r.addWidget(self.q, 1)
+        b = QPushButton('🔍 找'); b.clicked.connect(self._search); r.addWidget(b)
+        b = QPushButton('🖼 以圖搜圖…'); b.setToolTip('選一張照片（不一定要在索引裡），找長得像的'); b.clicked.connect(self._byfile); r.addWidget(b)
+        self.mc = QComboBox(); self.mc.setToolTip('好幾個模型時：看哪一個的結果'); self.mc.currentIndexChanged.connect(lambda _i: self._show()); r.addWidget(self.mc)
+        self.hist = QHBoxLayout(); v.addLayout(self.hist)
+        self.l_res = QLabel(''); v.addWidget(self.l_res)
+        self.grid = QListWidget(); self.grid.setViewMode(QListView.IconMode); self.grid.setIconSize(QSize(180, 180)); self.grid.setGridSize(QSize(196, 214)); self.grid.setResizeMode(QListView.Adjust)
+        self.grid.setMovement(QListView.Static); self.grid.setSelectionMode(QAbstractItemView.ExtendedSelection); self.grid.setUniformItemSizes(True); self.grid.setWordWrap(True)
+        self.grid.itemDoubleClicked.connect(lambda it: self._open(it.data(Qt.UserRole)['p'])); self.grid.setContextMenuPolicy(Qt.CustomContextMenu); self.grid.customContextMenuRequested.connect(self._menu)
+        self.grid.itemSelectionChanged.connect(self._selmsg); v.addWidget(self.grid, 1)
+        r = QHBoxLayout(); v.addLayout(r)
+        for tx, fn in (('全選', self.grid.selectAll), ('全不選', self.grid.clearSelection)):
+            b = QPushButton(tx); b.clicked.connect(fn); r.addWidget(b)
+        self.l_sel = QLabel(''); r.addWidget(self.l_sel, 1)
+        self.b_cp = QPushButton('📁 選的複製到…'); self.b_cp.clicked.connect(lambda: self._classify('copy')); r.addWidget(self.b_cp)
+        self.b_mv = QPushButton('🚚 選的搬到…'); self.b_mv.clicked.connect(lambda: self._classify('move')); r.addWidget(self.b_mv)
+        self.done.connect(self._done); self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1000); self._sig = None
+        self.refresh(force=True)
+
+    # ------------------------------------------------------------ 背景
+    def _bg(self, tag, fn, *a, **k):
+        if self.busy and tag in ('search', 'bench'): return
+        if tag in ('search', 'bench'): self.busy = True
+        def run():
+            try: r = fn(*a, **k)
+            except Exception as ex: r = {'ok': False, 'message': f'{type(ex).__name__}: {ex}'}
+            self.done.emit(tag, r)
+        threading.Thread(target=run, name='AiUi', daemon=True).start()
+
+    def _done(self, tag, r):
+        if tag in ('search', 'bench'): self.busy = False
+        if not isinstance(r, dict): return
+        if tag == 'search':
+            if not r.get('ok'): self.l_res.setText('✖ ' + str(r.get('message') or '')); return
+            self.res = r.get('res') or {}; cur = self.mc.currentText(); self.mc.blockSignals(True); self.mc.clear(); self.mc.addItems(list(self.res)); self.mc.setVisible(len(self.res) > 1)
+            if cur in self.res: self.mc.setCurrentText(cur)
+            self.mc.blockSignals(False); self._ms = r.get('ms'); self._show(); self._hist()
+        elif tag == 'bench':
+            if not r.get('ok'): self.l_bench.setText('✖ ' + str(r.get('message') or '')); return
+            L = []
+            for o in r.get('rows') or []:
+                lab = A.INFO.get(o['model'], (0, o['model']))[1]
+                L.append(f"<b>{lab}</b>：" + (f"✖ {o['error']}" if o.get('error') else f"載入 {o.get('load_s')} 秒・<b>{o.get('img_s')} 張/秒</b>・打字 {o.get('text_ms')} ms・{o.get('provider')}"))
+            self.l_bench.setText('<br>'.join(L) + f"<br><span style='color:#8a96a8'>（用 {r.get('n')} 張照片測；準不準：同一句話各模型找一次，看哪個前面比較對）</span>")
+        elif r.get('message'):
+            try: self.win.msg(('' if r.get('ok', True) else '✖ ') + str(r['message']), 8000)
+            except Exception: pass
+
+    # ------------------------------------------------------------ 畫面
+    def refresh(self, force=False):
+        if not force and not self.isVisible(): return
+        try: S = A.state(self.E)
+        except Exception as ex: self.l_inst.setText(f'讀不到狀態：{ex}'); return
+        I = S['inst']
+        if I.get('run'): self.l_inst.setText('⏳ ' + str(I.get('msg') or '')); self.b_inst.setEnabled(False)
+        elif S['installed']: self.l_inst.setText('✅ AI 元件裝好了' + (f"（{I.get('providers')}）" if I.get('providers') else '') + (f"　<span style='color:#e5484d'>{S['werr']}</span>" if S.get('werr') else '')); self.b_inst.setText('重裝／更新'); self.b_inst.setEnabled(True)
+        else: self.l_inst.setText((('✖ ' + I['msg']) if I.get('err') else '① 先裝 AI 元件：一份獨立的 Python＋onnxruntime（不會動到你電腦裡別的 Python）') + ('' if S['win'] else '（只有 Windows 能裝）')); self.b_inst.setEnabled(S['win'])
+        self.l_inst.setTextFormat(Qt.RichText); self.cpu.blockSignals(True); self.cpu.setChecked(S['cpu']); self.cpu.blockSignals(False)
+        sig = str([(m['name'], m['have'], m['on'], m['dl'].get('msg'), m['dl'].get('run')) for m in S['models']])
+        if sig != self._sig:
+            self._sig = sig; self.tb.setRowCount(len(S['models']))
+            for i, m in enumerate(S['models']):
+                c = QTableWidgetItem('☑' if m['on'] else ('☐' if m['have'] else '')); c.setTextAlignment(Qt.AlignCenter); self.tb.setItem(i, 0, c)
+                it = QTableWidgetItem(m['label']); it.setToolTip(m['name'] + '\n' + m['note']); self.tb.setItem(i, 1, it)
+                self.tb.setItem(i, 2, QTableWidgetItem(m['lang'])); self.tb.setItem(i, 3, QTableWidgetItem(m['tier']))
+                self.tb.setItem(i, 4, QTableWidgetItem(_fb(m['bytes']) if m['bytes'] else f"約 {m['mb'] / 1000:.1f} GB"))
+                d = m['dl']; st = d.get('msg') if d.get('run') or (d.get('msg') or '').startswith('✖') else ('✅ 有了' if m['have'] else m['note'])
+                self.tb.setItem(i, 5, QTableWidgetItem(st or ''))
+                self.tb.setItem(i, 6, QTableWidgetItem('⏳' if d.get('run') else ('🗑 刪掉' if m['have'] else '⬇ 下載')))
+        elif any(m['dl'].get('run') for m in S['models']):
+            for i, m in enumerate(S['models']):
+                if m['dl'].get('run'): self.tb.item(i, 5).setText(m['dl'].get('msg') or '')
+        F = S['folders']; self.l_fold.setText('③ 要找的資料夾：' + ('、'.join(F) if F else '<span style="color:#f0ad4e">還沒選（按「＋ 加資料夾」，例如 D:\\照片）</span>') + f"　・索引裡 {S['n_img']:,} 張")
+        self.l_fold.setTextFormat(Qt.RichText)
+        ix = S['index']; run = bool(ix.get('run'))
+        self.bar.setVisible(run); self.b_stop.setVisible(run); self.b_idx.setEnabled(not run)
+        if run:
+            if ix.get('stage') == 'scan': self.bar.setRange(0, 0); self.l_idx.setText(f"看有哪些照片… {ix.get('scan_n', 0):,} 張")
+            else:
+                tot = max(1, ix.get('total') or 1); self.bar.setRange(0, tot); self.bar.setValue(ix.get('done') or 0)
+                eta = ix.get('eta'); self.l_idx.setText(f"算特徵 {ix.get('done', 0):,}／{ix.get('total', 0):,} 張・{ix.get('rate', 0)} 張/秒" + (f"・還要約 {eta // 60} 分 {eta % 60} 秒" if eta else '') + f"　{os.path.basename(ix.get('cur') or '')}")
+        else: self.l_idx.setText(ix.get('msg') or ('建好索引才能找（第一次比較久；之後只算新增、改過的）' if S['installed'] else ''))
+        if not getattr(self, '_folded_once', False) and S['installed'] and any(m['have'] for m in S['models']): self._folded_once = True; self._fold(True)
+        if not self.hist.count(): self._hist(S.get('hist'))
+
+    def _fold(self, hide):
+        for w in (self.tb, self.b_bench, self.l_bench): w.setVisible(not hide)
+        self.b_fold.setText('▼ 設定（安裝、模型、比一比）' if hide else '▲ 收起設定')
+
+    def _hist(self, H=None):
+        H = H if H is not None else (self.E.cfg.get('ai_hist') or [])
+        while self.hist.count():
+            w = self.hist.takeAt(0).widget()
+            if w: w.deleteLater()
+        for q in (H or ['聖誕節', '狗狗', '貓咪', '海邊', '生日蛋糕', '雪'])[:10]:
+            b = QPushButton(q); b.setStyleSheet('QPushButton{padding:2px 10px;border-radius:10px}'); b.clicked.connect(lambda _c=False, q=q: (self.q.setText(q), self._search())); self.hist.addWidget(b)
+        self.hist.addStretch(1)
+
+    def _show(self):
+        m = self.mc.currentText() or (list(self.res)[0] if self.res else ''); R = (self.res.get(m) or {})
+        rows = R.get('rows') or []; self.grid.clear()
+        self.l_res.setText((f"找「{self.lastq}」：" if self.lastq else '') + f"{len(rows)} 張（索引裡 {R.get('n', 0):,} 張・{self._ms} ms・{R.get('provider', '')}）" + (f"　{R['message']}" if R.get('message') else '') + '　雙擊打開、右鍵「找像這張的」')
+        for x in rows:
+            it = QListWidgetItem(f"{os.path.basename(x['p'])}\n{x['s']:.3f}"); it.setData(Qt.UserRole, x); it.setToolTip(x['p'])
+            try:
+                b = A.thumb(self.E, x['id'])
+                if b: pm = QPixmap(); pm.loadFromData(b); it.setIcon(QIcon(pm))
+            except Exception: pass
+            self.grid.addItem(it)
+        self._selmsg()
+
+    def _selmsg(self):
+        n = len(self.grid.selectedItems()); self.l_sel.setText(f'選了 {n} 張' if n else '先選照片（Ctrl／Shift 多選，或「全選」）'); self.b_cp.setEnabled(n > 0); self.b_mv.setEnabled(n > 0)
+
+    # ------------------------------------------------------------ 動作
+    def _install(self):
+        r = A.install(self.E); self.win.msg(r.get('message', ''), 8000); self.refresh(True)
+
+    def _cell(self, row, col):
+        S = A.models(self.E); m = S[row] if row < len(S) else None
+        if not m: return
+        if col == 0 and m['have']:
+            sel = [x['name'] for x in S if x['on'] and x['name'] != m['name']] + ([] if m['on'] else [m['name']]); A.set_models(self.E, sel)
+        elif col == 6 and not m['dl'].get('run'):
+            if m['have']:
+                if QMessageBox.question(self, '刪掉模型', f"刪掉「{m['label']}」（{_fb(m['bytes'])}）？之後要用再下載。") != QMessageBox.Yes: return
+                self._bg('rm', A.remove_model, self.E, m['name'])
+            else:
+                if not A.installed(self.E): self.win.msg('先按「① 一鍵安裝 AI 元件」', 6000); return
+                r = A.download(self.E, m['name']); self.win.msg(r.get('message', ''), 8000)
+        self._sig = None; self.refresh(True)
+
+    def _bench(self):
+        self.l_bench.setText('⚡ 比一比中…（每個模型都要載入一次，大模型要等一下）'); self._bg('bench', A.bench, self.E)
+
+    def _addf(self):
+        d = QFileDialog.getExistingDirectory(self, '要找照片的資料夾', '')
+        if d: F = list(self.E.cfg.get('ai_folders') or []); F += [] if d in F else [d]; self.E.cfg.set('ai_folders', F); self.refresh(True)
+
+    def _clrf(self): self.E.cfg.set('ai_folders', []); self.refresh(True)
+
+    def _index(self):
+        r = A.index(self.E); self.win.msg(r.get('message', ''), 8000); self.refresh(True)
+
+    def _search(self):
+        q = self.q.text().strip()
+        if not q: return
+        self.lastq = q; self.l_res.setText(f'找「{q}」中…（第一次要載入模型，等幾秒）'); self._bg('search', A.search, self.E, text=q)
+
+    def _byfile(self):
+        p, _f = QFileDialog.getOpenFileName(self, '以圖搜圖：選一張照片', '', '圖片 (*.jpg *.jpeg *.png *.webp *.bmp *.heic *.tif *.tiff)')
+        if p: self.lastq = '像 ' + os.path.basename(p); self.l_res.setText('找像這張的…'); self._bg('search', A.search, self.E, path=p)
+
+    def _like(self, x):
+        self.lastq = '像 ' + os.path.basename(x['p']); self.l_res.setText('找像這張的…'); self._bg('search', A.search, self.E, iid=x['id'])
+
+    def _open(self, p):
+        try: os.startfile(p)
+        except Exception as ex: self.win.msg(f'打不開：{ex}', 6000)
+
+    def _menu(self, pos):
+        it = self.grid.itemAt(pos)
+        if not it: return
+        x = it.data(Qt.UserRole); m = QMenu(self)
+        m.addAction('🖼 找像這張的', lambda: self._like(x)); m.addAction('▶ 打開', lambda: self._open(x['p']))
+        m.addAction('📂 在檔案總管顯示', lambda: __import__('core').explorer_select(x['p']))
+        m.exec(self.grid.mapToGlobal(pos))
+
+    def _classify(self, mode):
+        P = [it.data(Qt.UserRole)['p'] for it in self.grid.selectedItems()]
+        if not P: return
+        d = QFileDialog.getExistingDirectory(self, ('複製' if mode == 'copy' else '搬') + f' {len(P)} 張照片到…', '')
+        if not d: return
+        r = A.classify(self.E, P, d, mode, note=f'🧠 {self.lastq}'); self.win.msg(r.get('message', ''), 8000)

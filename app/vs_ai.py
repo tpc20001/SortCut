@@ -34,6 +34,9 @@ INFO = {m[0]: m for m in MODELS}
 
 def _G(E):
     G = E.__dict__.get('_aiG')
+    if G is None and getattr(E, 'prev', None) is not None and getattr(E.prev, '__dict__', {}).get('_aiG'):   # 熱更新：接手舊的（工人、下載、安裝都不斷）
+        G = E.__dict__['_aiG'] = E.prev.__dict__['_aiG']
+        if G.get('w') is not None: G['w'].E = E
     if G is None:
         G = E.__dict__['_aiG'] = {'lock': threading.RLock(), 'inst': {'run': False, 'msg': ''}, 'dl': {}, 'ev': {}, 'w': None, 'bench': None}
     return G
@@ -304,12 +307,13 @@ def index(E, folders=None, models_=None):
 def index_stop(E): return worker(E).call('index_stop', timeout=20) if worker(E).alive() else {'ok': True}
 
 
-def search(E, text='', iid=None, path='', models_=None, k=200, folder='', neg=''):
+def search(E, text='', iid=None, path='', models_=None, k=200, folder='', neg='', b64=''):
     M = _sel(E, models_)
     if not M: return {'ok': False, 'message': '先下載並勾一個模型'}
     kw = {'models': M, 'k': int(k or 200), 'folder': folder or None}
     if iid: kw['img'] = int(iid)
     elif path: kw['path'] = path
+    elif b64: kw['b64'] = b64.split(',', 1)[-1]                                     # 手機拍的／選的照片
     else:
         text = (text or '').strip()
         if not text: return {'ok': False, 'message': '打要找的東西，例如：聖誕節、狗狗、海邊'}
@@ -353,6 +357,7 @@ def thumb(E, iid):
 
 def path_of(E, iid):
     p = adir(E) / 'ai.sqlite3'
+    if not p.exists(): return ''
     c = sqlite3.connect(f'file:{p}?mode=ro', uri=True, timeout=5)
     try:
         r = c.execute('SELECT path FROM img WHERE id=?', (int(iid),)).fetchone(); return r[0] if r else ''

@@ -679,6 +679,40 @@ class WebServer:
         if a == 'ctl': return jresp(XF.ctl(E, d.get('id'), d.get('op')))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
 
+    def api_ai(self, req):
+        """V0.7.18 🧠 AI 找照片：GET 看狀態／縮圖／原圖；POST {a: install|dl|rm|sel|folders|cpu|index|stop|search|bench|classify}."""
+        import vs_ai as AI
+        E = self.E()
+        if req.method == 'GET':
+            a = req.q('a')
+            if a == 'th':
+                b = AI.thumb(E, int(req.q('id', '0') or 0))
+                return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else Resp(404, b'', 'text/plain')
+            if a == 'img':                                                              # 只給索引裡有的照片
+                p = AI.path_of(E, int(req.q('id', '0') or 0))
+                if not p or not os.path.isfile(p): return Resp(404, b'', 'text/plain')
+                ext = os.path.splitext(p)[1].lower(); mt = {'.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp'}.get(ext, 'image/jpeg')
+                if ext in ('.heic', '.heif', '.tif', '.tiff'):
+                    b = AI.thumb(E, int(req.q('id', '0'))); return Resp(200, b or b'', 'image/jpeg')
+                return Resp(200, open(p, 'rb').read(), mt, {'Cache-Control': 'private, max-age=3600'})
+            return jresp(AI.state(E))
+        d = req.json() or {}; a = d.get('a')
+        if a == 'install': return jresp(AI.install(E))
+        if a == 'dl': return jresp(AI.download(E, d.get('name', '')))
+        if a == 'dl_stop': (AI._G(E)['dl'].get(d.get('name', '')) or {})['cancel'] = True; return jresp({'ok': True, 'message': '停止下載中…'})
+        if a == 'rm': return jresp(AI.remove_model(E, d.get('name', '')))
+        if a == 'sel': return jresp(AI.set_models(E, d.get('names') or []))
+        if a == 'folders': E.cfg.set('ai_folders', [f for f in (d.get('folders') or []) if f]); return jresp({'ok': True})
+        if a == 'cpu': E.cfg.set('ai_cpu', bool(d.get('v'))); AI.shutdown(E); return jresp({'ok': True})
+        if a == 'index': return jresp(AI.index(E))
+        if a == 'stop': return jresp(AI.index_stop(E))
+        if a == 'search': return jresp(AI.search(E, text=d.get('q', ''), iid=d.get('img'), b64=d.get('b64', ''), k=d.get('k') or 200, models_=d.get('models')))
+        if a == 'bench': return jresp(AI.bench(E))
+        if a == 'classify':
+            P = [AI.path_of(E, int(i)) for i in (d.get('ids') or [])[:5000]]
+            return jresp(AI.classify(E, P, d.get('dst', ''), d.get('mode', 'copy'), note='🧠 ' + str(d.get('q') or '')))
+        return jresp({'ok': False, 'message': '不認得的動作'}, 400)
+
     def api_rsplit(self, req):
         """V0.5.85 🚚 R 碟清空搬移：GET 看進度；POST {a: plan|start|pause|resume|reset, src, t1, t2}."""
         import vs_rsplit as RS

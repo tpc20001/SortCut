@@ -231,6 +231,14 @@ def main():
         sys.path.insert(0, str(Path(__file__).resolve().parent)); import t_xfer
         print('  ' + t_xfer.main(), flush=True)
     step('🚛 穩定搬檔（假引擎）', xfer2)
+    def ai():                                                                   # V0.7.18 🧠 AI 找照片：畫面打得開、沒裝也不會壞；進階功能有這一格
+        w._page(78); pump(0.4)
+        if 79 not in w.advp.tiles: raise RuntimeError('進階功能沒有 🧠 AI 找照片')
+        w._page(79); pump(0.8)
+        if w.stack.currentIndex() != 25 or not hasattr(w.aip, 'refresh'): raise RuntimeError(f'AI 找照片頁沒打開：{w.stack.currentIndex()}')
+        w.aip.refresh(True); pump(0.3); shot(w, 'ai')
+        if w.aip.tb.rowCount() < 5: raise RuntimeError('模型清單是空的')
+    step('🧠 AI 找照片', ai)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的
         import cProfile, pstats, io
         w._page(0); pump(2.0); pr = cProfile.Profile(); c0 = time.process_time(); pr.enable(); pump(10.0); pr.disable()

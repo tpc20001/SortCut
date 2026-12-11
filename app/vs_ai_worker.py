@@ -211,7 +211,9 @@ class Clip:
 
     def embed_text(self, s):
         if self.txt is None: self._load_txt()
-        s = ' '.join(str(s).split())
+        s = ' '.join(str(s).split()); cjk = any('一' <= ch <= '鿿' for ch in s)
+        if cjk and len(s) <= 5 and '照片' not in s and '的' not in s: s = f'一張{s}的照片'          # 只打一兩個字（貓、聖誕節）：包成一句話，準很多
+        elif not cjk and s and len(s.split()) <= 3 and not s.lower().startswith(('a ', 'an ', 'the ')): s = f'a photo of {s}'
         if self.canon: s = s.translate(_PUNCT).lower()
         if self.name.startswith('nllb'): s = ('zho_Hant' if any('一' <= ch <= '鿿' for ch in s) else 'eng_Latn') + s
         e = self.tok.encode(s); feed = {}; ids = np.array([e.ids])
