@@ -19,13 +19,13 @@ NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 LOWPRI = 0x00004000 if os.name == 'nt' else 0                                     # BELOW_NORMAL：建索引時電腦不卡
 
 # (名字, 顯示, 大約大小 MB, 語言, 等級, 說明)
-MODELS = [
-    ('nllb-clip-base-siglip__v1', 'NLLB-SigLIP 基本', 2030, '中英多語', '中', '★ 建議先用：中文直接打，準度好，1060 也跑得動'),
-    ('XLM-Roberta-Base-ViT-B-32__laion5b_s13b_b90k', 'XLM-R 基本 B/32', 1500, '中英多語', '小', '最快的多語模型；準度普通'),
-    ('ViT-B-16-SigLIP-i18n-256__webli', 'SigLIP 多語 B/16', 1480, '中英多語', '中', 'Google SigLIP 多語版'),
-    ('XLM-Roberta-Large-Vit-B-16Plus', 'XLM-R 大 B/16+', 1800, '中英多語', '大', 'immich 推薦的多語模型之一'),
-    ('nllb-clip-large-siglip__v1', 'NLLB-SigLIP 大', 3100, '中英多語', '大', '3060 推薦：多語最準的一批'),
-    ('ViT-SO400M-16-SigLIP2-384__webli', 'SigLIP2 SO400M 384', 4300, '多語', '特大', '3060（12GB）才用：最準、最慢'),
+MODELS = [   # V0.7.23 雲端實測（8 句中文全部第一名對，CPU 每秒幾張）排過
+    ('XLM-Roberta-Base-ViT-B-32__laion5b_s13b_b90k', 'XLM-R 基本 B/32', 1490, '中英多語', '小', '★ 建議先用：最快（CPU 每秒 13 張），中文 8/8 對，差距也拉得開；1060 首選'),
+    ('nllb-clip-large-siglip__v1', 'NLLB-SigLIP 大', 4820, '中英多語', '大', '★ 3060 最準：中文 8/8、對和錯差最多；比較慢（顯示卡建議）'),
+    ('XLM-Roberta-Large-Vit-B-16Plus', 'XLM-R 大 B/16+', 2730, '中英多語', '大', '中文 8/8；速度中等'),
+    ('ViT-B-16-SigLIP-i18n-256__webli', 'SigLIP 多語 B/16', 1500, '中英多語', '中', 'Google SigLIP 多語版；中文 8/8'),
+    ('nllb-clip-base-siglip__v1', 'NLLB-SigLIP 基本', 2070, '中英多語', '中', '中文 8/8，但對和錯差比較少'),
+    ('ViT-SO400M-16-SigLIP2-384__webli', 'SigLIP2 SO400M 384', 4580, '多語', '特大', '3060（12GB）才用：最大、最慢；中文 8/8'),
     ('ViT-B-32__openai', 'OpenAI CLIP B/32', 610, '只有英文', '小', '最小最快；要打英文（dog、christmas）'),
     ('ViT-L-14__openai', 'OpenAI CLIP L/14', 1710, '只有英文', '大', '英文準度高'),
 ]
@@ -221,7 +221,7 @@ def gpu(E):
             threading.Thread(target=q, daemon=True).start()
     g = G['gpu']; u = g.upper()
     big = any(x in u for x in ('3060', '3070', '3080', '3090', '4060', '4070', '4080', '4090', '5070', '5080', '5090', 'A4000', 'A5000'))
-    return {'name': g, 'tier': '大' if big else ('中' if any(x in u for x in ('NVIDIA', 'GEFORCE', 'RADEON', 'ARC')) else '小'), 'tip': ('這張卡可以用「大」「特大」模型（例如 NLLB-SigLIP 大）' if big else '建議用「中」「小」的模型（例如 NLLB-SigLIP 基本）') if g else ''}
+    return {'name': g, 'tier': '大' if big else ('中' if any(x in u for x in ('NVIDIA', 'GEFORCE', 'RADEON', 'ARC')) else '小'), 'tip': ('這張卡建議 NLLB-SigLIP 大（最準），要快就 XLM-R 基本' if big else '建議 XLM-R 基本（最快，中文也準）') if g else ''}
 
 
 def models(E):
