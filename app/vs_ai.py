@@ -20,7 +20,7 @@ LOWPRI = 0x00004000 if os.name == 'nt' else 0                                   
 
 # (名字, 顯示, 大約大小 MB, 語言, 等級, 說明)
 MODELS = [   # V0.7.23 雲端實測（8 句中文全部第一名對，CPU 每秒幾張）排過
-    ('XLM-Roberta-Base-ViT-B-32__laion5b_s13b_b90k', 'XLM-R 基本 B/32', 1490, '中英多語', '小', '★ 建議先用：最快（CPU 每秒 13 張），中文 8/8 對，差距也拉得開；1060 首選'),
+    ('XLM-Roberta-Base-ViT-B-32__laion5b_s13b_b90k', 'XLM-R 基本 B/32', 1490, '中英多語', '小', '★ 建議先用：最快（雲端 CPU 每秒 13 張），中文 8/8 對，差距也拉得開；1060 首選'),
     ('nllb-clip-large-siglip__v1', 'NLLB-SigLIP 大', 4820, '中英多語', '大', '★ 3060 最準：中文 8/8、對和錯差最多；比較慢（顯示卡建議）'),
     ('XLM-Roberta-Large-Vit-B-16Plus', 'XLM-R 大 B/16+', 2730, '中英多語', '大', '中文 8/8；速度中等'),
     ('ViT-B-16-SigLIP-i18n-256__webli', 'SigLIP 多語 B/16', 1500, '中英多語', '中', 'Google SigLIP 多語版；中文 8/8'),
@@ -263,7 +263,7 @@ def models(E):
         if got:
             try: sz = json.loads((d / '.ok').read_text(encoding='utf-8')).get('bytes', 0)
             except Exception: pass
-        R.append({'name': n, 'label': lab, 'mb': mb, 'lang': lang, 'tier': tier, 'note': note, 'have': got, 'bytes': sz, 'dl': dict(G['dl'].get(n) or {}), 'on': n in (E.cfg.get('ai_models') or [])})
+        R.append({'name': n, 'label': lab, 'mb': mb, 'lang': lang, 'tier': tier, 'note': note, 'have': got, 'bytes': sz, 'dl': dict(G['dl'].get(n) or {}), 'on': n in (E.cfg.get('ai_models') or []), 'speed': (E.cfg.get('ai_speed') or {}).get(n)})
     return R
 
 
@@ -300,7 +300,10 @@ class Worker:
             ev = o.get('ev')
             if ev == 'ready': self.info = o; self.ready.set()
             elif ev == 'fatal': self.err = o.get('message') or '工人出錯'; self.ready.set()
-            elif ev: G['ev'][ev] = o
+            elif ev:
+                G['ev'][ev] = o
+                if ev == 'index' and not o.get('run') and o.get('stage') == 'done' and len(o.get('models') or []) == 1 and (o.get('done') or 0) >= 30 and o.get('rate') and not o.get('vids'):
+                    _speed(self.E, o['models'][0], o['rate'], '建索引', o.get('done'))      # V0.7.28 這台電腦真的跑出來的速度
             elif o.get('id') in self.wait: w = self.wait[o['id']]; w[1] = o; w[0].set()
         if not self.ready.is_set(): self.err = self.err or 'AI 工人一開就關了（看 Data\\ai\\worker.log）'; self.ready.set()
         for w in list(self.wait.values()): w[1] = w[1] or {'ok': False, 'message': 'AI 工人關掉了'}; w[0].set()
@@ -423,10 +426,22 @@ def mix_boost(text):
     except Exception: return {'words': [w for w in text.split() if len(w) >= 2]}
 
 
+def _speed(E, model, img_s, how, n=0, prov=''):
+    """V0.7.28 記下「這台電腦」實測的速度（顯示卡名字、每秒幾張、怎麼量的）→ 模型清單顯示這個，不是雲端 CPU 的."""
+    try:
+        D = dict(E.cfg.get('ai_speed') or {}); g = (gpu(E) or {}).get('name') or ''
+        D[model] = {'img_s': round(float(img_s), 1), 'how': how, 'n': int(n or 0), 'gpu': g, 'prov': prov or ('CPU' if E.cfg.get('ai_cpu') else '顯示卡'), 't': time.time()}
+        E.cfg.set('ai_speed', D)
+    except Exception: pass
+
+
 def bench(E, models_=None, n=32):
     M = _sel(E, models_ or [m for m, *_x in MODELS])
     if not M: return {'ok': False, 'message': '至少要下載一個模型'}
-    return worker(E).call('bench', timeout=1800, models=M, n=int(n))
+    r = worker(E).call('bench', timeout=1800, models=M, n=int(n))
+    for o in (r.get('rows') or []) if r.get('ok') else []:
+        if o.get('img_s') and not o.get('error'): _speed(E, o['model'], o['img_s'], '比一比', r.get('n'), o.get('provider') or '')
+    return r
 
 
 def state(E):

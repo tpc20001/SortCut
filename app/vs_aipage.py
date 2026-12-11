@@ -144,7 +144,7 @@ class AiPage(QWidget):
         else: self.l_inst.setText((('✖ ' + I['msg']) if I.get('err') else '① 先裝 AI 元件：一份獨立的 Python＋onnxruntime（不會動到你電腦裡別的 Python）') + ('' if S['win'] else '（只有 Windows 能裝）')); self.b_inst.setEnabled(S['win'])
         self.b_quick.setEnabled(not S.get('quick') and S['win'] or bool(self.E.cfg.get('ai_py'))); self.b_quick.setText('⏳ 一鍵開始中…' if S.get('quick') else '⚡ 一鍵開始')
         self.l_inst.setTextFormat(Qt.RichText); self.cpu.blockSignals(True); self.cpu.setChecked(S['cpu']); self.cpu.blockSignals(False)
-        sig = str([(m['name'], m['have'], m['on'], m['dl'].get('msg'), m['dl'].get('run')) for m in S['models']])
+        sig = str([(m['name'], m['have'], m['on'], m['dl'].get('msg'), m['dl'].get('run'), m.get('speed')) for m in S['models']])
         if sig != self._sig:
             self._sig = sig; self.tb.setRowCount(len(S['models']))
             for i, m in enumerate(S['models']):
@@ -152,8 +152,10 @@ class AiPage(QWidget):
                 it = QTableWidgetItem(m['label']); it.setToolTip(m['name'] + '\n' + m['note']); self.tb.setItem(i, 1, it)
                 self.tb.setItem(i, 2, QTableWidgetItem(m['lang'])); self.tb.setItem(i, 3, QTableWidgetItem(m['tier']))
                 self.tb.setItem(i, 4, QTableWidgetItem(_fb(m['bytes']) if m['bytes'] else f"約 {m['mb'] / 1000:.1f} GB"))
-                d = m['dl']; st = d.get('msg') if d.get('run') or (d.get('msg') or '').startswith('✖') else ('✅ 有了' if m['have'] else m['note'])
-                self.tb.setItem(i, 5, QTableWidgetItem(st or ''))
+                d = m['dl']; sp = m.get('speed') or {}
+                spt = f"🖥 這台實測：每秒 {sp['img_s']} 張（{sp.get('gpu') or sp.get('prov') or ''}・{sp.get('how', '')}）" if sp.get('img_s') else ''
+                st = d.get('msg') if d.get('run') or (d.get('msg') or '').startswith('✖') else (('✅ 有了' + ('　' + spt if spt else '　（還沒在這台量過：建索引或按「⚡ 比一比」就會記下來）')) if m['have'] else m['note'])
+                it5 = QTableWidgetItem(st or ''); it5.setToolTip(m['note']); self.tb.setItem(i, 5, it5)
                 self.tb.setItem(i, 6, QTableWidgetItem('⏳' if d.get('run') else ('🗑 刪掉' if m['have'] else '⬇ 下載')))
         elif any(m['dl'].get('run') for m in S['models']):
             for i, m in enumerate(S['models']):

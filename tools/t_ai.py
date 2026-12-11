@@ -30,6 +30,7 @@ def main():
         time.sleep(0.1)
     assert ix.get('done') == 41 and ix.get('err') == 1, ix
     assert A.state(e)['n_img'] == 40
+    time.sleep(0.3); assert (e.cfg.get('ai_speed') or {}).get('fake', {}).get('img_s'), '建索引要記下這台的速度'
     r = A.search(e, text='紅色'); assert r['ok'], r
     rows = r['res']['fake']['rows']; assert rows and all('red_' in os.path.basename(x['p']) for x in rows[:10]), [x['p'] for x in rows[:10]]
     r = A.search(e, text='藍', k=5); rows = r['res']['fake']['rows']; assert len(rows) == 5 and 'blue_' in rows[0]['p']

@@ -347,6 +347,7 @@ class Indexer(threading.Thread):
                         el = time.time() - t0
                         if el > 1: st['rate'] = round((st['done'] - n0) / el, 1); st['eta'] = round((st['total'] - st['done']) / st['rate']) if st['rate'] > 0 else None
                         self.emit()
+            if st['done'] and todo: st['rate'] = round(st['done'] / max(0.05, time.time() - t0), 1)          # 整段的平均（這台電腦實測）
             if not self.stop:                                                    # 拍攝時間（新的、以前沒讀過的）
                 R = db.q('SELECT id, path FROM img WHERE taken IS NULL AND bad=0'); st['msg'] = f'讀拍攝時間 {len(R):,} 張…'; self.emit(True)
                 for i in range(0, len(R), 200):
