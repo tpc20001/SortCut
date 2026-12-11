@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.16'
+APP_VERSION = '0.7.17'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -8719,6 +8719,47 @@ HZ_PAGES = {20: 'home', 21: 'explorer', 22: 'search', 23: 'space', 24: 'dupes', 
             31: 'hot', 32: 'disks', 33: 'settings', 34: 'log', 35: 'help'}      # SortCut 選單頁碼 → HotZone 頁面（HotZone 的畫面嵌在 SortCut 裡）
 
 
+class AdvPage(QWidget):
+    """V0.7.17 🧩 進階功能：新功能不再擠在左邊選單，這裡一格一格點進去（手機「工具」也一樣有一格）."""
+
+    def __init__(self, win):
+        super().__init__(); self.win = win; v = QVBoxLayout(self); v.setContentsMargins(14, 12, 14, 12)
+        t = QLabel('🧩 進階功能'); t.setObjectName('title'); v.addWidget(t)
+        s_ = QLabel('比較少用、或是新加的功能都放這裡；點一格進去。'); s_.setStyleSheet('color:#8a96a8'); v.addWidget(s_)
+        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame); w = QWidget(); self.lay = QVBoxLayout(w); sc.setWidget(w); v.addWidget(sc, 1)
+        self.tiles = {}
+        for g, L in NavList.ADV:
+            h = QLabel(g); h.setStyleSheet('font-weight:700;font-size:15px;margin-top:8px'); self.lay.addWidget(h)
+            gw = QWidget(); gl = QGridLayout(gw); gl.setSpacing(10); gl.setContentsMargins(0, 0, 0, 0); self.lay.addWidget(gw)
+            for k, (pg, nm, ic, desc) in enumerate(L):
+                b = QPushButton(); b.setCursor(Qt.PointingHandCursor); b.setMinimumHeight(96); b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+                b.setStyleSheet('QPushButton{text-align:left;padding:10px 14px;border-radius:14px;border:1px solid rgba(127,127,127,.35)}QPushButton:hover{border-color:#2f9bff}')
+                lb = QLabel(b); lb.setTextFormat(Qt.RichText); lb.setWordWrap(True); lb.setAttribute(Qt.WA_TransparentForMouseEvents)
+                bl = QVBoxLayout(b); bl.setContentsMargins(12, 8, 12, 8); bl.addWidget(lb)
+                b.clicked.connect(lambda _c=False, pg=pg: self.win._page(pg)); gl.addWidget(b, k // 3, k % 3); self.tiles[pg] = (lb, ic, nm, desc)
+        self.lay.addStretch(1); self._fill({})
+
+    def _fill(self, live):
+        for pg, (lb, ic, nm, desc) in self.tiles.items():
+            lv = live.get(pg, '')
+            lb.setText(f"<span style='font-size:26px'>{ic}</span><br><b style='font-size:15px'>{nm}</b><br><span style='color:#8a96a8;font-size:12px'>{desc}</span>"
+                       + (f"<br><span style='color:#4dd68a;font-size:12px'>{lv}</span>" if lv else ''))
+
+    def refresh(self):
+        live = {}
+        try:
+            import vs_xfer as XF_
+            ev = XF_.ev_state(ENG)
+            if ev and ev.get('run'): live[77] = f"▶ 在傳 {ev['run']} 筆・還剩 {ev['left'] / 1e9:.1f} GB" + (f"・{ev['rate']} MB/s" if ev.get('rate') else '')
+        except Exception: pass
+        try:
+            import vs_bdcmp as BD_
+            J_ = BD_._job(ENG)
+            if J_.get('run'): live[76] = '▶ ' + str(J_.get('msg') or '比對中')
+        except Exception: pass
+        self._fill(live)
+
+
 class NavList(QListWidget):
     """左邊選單。分組標題也是一列，所以「第幾列」≠「第幾頁」：對外 setCurrentRow(頁)、currentRow() 都用頁碼."""
     GROUPS = [('① 檔案管理（16 格快速檢索）', '#2f9bff', [(71, 'FileCompare 總覽', '📊'), (44, '影片快速分類（16 格）', '🎞'), (40, '整理總覽', '🏠'), (43, '整理精靈', '🚀'), (45, '資料夾包', '📦'), (50, '搜尋篩選', '🔎')]),
@@ -8730,11 +8771,15 @@ class NavList(QListWidget):
                                        (26, 'HotZone 圖片分類', '🎨'), (27, '生圖比較', '🖼')]),
               ('HotZone 檔案與硬碟', '#43d9ff', [(11, 'HotZone 總管', '🔥'), (20, 'HotZone 總覽', '📋'), (21, 'HotZone 檔案總管', '🗂'), (22, '搜尋', '🔍'), (23, '空間分析', '📊'),
                                           (28, '影片工具', '🎬'), (29, '傳輸佇列', '⇅'), (30, '資料夾同步', '⇄'), (31, '熱處理', '♨'), (32, '磁碟', '💽')]),
-              ('電腦與背景', '#45d483', [(2, '後台狀態', '🖥'), (42, '整理的後台', '⚙'), (41, '資料分析', '📈'), (58, '備份檢查', '💾'), (77, '穩定搬檔（排隊、不卡硬碟）', '🚛'), (76, '兩邊比對（舊資料包 vs 硬碟）', '🔁'), (73, '多步搬硬碟（D⇄H）', '🚚'), (15, '整顆搬到另一顆', '📦'), (16, '新功能工具箱', '🧰'),
-                                    (7, '🧪 實驗工作區', '🧪'), (61, '整理的操作紀錄', '🧾')]),
+              ('電腦與背景', '#45d483', [(2, '後台狀態', '🖥'), (78, '進階功能（搬檔、比對、新功能）', '🧩'), (42, '整理的後台', '⚙'), (41, '資料分析', '📈'), (58, '備份檢查', '💾'),
+                                    (61, '整理的操作紀錄', '🧾')]),
               ('設定與說明', '#9aa5b3', [(3, '設定：SortCut', '⚙'), (62, '設定：整理（FileCompare）', '🔧'), (33, '設定：HotZone', '🔥'), (5, '版本與更新', '⟳'),
                                      (8, '使用說明', '📖'), (64, '說明：整理', '📖'), (35, '說明：HotZone', '❓'), (4, 'LOG', '📜'), (63, 'LOG：整理', '📜'), (34, 'LOG：HotZone', '📜')])]
-    NAMES = {pg: (ic, nm) for _g, _c, L in GROUPS for pg, nm, ic in L}
+    ADV = [('🚛 搬檔與比對', [(77, '穩定搬檔', '🚛', '排隊、不卡硬碟：一筆一筆排，同一顆硬碟一次一筆、不同硬碟同時傳'), (76, '兩邊比對', '🔁', '舊資料包 vs 硬碟：幾 % 已經有了、抽查內容、比影片長度'),
+                              (73, '多步搬硬碟（D⇄H）', '🚚', '照順序搬：選的 → C、剩下 → B、B 原本的 → A'), (15, '整顆搬到另一顆', '📦', '整顆硬碟搬到另一顆，預覽圖、紀錄跟著走')]),
+           ('🧪 新功能', [(16, '新功能工具箱', '🧰', '每個新功能一張卡：亮的一按就用、暗的一按先打開'), (7, '實驗工作區', '🧪', '所有實驗功能的開關')])]   # V0.7.17 🧩 進階功能：新功能不擠在左邊選單
+    ADV_PAGES = {pg for _g, L in ADV for pg, *_x in L}
+    NAMES = {**{pg: (ic, nm) for _g, L in ADV for pg, nm, ic, _d in L}, **{pg: (ic, nm) for _g, _c, L in GROUPS for pg, nm, ic in L}}
     ARCHIVED = {}                                                                # V0.6.37 放回選單（電腦與背景 → 🚚 多步搬硬碟）；Ctrl+Shift+R 照樣能開
 
     def __init__(self, on_page):
@@ -8770,6 +8815,7 @@ class NavList(QListWidget):
 
     def setCurrentRow(self, pg, *a):
         pg = int(pg); it = self._items.get(pg)
+        if it is None and pg in self.ADV_PAGES: it = self._items.get(78)         # V0.7.17 進階功能裡的頁：左邊亮「🧩 進階功能」
         if it is None: return
         try: super().setCurrentItem(it)
         except Exception: pass
@@ -9314,6 +9360,7 @@ class Main(QMainWindow):
             import vs_xferpage as XFP; self.xfp = XFP.XferPage(self, ENG)
         except Exception: ENG.log.err('🚛 穩定搬檔頁'); self.xfp = QLabel('🚛 穩定搬檔載入失敗（LOG 有原因）')
         self.stack.addWidget(self.xfp)                                                    # 第 23 個：🚛 穩定搬檔（V0.6.83）
+        self.advp = AdvPage(self); self.stack.addWidget(self.advp)                       # 第 24 個：🧩 進階功能（V0.7.17）
         self.stack.setMinimumWidth(420); self.stat.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.nav.setCurrentRow(0)
         self.b_bg.clicked.connect(lambda: self.nav.setCurrentRow(2)); self.b_hide.clicked.connect(self.to_tray); self.b_perf.toggled.connect(self.perf)
@@ -10233,6 +10280,16 @@ class Main(QMainWindow):
             try: self.ptitle.setText('🚚 多步搬硬碟')
             except Exception: pass
             ENG.log.w('畫面：切到「🚚 R 碟清空搬移」'); self.rsp.refresh(); return
+        if i == 78 and hasattr(self, 'advp'):                                    # V0.7.17 🧩 進階功能（入口：一格一格）
+            self.stack.setCurrentIndex(24)
+            if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
+            if self._cover_ready: ENG.cfg.set('last_page', int(i))
+            try: self.ptitle.setText('🧩 進階功能')
+            except Exception: pass
+            self.advp.refresh(); return
+        if i in NavList.ADV_PAGES and self.nav.currentRow() != i:
+            try: it_ = self.nav._items.get(78); self.nav.blockSignals(True); QListWidget.setCurrentItem(self.nav, it_); self.nav.blockSignals(False); self.nav._page = i
+            except Exception: pass
         if i == 77 and hasattr(self, 'xfp'):                                     # V0.6.83 🚛 穩定搬檔
             self.stack.setCurrentIndex(23)
             if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
