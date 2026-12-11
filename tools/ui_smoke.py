@@ -208,6 +208,7 @@ def main():
         if len(list((d / 'O1' / 'A' / 's').iterdir())) != 300: raise RuntimeError('穩定搬檔：複製的檔數不對')
         if (d / 'B').exists() or not (d / 'O2' / 'B' / 'big.mp4').exists(): raise RuntimeError('穩定搬檔：搬移後來源還在／目標沒有')
         if len(P.cards) != 2: raise RuntimeError('穩定搬檔：清單畫面不是 2 筆')
+        if len(P.dks) != len(XF.view(A.ENG)['disks']): raise RuntimeError(f"穩定搬檔：硬碟卡片 {len(P.dks)} 張，應該 {len(XF.view(A.ENG)['disks'])} 張")   # V0.7.14
         if not all(j.get('csv') for j in J): raise RuntimeError('穩定搬檔：做完沒有明細 CSV')                                  # V0.6.88
         XF.reorder(A.ENG, [J[1]['id'], J[0]['id']]); P.refresh(); pump(0.3)                                           # V0.6.87 拖曳排順序
         if [j['id'] for j in XF.view(A.ENG)['jobs']] != [J[1]['id'], J[0]['id']] or P._order != [J[1]['id'], J[0]['id']]: raise RuntimeError('穩定搬檔：排順序沒變')

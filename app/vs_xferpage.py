@@ -594,13 +594,16 @@ class XferPage(QWidget):
                 (_fin(eta) if eta else '—', f'還要 {_sec(eta)}' if eta else '')]
         for (nm, L), (a, b) in zip(self.h, vals):
             L.setText(f"<small style='color:#9aa4b2'>{nm}</small><br><span style='font-size:22px;font-weight:800;{'color:#4dd68a' if nm == '全部預計' else ''}'>{a}</span><br><small style='color:#9aa4b2'>{b}</small>")
-        seen = set()
-        for i, d in enumerate(j.get('disks') or []):
-            c = self.dks.get(d['X'])
-            if c is None: c = self.dks[d['X']] = DiskCard(); self.dkl.insertWidget(self.dkl.count() - 1, c)
-            c.set(d); seen.add(d['X'])
-        for k in [k for k in self.dks if k not in seen]: self.dks.pop(k).deleteLater()
-        self.dkw.setVisible(bool(seen))
+        DK_ = j.get('disks') or []; keys = [d['X'] for d in DK_]
+        if keys != list(self.dks.keys()):                                       # V0.7.14 硬碟有變：整排重建（之前偶爾留一張舊的卡片）
+            while self.dkl.count():
+                it_ = self.dkl.takeAt(0); w_ = it_.widget()
+                if w_ is not None: w_.hide(); w_.setParent(None); w_.deleteLater()
+            self.dks = {}
+            for d in DK_: c = self.dks[d['X']] = DiskCard(); self.dkl.addWidget(c)
+            self.dkl.addStretch(1)
+        for d in DK_: self.dks[d['X']].set(d)
+        self.dkw.setVisible(bool(DK_))
         ids = [x['id'] for x in J]
         for k in [k for k in self.cards if k not in ids]: self.cards.pop(k).deleteLater()
         for x in J:
