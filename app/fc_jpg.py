@@ -81,6 +81,38 @@ def _load_job(E, folder, flt, order, gen, kind='photo'):
         if J['gen'] == gen: J['run'] = False
 
 
+def load_paths(E, paths, label='🧠 AI 找到的'):
+    """V0.7.26 AI 找照片「送去 JPG 快速分類」：不是整個資料夾，就是這幾張（照給的順序）."""
+    P = [os.path.normpath(p) for p in paths if p and os.path.isfile(fcore.lp(p))][:20000]
+    if not P: return {'ok': False, 'message': '照片都找不到了'}
+    try: folder = os.path.commonpath(P)
+    except ValueError: folder = os.path.dirname(P[0])
+    if os.path.isfile(fcore.lp(folder)): folder = os.path.dirname(folder)
+    J = _job(E); t_ = time.time()
+    J.update(run=True, folder=folder, n=0, ids=[], msg='讀選的照片…', t=t_, gen=J['gen'] + 1, flt='list', order='list', kind='photo', label=label); gen = J['gen']
+
+    def job():
+        try:
+            roots = E.fc_list('roots'); B = []
+            for p in P:
+                try: st = os.stat(fcore.lp(p))
+                except OSError: continue
+                root = next((r for r in roots if fcore.under(p, r)), os.path.dirname(p))
+                B.append((p, root, st.st_size, st.st_mtime, os.path.splitext(p)[1].lower(), 'photo', t_))
+            for i in range(0, len(B), 2000): E.db.xm(E.UPSERT, B[i:i + 2000])
+            idx = {}
+            for i in range(0, len(P), 900):
+                c = P[i:i + 900]; idx.update({r[1]: int(r[0]) for r in E.db.q(f"SELECT id, path FROM files WHERE path IN ({','.join('?' * len(c))})", c)})
+            if J['gen'] != gen: return
+            J['ids'] = [idx[p] for p in P if p in idx]; J['n'] = len(J['ids']); J['msg'] = f"{label} {len(J['ids']):,} 張"
+            E.log.w(f"🖼 JPG：{label} {len(J['ids']):,} 張")
+        except Exception as ex: J['msg'] = f'讀不了：{ex}'; E.log.err('🖼 JPG 送來的照片')
+        finally:
+            if J['gen'] == gen: J['run'] = False
+    threading.Thread(target=job, name='FcJpgPaths', daemon=True).start()
+    return {'ok': True, 'message': f'{len(P):,} 張送去 JPG 快速分類'}
+
+
 def list_ids(E, folder, flt='todo', order='path'):
     """這個資料夾（含子資料夾）裡的圖片；不跳過重複的、半壞的（你要每一張都看到）."""
     W = {'todo': 't.fid IS NULL', 'all': '1', 'wait': 't.moved=0'}.get(flt, 't.fid IS NULL')

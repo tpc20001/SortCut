@@ -374,6 +374,18 @@ class JpgPage(QWidget):
         if not r.get('ok'): self.msg.setText('⚠ ' + str(r.get('message'))); return
         self._cfg(i=0); self.loading = True; self.ids = []; self.empty_msg = '讀圖片中…'; self.msg.setText('⏳ ' + r['message']); self.flow.update()
 
+    def start_paths(self, paths, label='🧠 AI 找到的'):
+        """V0.7.26 AI 找照片送來的幾張（不是整個資料夾）."""
+        import fc_jpg as J
+        if self.E is None: self.E = fce(self.win)
+        if self.E is None: return {'ok': False, 'message': '整理（FileCompare）還沒準備好'}
+        r = J.load_paths(self.E, paths, label)
+        if r.get('ok'):
+            f = J.state(self.E).get('folder') or ''                           # 「▶ 開始移動」看這個資料夾裡分好的（＝這幾張的共同上層）
+            self._cfg(folder=f, i=0); self._dirt(f)
+            self.loading = True; self.ids = []; self.empty_msg = '讀圖片中…'; self.msg.setText('⏳ ' + r['message']); self.flow.update()
+        return r
+
     def relist(self, keep=False):
         import fc_jpg as J
         s = J.state(self.E, True); self.ids = list(s.get('ids') or []); self.gen = s['gen']; self.it = {}; self.img = {}; self.want = set()

@@ -88,6 +88,7 @@ class AiPage(QWidget):
             b = QPushButton(tx); b.clicked.connect(fn); r.addWidget(b)
         self.l_sel = QLabel(''); r.addWidget(self.l_sel, 1)
         self.b_cp = QPushButton('📁 選的複製到…'); self.b_cp.clicked.connect(lambda: self._classify('copy')); r.addWidget(self.b_cp)
+        self.b_jpg = QPushButton('🖼 送去 JPG 快速分類'); self.b_jpg.setToolTip('選的照片排成一排，用 JPG 快速分類一張一張分（按數字鍵）'); self.b_jpg.clicked.connect(self._to_jpg); r.addWidget(self.b_jpg)
         self.b_mv = QPushButton('🚚 選的搬到…'); self.b_mv.clicked.connect(lambda: self._classify('move')); r.addWidget(self.b_mv)
         self.done.connect(self._done); self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1000); self._sig = None
         self.refresh(force=True)
@@ -212,7 +213,7 @@ class AiPage(QWidget):
         self._selmsg()
 
     def _selmsg(self):
-        n = len(self.grid.selectedItems()); self.l_sel.setText(f'選了 {n} 張' if n else '先選照片（Ctrl／Shift 多選，或「全選」）'); self.b_cp.setEnabled(n > 0); self.b_mv.setEnabled(n > 0)
+        n = len(self.grid.selectedItems()); self.l_sel.setText(f'選了 {n} 張' if n else '先選照片（Ctrl／Shift 多選，或「全選」）'); self.b_cp.setEnabled(n > 0); self.b_mv.setEnabled(n > 0); self.b_jpg.setEnabled(n > 0)
 
     # ------------------------------------------------------------ 動作
     def _install(self):
@@ -342,3 +343,11 @@ class AiPage(QWidget):
         b = A.face_thumb(self.E, p['cover']); im = QImage()
         if b: im.loadFromData(b)
         self._web_img(im)
+
+    def _to_jpg(self):
+        P = [it.data(Qt.UserRole)['p'] for it in self.grid.selectedItems() if not it.data(Qt.UserRole).get('vt') and it.data(Qt.UserRole).get('frame') is None]
+        if not P: self.win.msg('先選照片（影片不行）', 6000); return
+        jp = getattr(self.win, 'jpgp', None)
+        if jp is None or not hasattr(jp, 'start_paths'): self.win.msg('JPG 快速分類沒有載入', 6000); return
+        r = jp.start_paths(P, f'🧠 {self.lastq}'); self.win.msg(r.get('message', ''), 8000)
+        if r.get('ok'): self.win._page(75)

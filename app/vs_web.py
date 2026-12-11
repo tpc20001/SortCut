@@ -722,6 +722,13 @@ class WebServer:
         if a == 'person': return jresp(AI.person(E, d.get('pid')))
         if a == 'notperson': return jresp(AI.not_person(E, d.get('pid'), d.get('ids') or []))
         if a == 'name': return jresp(AI.name_person(E, d.get('pid'), d.get('name', ''), d.get('kind'), d.get('hidden')))
+        if a == 'to_jpg':                                                         # V0.7.26 送去 JPG 快速分類（整理的引擎）
+            F_ = sys.modules.get('fc_app'); FE = getattr(F_, 'ENG', None) if F_ else None
+            if FE is None: return jresp({'ok': False, 'message': '整理（FileCompare）還沒準備好，等一下再按'})
+            import fc_jpg as FJ
+            P = [AI.path_of(E, int(i)) for i in (d.get('ids') or [])[:20000]]; r = FJ.load_paths(FE, P, '🧠 ' + str(d.get('q') or 'AI 找到的'))
+            if r.get('ok'): r['folder'] = FJ.state(FE).get('folder') or ''
+            return jresp(r)
         if a == 'classify':
             P = [AI.path_of(E, int(i)) for i in (d.get('ids') or [])[:5000]]
             return jresp(AI.classify(E, P, d.get('dst', ''), d.get('mode', 'copy'), note='🧠 ' + str(d.get('q') or '')))
