@@ -680,9 +680,9 @@ class Worker:
         return {'message': '停止中…'}
 
     def op_people(self, r):
-        mn = int(r.get('min') or 3); kind = r.get('kind') or ''
+        mn = int(r.get('min') or 3); kind = r.get('kind') or ''; KS = {k for k in str(kind).split(',') if k}   # V0.7.37 好幾個類別
         R = self.db.q('SELECT p.id, p.name, p.kind, p.hidden, p.cover, COUNT(DISTINCT f.img) n FROM person p JOIN face f ON f.person=p.id GROUP BY p.id ORDER BY (p.name=\'\'), n DESC')
-        L = [{'id': a, 'name': b, 'kind': c, 'hidden': d, 'cover': e, 'n': n} for a, b, c, d, e, n in R if (n >= mn or b) and (not kind or c == kind) and (r.get('hidden') or not d)]
+        L = [{'id': a, 'name': b, 'kind': c, 'hidden': d, 'cover': e, 'n': n} for a, b, c, d, e, n in R if (n >= mn or b) and (not KS or c in KS) and (r.get('hidden') or not d)]
         return {'rows': L[:int(r.get('k') or 500)], 'total': len(L), 'faces': self.db.q('SELECT COUNT(*) FROM face')[0][0], 'done': self.db.q('SELECT COUNT(*) FROM facedone')[0][0]}
 
     def op_person(self, r):

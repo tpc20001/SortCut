@@ -385,6 +385,30 @@ def index_videos(E, models_=None):
     return r
 
 
+def hist_del(E, q=''):
+    E.cfg.set('ai_hist', [h for h in (E.cfg.get('ai_hist') or []) if q and h != q]); return {'ok': True}
+
+
+def index_all(E):
+    """V0.7.37 一顆「🔄 建索引」：勾了照片就建照片、勾了影片就接著建影片（cfg ai_idx：photo／video）."""
+    K = E.cfg.get('ai_idx') or ['photo']
+    if 'photo' in K:
+        r = index(E)
+        if r.get('ok') and 'video' in K:
+            G = _G(E)
+
+            def then():
+                time.sleep(3)
+                while (G['ev'].get('index') or {}).get('run'): time.sleep(3)
+                try: index_videos(E)
+                except Exception: E.log.err('🧠 影片建索引')
+            threading.Thread(target=then, name='AiThenVid', daemon=True).start()
+            r['message'] = (r.get('message') or '') + '；照片做完接著做影片'
+        return r
+    if 'video' in K: return index_videos(E)
+    return {'ok': False, 'message': '照片、影片至少勾一個'}
+
+
 def index_stop(E): return worker(E).call('index_stop', timeout=20) if worker(E).alive() else {'ok': True}
 
 
@@ -408,7 +432,7 @@ def search(E, text='', iid=None, path='', models_=None, k=200, folder='', neg=''
     r = worker(E).call('search', timeout=300, **kw)
     if r.get('ok'):
         H = E.cfg.get('ai_hist') or []
-        if text: E.cfg.set('ai_hist', ([text] + [h for h in H if h != text])[:20])
+        if text: E.cfg.set('ai_hist', ([text] + [h for h in H if h != text])[:5])     # V0.7.37 只留 5 個
     return r
 
 
@@ -469,7 +493,7 @@ def state(E):
     except Exception: pass
     return {'installed': installed(E), 'win': os.name == 'nt', 'inst': dict(G['inst']), 'models': models(E), 'folders': E.cfg.get('ai_folders') or [], 'sel': E.cfg.get('ai_models') or [],
             'cpu': bool(E.cfg.get('ai_cpu')), 'index': dict(G['ev'].get('index') or {}), 'n_img': n, 'n_vid': nv, 'worker': bool(w and w.alive()), 'winfo': (w.info if w else {}), 'werr': (w.err if w else ''),
-            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS, 'quick': bool(G.get('quick')), 'gpu': gpu(E), 'auto': bool(E.cfg.get('ai_auto')), 'mix': E.cfg.get('ai_mix') is not False}
+            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS, 'quick': bool(G.get('quick')), 'idx': E.cfg.get('ai_idx') or ['photo'], 'gpu': gpu(E), 'auto': bool(E.cfg.get('ai_auto')), 'mix': E.cfg.get('ai_mix') is not False}
 
 
 def thumb(E, iid):

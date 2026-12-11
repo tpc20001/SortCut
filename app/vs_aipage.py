@@ -49,7 +49,10 @@ class AiPage(QWidget):
         for tx, fn in (('＋ 加資料夾', self._addf), ('清掉', self._clrf)):
             b = QPushButton(tx); b.clicked.connect(fn); r.addWidget(b)
         self.b_idx = QPushButton('🔄 建／更新索引'); self.b_idx.setStyleSheet('QPushButton{background:#ff7eb6;color:#111;font-weight:700;padding:6px 14px;border-radius:8px}'); self.b_idx.clicked.connect(self._index); r.addWidget(self.b_idx)
-        self.b_vid = QPushButton('🎞 影片建索引'); self.b_vid.setToolTip('用 SortCut 做好的預覽圖（每部挑 10 張）：影片也能打字找'); self.b_vid.clicked.connect(lambda: (self.win.msg('🎞 讀影片的預覽圖…', 5000), self._bg('vid', A.index_videos, self.E))); r.addWidget(self.b_vid)
+        self.c_ip = QCheckBox('照片'); self.c_iv = QCheckBox('影片'); K_ = self.E.cfg.get('ai_idx') or ['photo']; self.c_ip.setChecked('photo' in K_); self.c_iv.setChecked('video' in K_)   # V0.7.37 一顆建索引：勾哪些就建哪些
+        self.c_iv.setToolTip('影片用 SortCut 做好的預覽圖（每部挑 10 張）')
+        for c_ in (self.c_ip, self.c_iv): c_.toggled.connect(lambda _on: self.E.cfg.set('ai_idx', [k for k, c2 in (('photo', self.c_ip), ('video', self.c_iv)) if c2.isChecked()])); r.addWidget(c_)
+        self.b_vid = self.c_iv
         self.b_stop = QPushButton('⏹'); self.b_stop.clicked.connect(lambda: A.index_stop(self.E)); r.addWidget(self.b_stop)
         self.auto = QCheckBox('每天凌晨 3 點自動更新（新照片、人臉）'); self.auto.setChecked(bool(self.E.cfg.get('ai_auto'))); self.auto.toggled.connect(lambda on: self.E.cfg.set('ai_auto', bool(on))); r.addWidget(self.auto)
         self.mix = QCheckBox('混合找'); self.mix.setToolTip('HotZone 的作法：路徑／檔名有同義字（聖誕節 → christmas、xmas…）、或節日期間拍的照片加分'); self.mix.setChecked(self.E.cfg.get('ai_mix') is not False); self.mix.toggled.connect(lambda on: self.E.cfg.set('ai_mix', bool(on))); r.addWidget(self.mix)
@@ -230,10 +233,10 @@ class AiPage(QWidget):
         while self.hist.count():
             w = self.hist.takeAt(0).widget()
             if w: w.deleteLater()
-        AL = ['狗', '貓', '食物', '海邊', '小孩', '風景', '夜景', '截圖', '文件', '聖誕節']                      # V0.7.20 📔 自動相簿：一按就找
-        H = [h for h in (H or []) if h not in AL][:6] + AL
-        for q in H:
+        if H: self.hist.addWidget(QLabel('🕘'))
+        for q in (H or [])[:5]:                                                    # V0.7.37 最近 5 筆，每筆可以 ✕ 刪掉
             b = QPushButton(q); b.setStyleSheet('QPushButton{padding:2px 10px;border-radius:10px}'); b.clicked.connect(lambda _c=False, q=q: (self.q.setText(q), self._search())); self.hist.addWidget(b)
+            x = QPushButton('✕'); x.setFixedWidth(24); x.setToolTip('刪掉這筆'); x.clicked.connect(lambda _c=False, q=q: (A.hist_del(self.E, q), self._hist())); self.hist.addWidget(x)
         self.hist.addStretch(1)
 
     def _show(self):
@@ -291,7 +294,7 @@ class AiPage(QWidget):
     def _clrf(self): self.E.cfg.set('ai_folders', []); self.refresh(True)
 
     def _index(self):
-        r = A.index(self.E); self.win.msg(r.get('message', ''), 8000); self.refresh(True)
+        self._bg('idx', A.index_all, self.E); self.win.msg('🔄 建索引…', 4000)
 
     def _search(self):
         q = self.q.text().strip()
