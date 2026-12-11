@@ -1185,7 +1185,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
       <div><small>總速度</small><b>${rate?rate.toFixed(1)+'<small> MB/s</small>':'—'}</b><em>${J.filter(x=>x.state==='run').length>1?'不同硬碟同時傳':'　'}</em></div>
       <div class="hl"><small>全部預計</small><b>${eta?fin(eta):'—'}</b><em>${eta?'還要 '+sec(eta):'　'}</em></div></div>`;
     if(K.length)h+=`<div class="tgh">💽 每顆硬碟（累計）</div><div class="xfDks">${K.map(disk).join('')}</div>`;
-    h+=`<div class="tgh">📥 這一筆</div><div class="xfDraft"><div class="xfCol"><div class="xfCh">⬅ 要搬的（${D.src.length}）</div>
+    h+=`<div class="tgh">📥 這一筆${D.src.length&&D.dst?'<button class="pill" id="xfRS" style="float:right;padding:2px 10px;font-size:12px">⭐ 存成常用路線</button>':''}</div>`+((j.routes||[]).length?`<div class="chips" style="margin:0 0 6px">${j.routes.map((r,i)=>`<span class="pill" style="display:inline-flex;gap:4px;align-items:center;padding:2px 4px 2px 10px">⭐ ${esc(r.name)}<button class="pill" data-rt="go" data-i="${i}" style="padding:0 8px;font-size:12px" title="放回上面直接排進清單">▶</button><button class="pill" data-rt="load" data-i="${i}" style="padding:0 8px;font-size:12px" title="放回上面（可以再改）">✎</button><button class="pill" data-rt="del" data-i="${i}" style="padding:0 6px;font-size:12px">✕</button></span>`).join('')}</div>`:'')+`<div class="xfDraft"><div class="xfCol"><div class="xfCh">⬅ 要搬的（${D.src.length}）</div>
         <div class="xfList">${D.src.length?IT:'<div class="xfEmpty">按「＋ 選資料夾」，或貼上路徑<br><small>電腦版可以直接從檔案總管拖進來</small></div>'}</div>
         ${D.src.length&&D.sum?`<div class="xfSum${D.sum.short?' bad':''}">📊 共 <b>${N(D.sum.d)}</b> 個資料夾・<b>${N(D.sum.n)}</b> 個檔・<b>${fmtB(D.sum.b)}</b>${D.sum.scan?'　<i>讀取中…（不用等，可以先按開始）</i>':'　✔ 算好了'}${D.sum.ndup?`<br><button class="pill xfDd" id="xfDedup">🚫 取消紅色（${D.sum.ndup} 項下面已經排過）</button>`:''}${D.sum.free!=null?`<br><small>目標剩 ${fmtB(D.sum.free)}${D.sum.short?'・⚠ 放不下':''}</small>`:''}</div>`:''}<div class="row" style="gap:6px"><button class="pill" id="xfAdd">＋ 選資料夾</button><input id="xfP" placeholder="或貼上路徑（可以一次貼好幾行）" style="flex:1;min-width:0"><button class="pill" id="xfPa">加</button></div></div>
       <div class="xfArrow">➜</div>
@@ -1193,6 +1193,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
         <div class="row" style="gap:6px"><button class="pill" id="xfDst">📂 選目標</button><input id="xfDp" placeholder="或貼上路徑" style="flex:1;min-width:0"><button class="pill" id="xfDpa">設</button></div></div></div>
       <div class="rsSeg"><span>方式：</span><button data-mode="copy" class="${D.mode!=='move'?'on':''}">📄 複製（原本的留著）</button><button data-mode="move" class="${D.mode==='move'?'on':''}">✂ 搬移（確認好才刪原本的）</button></div>
       <div class="rsSeg"><span>速度上限：</span>${[[0,'🧠 自動（塞住就降）'],[50,'50'],[100,'100'],[200,'200 MB/s']].map(([v,n])=>`<button data-cap="${v}" class="${(+D.cap||0)===v?'on':''}">${n}</button>`).join('')}</div>
+      <div class="rsSeg"><span>🕑 時段：</span>${[['','全天'],['22-8','晚上 22～8'],['0-7','半夜 0～7'],['9-18','白天 9～18']].map(([v,n])=>`<button data-sched="${v}" class="${(j.sched||'')===v?'on':''}">${n}</button>`).join('')}</div>
       <div class="rsSeg"><span>雜檔：</span><button data-junk="0" class="${D.junk?'':'on'}">全部傳</button><button data-junk="1" class="${D.junk?'on':''}" title="Thumbs.db、desktop.ini、.DS_Store、~$ 開頭、.tmp">🧹 跳過系統雜檔</button></div>
       ${j.win?`<div class="rsSeg"><span>全部做完後：</span>${[['','不動'],['sleep','😴 睡眠'],['off','⏻ 關機（60 秒後）']].map(([v,n])=>`<button data-after="${v}" class="${(j.after||'')===v?'on':''}">${n}</button>`).join('')}</div>`:''}
       <button class="rsGo xfGo" id="xfGo"${D.src.length&&D.dst?'':' disabled'}>▶ 開始傳送（排進下面的清單）</button>`;
@@ -1201,6 +1202,9 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
     if(h===lastH)return;lastH=h;const op=[...tb.querySelectorAll('details')].map(d=>d.open);tb.innerHTML=h;[...tb.querySelectorAll('details')].forEach((d,i)=>{if(op[i])d.open=true})}
   tb.onclick=async e=>{const sp=e.target.closest('[data-act]');if(sp&&!e.target.closest('button')){ACT.v=ACT.v===sp.dataset.act?'':sp.dataset.act;lastH='';return draw()}
     const b=e.target.closest('button');if(!b||b.disabled)return;
+    if(b.id==='xfRS'){const nm=prompt('常用路線的名字（空白＝自動取名）','');if(nm===null)return;await post({a:'route',op:'save',name:nm});lastH='';return draw()}
+    if(b.dataset.rt){if(b.dataset.rt==='del'&&!confirm('刪掉這條常用路線？'))return;await post({a:'route',op:b.dataset.rt,i:+b.dataset.i});for(const k in TC)delete TC[k];lastH='';return draw()}
+    if(b.dataset.sched!==undefined){await post({a:'sched',v:b.dataset.sched});lastH='';return draw()}
     if(b.dataset.junk!==undefined){await post({a:'setup',junk:b.dataset.junk==='1'},1);lastH='';return draw()}
     if(b.id==='xfPA'||b.id==='xfRA'){await post({a:'ctl',op:b.id==='xfPA'?'pause_all':'resume_all'});lastH='';return draw()}
     if(b.dataset.after!==undefined){await post({a:'after',v:b.dataset.after});lastH='';return draw()}

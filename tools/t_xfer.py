@@ -78,6 +78,16 @@ def main():
     for sub in ('keep', 'go'): os.makedirs(os.path.join(s5, sub)); open(os.path.join(s5, sub, 'f'), 'wb').write(b'y' * 10)
     X.setup(e2, add=[s5], dst=os.path.join(T, 'out5'), mode='move', junk=False); X.toggle(e2, s5, 'keep', False); X.enqueue(e2); wait(e2)
     assert os.path.exists(os.path.join(s5, 'keep', 'f')) and os.path.exists(os.path.join(T, 'out5', 'E', 'go', 'f')) and not os.path.exists(os.path.join(T, 'out5', 'E', 'keep'))
+    # V0.7.03 ⭐ 常用路線
+    X.ctl(e2, 0, 'clear_done'); s6 = os.path.join(T, 'src', 'F'); os.makedirs(s6); open(os.path.join(s6, 'f'), 'wb').write(b'z' * 10)
+    X.setup(e2, src=[s6], dst=os.path.join(T, 'out6'), mode='copy'); r = X.route(e2, 'save', '測試路線'); assert r['ok'], r
+    X.setup(e2, src=[]); r = X.route(e2, 'go', i=0); assert r['ok'], r; wait(e2)
+    assert os.path.exists(os.path.join(T, 'out6', 'F', 'f')) and X.view(e2)['routes'][0]['name'] == '測試路線'
+    # V0.7.03 🕑 時段外不開始
+    X.ctl(e2, 0, 'clear_done'); h = time.localtime().tm_hour; k = f'{(h + 2) % 24}-{(h + 3) % 24}'; X.SCHED[k] = '測試'
+    X.set_sched(e2, k); X.setup(e2, src=[s6], dst=os.path.join(T, 'out7')); X.enqueue(e2); time.sleep(2.5)
+    j = X.view(e2)['jobs'][0]; assert j['state'] == 'wait' and j['msg'].startswith('🕑'), (j['state'], j['msg'])
+    X.set_sched(e2, ''); wait(e2); X.SCHED.pop(k, None)
     shutil.rmtree(T, ignore_errors=True)
     return '穩定搬檔測試全過：複製（跳過／改名）、搬移、熱更新接手、讓別的搬檔、跳過雜檔、全部暫停'
 

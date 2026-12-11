@@ -261,6 +261,10 @@ class XferPage(QWidget):
         for k_, n_ in (('', '全部做完後：不動'), ('sleep', '全部做完後：😴 睡眠'), ('off', '全部做完後：⏻ 關機（60 秒後）')): self.aft.addItem(n_, k_)
         self.aft.activated.connect(lambda _i: self.win.msg(self.XF.set_after(self.E, self.aft.currentData()).get('message', ''), 3000))
         o.addWidget(QLabel('　')); o.addWidget(self.aft)
+        self.sch = QComboBox()                                                  # V0.7.03 🕑 時段
+        for k_, n_ in (('', '🕑 全天'), ('22-8', '🕑 只在晚上 22～8'), ('0-7', '🕑 只在半夜 0～7'), ('9-18', '🕑 只在白天 9～18')): self.sch.addItem(n_, k_)
+        self.sch.activated.connect(lambda _i: self.win.msg(self.XF.set_sched(self.E, self.sch.currentData()).get('message', ''), 3000)); o.addWidget(self.sch)
+        self.b_rt = QPushButton('⭐ 常用路線'); self.b_rt.clicked.connect(self._routes); o.addWidget(self.b_rt)     # V0.7.03
         self.junk = QCheckBox('🧹 跳過系統雜檔'); self.junk.setToolTip('Thumbs.db、desktop.ini、.DS_Store、~$ 開頭（Office 暫存）、.tmp 不傳'); o.addWidget(self.junk)   # V0.7.02
         self.junk.toggled.connect(lambda on: self._setup(junk=bool(on))); o.addStretch(1)
         self.mode.activated.connect(lambda _i: self._setup(mode=self.mode.currentData())); self.cap.activated.connect(lambda _i: self._setup(cap=self.cap.currentData()))
@@ -295,6 +299,19 @@ class XferPage(QWidget):
     def _paste(self):
         t, ok = QInputDialog.getMultiLineText(self, '📋 貼路徑', '一行一個（檔案或資料夾）：')
         if ok and t.strip(): self._add([x.strip().strip('"') for x in t.splitlines() if x.strip()])
+
+    def _routes(self):
+        m = QMenu(self); D = self.XF._draft(self.E)
+        a = m.addAction('⭐ 把上面這一筆存成常用路線…'); a.setEnabled(bool(D.get('src') and D.get('dst')))
+        a.triggered.connect(lambda: (lambda t: self._act(self.XF.route(self.E, 'save', t[0])) if t[1] else None)(QInputDialog.getText(self, '⭐ 常用路線', '名字（空白＝自動取名）：')))
+        R = self.XF.routes(self.E)
+        if R: m.addSeparator()
+        for i, r in enumerate(R):
+            sm = m.addMenu(f"⭐ {r['name']}　（{len(r['src'])} 項 → {r['dst']}）")
+            sm.addAction('▶ 直接排進清單', lambda i=i: self._act(self.XF.route(self.E, 'go', i=i)))
+            sm.addAction('✎ 放回上面（可以再改）', lambda i=i: self._act(self.XF.route(self.E, 'load', i=i)))
+            sm.addAction('✕ 刪掉', lambda i=i: self._act(self.XF.route(self.E, 'del', i=i)))
+        m.exec(self.b_rt.mapToGlobal(self.b_rt.rect().bottomLeft()))
 
     def _rm(self):
         P = [it.data(0, Qt.UserRole) for it in self.src.selectedItems() if it.parent() is None]
@@ -386,7 +403,7 @@ class XferPage(QWidget):
         m.exec(self.src.viewport().mapToGlobal(pos))
 
     def _act(self, r):
-        self.win.msg(r.get('message', ''), 3000); self._tsig = None; self.refresh()
+        self.win.msg(r.get('message', ''), 3000); self._tsig = None; self._dsig = None; self.refresh()
 
     def _reveal(self, p):
         try:
@@ -515,6 +532,7 @@ class XferPage(QWidget):
         else: self.sum.setText('')
         self.dedup.setVisible(bool(sm.get('ndup'))); self.dedup.setText(f"🚫 取消紅色（{sm.get('ndup', 0)} 項下面已經排過，不要再傳）")
         if not self.aft.view().isVisible(): self.aft.setCurrentIndex(max(0, self.aft.findData(j.get('after') or '')))
+        if not self.sch.view().isVisible(): self.sch.setCurrentIndex(max(0, self.sch.findData(j.get('sched') or '')))
         J = j['jobs']; live = [x for x in J if x['state'] != 'done']; R = [x for x in J if x['state'] == 'run']
         tot = sum((x.get('total_b') or 0) - (x.get('done_b') or 0) for x in live); rate = sum(x.get('rate') or 0 for x in R); eta = max([x.get('eta') or 0 for x in R] or [0])
         vals = [(_fb(tot) if live else '—', f"{len(live)} 筆・{len(R)} 筆在傳" if live else '清單空的'), (f'{rate:.1f} MB/s' if rate else '—', '不同硬碟同時傳' if len(R) > 1 else ''),

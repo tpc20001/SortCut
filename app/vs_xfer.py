@@ -90,6 +90,30 @@ def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None, junk=No
     _CE(E).cfg.set('xfer', C); return view(E)
 
 
+def routes(E): return list(_CE(E).cfg.get('xfer_routes') or [])
+
+
+def route(E, a, name='', i=-1):
+    """V0.7.03 ⭐ 常用路線：save＝把上面這一筆（要搬的、目標、方式）存起來；load＝放回上面；go＝放回上面直接排；del."""
+    R = routes(E); C = _draft(E)
+    if a == 'save':
+        if not C.get('src') or not C.get('dst'): return {'ok': False, 'message': '上面要先有要搬的和目標'}
+        nm = str(name or '').strip() or (os.path.basename(C['src'][0].rstrip('\\/')) + ' → ' + (os.path.basename(C['dst'].rstrip('\\/')) or C['dst']))
+        R = [r for r in R if r.get('name') != nm][:19]; R.insert(0, {'name': nm, 'src': C['src'], 'dst': C['dst'], 'mode': C.get('mode', 'copy'), 'junk': bool(C.get('junk'))})
+        _CE(E).cfg.set('xfer_routes', R); return {'ok': True, 'message': f'⭐ 存好「{nm}」'}
+    try: r = R[int(i)]
+    except Exception: return {'ok': False, 'message': '找不到這條'}
+    if a == 'del': R.pop(int(i)); _CE(E).cfg.set('xfer_routes', R); return {'ok': True, 'message': f'刪掉「{r["name"]}」'}
+    if a in ('load', 'go'):
+        miss = [x for x in r['src'] if not os.path.exists(x)]
+        setup(E, src=[x for x in r['src'] if os.path.exists(x)], dst=r['dst'], mode=r.get('mode'), junk=r.get('junk'))
+        if a == 'go':
+            if miss and len(miss) == len(r['src']): return {'ok': False, 'message': '要搬的都找不到了（硬碟沒接？）'}
+            return enqueue(E)
+        return {'ok': True, 'message': f'放回上面：{r["name"]}' + (f'（{len(miss)} 項找不到，先拿掉）' if miss else '')}
+    return {'ok': False, 'message': '不認得'}
+
+
 def _disk(p):
     """哪一顆硬碟（Windows：『G:』；其他：裝置編號）."""
     if os.name == 'nt': return (os.path.splitdrive(os.path.abspath(p))[0] or p[:2]).upper()
@@ -417,6 +441,9 @@ def _boss(E):
                     if j['state'] != 'wait': continue
                     if j['id'] <= G.get('legacy_max', 0): busy |= set(j.get('disks') or []); continue   # 舊版排程管的
                     if busy & set(j.get('disks') or []): busy |= set(j.get('disks') or []); continue   # 前面排的先用：後面的不能插隊用同一顆
+                    okS, whyS = _in_sched(E)
+                    if not okS:
+                        started = started or j.get('msg') != whyS; j['msg'] = whyS; continue
                     hv, _lt = _clash(E, j.get('disks'))
                     if hv:                                                       # V0.6.90 別的搬檔在用同一顆
                         m_ = f"等 {'、'.join(sorted(set(hv)))} 做完"; started = started or j.get('msg') != m_; j['msg'] = m_; busy |= set(j.get('disks') or []); continue
@@ -525,10 +552,31 @@ def _clash(E, disks):
     return hv, lt
 
 
+SCHED = {'': '全天', '22-8': '晚上 22:00～早上 8:00', '0-7': '半夜 0:00～7:00', '9-18': '白天 9:00～18:00'}
+
+
+def _in_sched(E):
+    """V0.7.03 🕑 只在這個時段傳（''＝全天）→ (現在可以傳嗎, 說明)."""
+    k = _CE(E).cfg.get('xfer_sched') or ''
+    if k not in SCHED or not k: return True, ''
+    a, b = (int(x) for x in k.split('-')); h = time.localtime().tm_hour
+    ok = (a <= h < b) if a < b else (h >= a or h < b)
+    return ok, '' if ok else f'🕑 時段外：{SCHED[k]} 才傳'
+
+
+def set_sched(E, k):
+    k = k if k in SCHED else ''; _CE(E).cfg.set('xfer_sched', k); _kick(E); return {'ok': True, 'message': f'🕑 穩定搬檔：{SCHED[k]}'}
+
+
 def _yield(E, J, L, pace):
     """每 3 秒看一次：別的搬檔用同一顆 → 等它；預覽圖／轉檔在讀 → 最多 40 MB/s."""
     if time.time() - L.get('_ck', 0) < 3: return True
-    L['_ck'] = time.time(); hv, lt = _clash(E, J.get('disks'))
+    L['_ck'] = time.time()
+    ok, why = _in_sched(E)
+    while not ok and not L['stop']:                                              # 時段外：手上這個檔做完就停，時段到了自動接著
+        L['note'] = why; L['hist'].clear(); time.sleep(10); ok, why = _in_sched(E)
+    if L.get('note', '').startswith('🕑'): L['note'] = ''
+    hv, lt = _clash(E, J.get('disks'))
     while hv and not L['stop']:
         L['note'] = f"等 {'、'.join(sorted(set(hv)))} 做完（同一顆硬碟一次一個搬）"; time.sleep(5); _OT['t'] = 0; hv, lt = _clash(E, J.get('disks'))
         L['hist'].clear()
@@ -839,7 +887,7 @@ def _label(E, X, p):
 def view(E):
     G = _G(E); C = _draft(E); now = time.time()
     out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'cap': C.get('cap', 0), 'junk': bool(C.get('junk'))}, 'jobs': [], 'disks': [],
-           'after': _CE(E).cfg.get('xfer_after') or '', 'win': os.name == 'nt'}
+           'after': _CE(E).cfg.get('xfer_after') or '', 'win': os.name == 'nt', 'sched': _CE(E).cfg.get('xfer_sched') or '', 'routes': [{'name': r['name'], 'n': len(r['src']), 'dst': r['dst'], 'mode': r.get('mode')} for r in routes(E)]}
     DR = G.setdefault('dr', {}); it = []; act = _active(E)
     for x in C.get('src', []):
         if x not in DR: _dscan(E, x)
@@ -885,7 +933,7 @@ def view(E):
                 if k['id'] == j['id']: break
                 if k['state'] in ('run', 'wait'): ahead |= set(k.get('disks') or [])
             hit = ahead & set(j.get('disks') or [])
-            v['msg'] = f"等 {','.join(sorted(hit))} 那顆硬碟（前面那筆做完就開始）" if hit else (j.get('msg') if str(j.get('msg') or '').startswith('等 ') else '排隊中')
+            v['msg'] = f"等 {','.join(sorted(hit))} 那顆硬碟（前面那筆做完就開始）" if hit else (j.get('msg') if str(j.get('msg') or '').startswith(('等 ', '🕑')) else '排隊中')
         out['jobs'].append(v)
         sd = j.get('sd') or sorted({_disk(s) for s in j['src'][:50]}); dd = j.get('dd') or _disk(j['dst'])
         for s in j['src'][:5]: path.setdefault(_disk(s), s)
