@@ -1112,13 +1112,16 @@ class WebServer:
             a = req.q('a', 'st')
             if a == 'dirs': return jresp(J.dirs(req.q('p', '')))
             if a == 'items': return jresp({'ok': True, 'items': J.items(E, [x for x in req.q('ids', '').split(',') if x.strip().isdigit()])})
-            if a == 'pend': return jresp({'ok': True, 'n': len(J.pending(E, req.q('folder', ''))), 'mv': {k: v for k, v in E.vc.mv.items() if k != 'err'}})
+            if a == 'pend': return jresp({'ok': True, 'n': len(J.pending(E, req.q('folder', ''))), 'mv': {k: v for k, v in E.vc.mv.items() if k != 'err'}, 'undo': bool((E.cfg.get('jpg_last_move') or {}).get('ids'))})
+            if a == 'stats': return jresp(J.stats(E, req.q('folder', '')))                  # V0.6.96
+            if a == 'preview': return jresp(J.preview(E, req.q('folder', '')))
             return jresp(J.state(E, req.q('ids', '') == '1'))
         d = req.json() or {}; a = d.get('a')
         if a == 'load': return jresp(J.load(E, d.get('folder', ''), d.get('flt', 'todo'), d.get('order', 'path'), 'video' if d.get('kind') == 'video' else 'photo'))
         if a == 'tag': return jresp(E.vc.tag(int(d.get('id') or 0), int(d.get('cat') or 0)))
         if a == 'move': return jresp(J.move(E, d.get('folder', '')))
         if a == 'stop': E.vc.mv['cancel'] = True; return jresp({'ok': True, 'message': '停止中…'})
+        if a == 'undo': return jresp(J.undo_last(E))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
 
     def api_jpg_img(self, req):

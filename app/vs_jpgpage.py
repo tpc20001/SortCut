@@ -116,6 +116,9 @@ class JpgPage(QWidget):
         self.flt = QComboBox(); [self.flt.addItem(a, b) for a, b in (('還沒分類的', 'todo'), ('全部', 'all'), ('分好、還沒搬的', 'wait'))]; top.addWidget(self.flt, 1)
         self.b_go = QPushButton('▶ 開始篩選'); self.b_go.setObjectName('pill'); top.addWidget(self.b_go)
         self.b_mv = QPushButton('▶ 開始移動'); self.b_mv.setToolTip('把分好的一次搬進各分類的資料夾（同一顆硬碟，瞬間完成；可以在隔離區復原）'); top.addWidget(self.b_mv)
+        self.b_undo = QPushButton('↩ 復原這一批'); self.b_undo.setToolTip('把上一次「開始移動」那一批搬回原本的位置（變回分好、還沒搬）'); self.b_undo.hide(); top.addWidget(self.b_undo)   # V0.6.96
+        self.b_st = QPushButton('📊'); self.b_st.setToolTip('這個資料夾：幾張、每類分了幾張、還剩幾張'); top.addWidget(self.b_st)
+        self.b_undo.clicked.connect(self.undo_last); self.b_st.clicked.connect(self.stats)
         self.msg = QLabel(''); self.msg.setObjectName('muted'); sv.addWidget(self.msg)
         self.cw = QWidget(); self.cl = QGridLayout(self.cw); self.cl.setContentsMargins(0, 0, 0, 0); self.cl.setSpacing(6); sv.addWidget(self.cw, 1)
         self.cw.installEventFilter(self); self._ncol = 0
@@ -371,8 +374,21 @@ class JpgPage(QWidget):
         f = self._cfg().get('folder') or ''
         self._bg(lambda: (len(J.pending(self.E, f)), {k: v for k, v in self.E.vc.mv.items() if k != 'err'}), self._pend_got)
 
+    def undo_last(self):
+        import fc_jpg as J
+        if QMessageBox.question(self, '↩ 復原這一批', '把上一次「開始移動」那一批搬回原本的位置？（變回分好、還沒搬，可以重新分）') != QMessageBox.Yes: return
+        r = J.undo_last(self.E); self.win.msg(r.get('message', ''), 6000); self.load_cats(); self.relist(keep=True); self._pt = 0
+
+    def stats(self):
+        import fc_jpg as J
+        r = J.stats(self.E, self._cfg().get('folder') or ''); p = round(100 * r['done'] / r['tot']) if r['tot'] else 0
+        t = [f"分好 {r['done']:,}／{r['tot']:,} 張（{p}%）・還剩 {r['left']:,} 張", '']
+        t += [f"■ {c['name']}：{c['pend'] + c['moved']:,} 張" + (f"（還沒搬 {c['pend']:,}）" if c['pend'] else '') + (f"（已搬 {c['moved']:,}）" if c['moved'] else '') for c in r['cats']] or ['還沒分任何一張']
+        QMessageBox.information(self, '📊 ' + (self._cfg().get('folder') or '全部'), '\n'.join(t))
+
     def _pend_got(self, r):
         n, mv = r; self.pend = n; self.mv = mv
+        self.b_undo.setVisible(bool((self.E.cfg.get('jpg_last_move') or {}).get('ids')) and not mv.get('run'))
         if self.mv_was and not mv.get('run'): self.win.msg('🖼 ' + str(mv.get('msg') or '搬好了'), 6000); self.load_cats(); self.relist(keep=True)
         self.mv_was = bool(mv.get('run')); self._mvt()
 
@@ -463,7 +479,10 @@ class JpgPage(QWidget):
             if QMessageBox.question(self, '搬檔中', '正在搬，要停下來嗎？（已經搬好的不會退回）') == QMessageBox.Yes: self.E.vc.mv['cancel'] = True
             return
         if not self.pend: self.win.msg('還沒有分好的圖片', 3000); return
-        if QMessageBox.question(self, '▶ 開始移動', f'把 {self.pend:,} 張分好的圖片搬進各分類的資料夾？\n\n同一顆硬碟裡搬（瞬間完成），搬了可以在「隔離區」復原。') != QMessageBox.Yes: return
+        try:
+            P = J.preview(self.E, self._cfg().get('folder') or ''); pv = '\n'.join(f"・{x['cat']}：{x['n']:,} 張 → {x['dir']}" for x in P['to'][:12]) + (f"\n…還有 {len(P['to']) - 12} 個資料夾" if len(P['to']) > 12 else '')
+        except Exception: pv = ''
+        if QMessageBox.question(self, '▶ 開始移動', f'把 {self.pend:,} 張分好的圖片搬進各分類的資料夾？\n\n{pv}\n\n同一顆硬碟裡搬（瞬間完成）；搬完可以按「↩ 復原這一批」。') != QMessageBox.Yes: return
         r = J.move(self.E, self._cfg().get('folder') or ''); self.win.msg(r.get('message', ''), 5000)
         if r.get('ok'): self.mv_was = True; self.mv = {'run': True, 'ok': 0, 'total': r.get('n', 0)}; self._mvt(); self._pt = 0
 

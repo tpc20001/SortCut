@@ -136,7 +136,7 @@ nav#tabs button.on{border-color:var(--accent);box-shadow:inset 0 -2px 0 var(--ac
 .jpstage{position:absolute;inset:0;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 60%,#1d2430,#07090d 75%);touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .jpempty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;line-height:1.7}
 .jpc{position:absolute;top:2%;bottom:2%;left:21%;width:58%;transition:transform .26s cubic-bezier(.25,.9,.3,1),opacity .26s,filter .26s;will-change:transform;cursor:pointer}
-.jpc img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 10px 22px #000c);pointer-events:none}
+.jpc img{width:100%;height:100%;object-fit:contain;pointer-events:none}.jpc[data-o="0"] img{filter:drop-shadow(0 10px 22px #000c)}@media (pointer:coarse){.jpc[data-o="0"] img{filter:none}.jpc{transition:transform .22s ease-out,opacity .22s}.jpc[data-o]{filter:none!important}}
 .jpc[data-o="0"]{z-index:5;transform:none;cursor:default}
 .jpc[data-o="1"]{z-index:4;transform:translateX(56%) scale(.7);opacity:.55;filter:brightness(.8)}.jpc[data-o="-1"]{z-index:4;transform:translateX(-56%) scale(.7);opacity:.55;filter:brightness(.8)}
 .jpc[data-o="2"]{z-index:3;transform:translateX(92%) scale(.5);opacity:.26;filter:brightness(.7)}.jpc[data-o="-2"]{z-index:3;transform:translateX(-92%) scale(.5);opacity:.26;filter:brightness(.7)}
@@ -222,7 +222,7 @@ async function rJpg(again){
    <div class="jpside">
     ${typeof mswHTML==='function'?`<div class="jpmsw">${mswHTML('jpg')}</div>`:''}<div class="jptop"><button class="pill" id="jpback" title="回總覽">‹</button><button class="jpdir" id="jpdir" title="選資料夾（一層一層往下選，包含所有子資料夾）"><span id="jpdirT"></span><b>▾</b></button>
      <select id="jpfl" title="要看哪些"><option value="todo">還沒分類的</option><option value="all">全部</option><option value="wait">分好、還沒搬的</option></select>
-     <button class="pill acc" id="jpgo">▶ 開始篩選</button><span id="jpmsg" class="mu"></span><span class="grow"></span><button class="pill" id="jpmv" title="把分好的一次搬進各分類的資料夾（同一顆硬碟，瞬間完成；搬了可以在隔離區復原）">▶ 開始移動</button></div>
+     <button class="pill acc" id="jpgo">▶ 開始篩選</button><span id="jpmsg" class="mu"></span><span class="grow"></span><button class="pill" id="jpmv" title="把分好的一次搬進各分類的資料夾（同一顆硬碟，瞬間完成；搬了可以在隔離區復原）">▶ 開始移動</button><button class="pill" id="jpundo" style="display:none" title="把上一次「開始移動」那一批搬回原本的位置（變回分好、還沒搬）">↩ 復原這一批</button><button class="pill" id="jpst" title="📊 這個資料夾：幾張、每類分了幾張、還剩幾張">📊</button></div>
     <div class="jpcats" id="jpc"></div>
     <div class="jpbtns"><button class="pill" id="jpadd">＋ 新增分類</button><button class="pill" id="jpmgr" title="改名字、搬去哪、上下移、刪掉、併到…">⚙ 管理</button></div></div></div>
    <div id="jpdd" class="jpdd" style="display:none"></div></div>`;
@@ -230,7 +230,7 @@ async function rJpg(again){
     const r=F.getBoundingClientRect();h.onpointermove=ev=>{const w=Math.max(170,Math.min(r.width*0.7,r.right-6-ev.clientX-7));F.style.setProperty('--sw',w+'px');JP.sw=Math.round(w)};
     h.onpointerup=h.onpointercancel=()=>{h.classList.remove('on');h.onpointermove=null;jpSave();jpDraw()}}}
   $('#jpfl').value=JP.fl||'todo';$('#jpfl').onchange=()=>{JP.fl=$('#jpfl').value;jpSave()};
-  $('#jpback').onclick=()=>go('home');$('#jpdir').onclick=()=>jpPick(JP.folder||'');$('#jpgo').onclick=jpGo;$('#jpmv').onclick=jpMove;
+  $('#jpback').onclick=()=>go('home');$('#jpdir').onclick=()=>jpPick(JP.folder||'');$('#jpgo').onclick=jpGo;$('#jpmv').onclick=jpMove;$('#jpundo').onclick=jpUndo;$('#jpst').onclick=jpStats;
   $('#jpprev').onclick=()=>jpStep(-1);$('#jpnext').onclick=()=>jpStep(1);$('#jpadd').onclick=jpAddCat;$('#jpmgr').onclick=jpMgr;
   jpDirT();jpCats();jpPend();
   document.onkeydown=e=>{if(!$('#jpf')||e.target.closest('input,select,textarea')||$('#jpdd').style.display!=='none')return;
@@ -259,11 +259,13 @@ async function jpList(keep){const s=await api('/api/jpg?ids=1');if(!$('#jpf')||!
 async function jpItems(i){const need=JS.ids.slice(Math.max(0,i-5),i+60).filter(x=>!JS.it[x]);if(!need.length)return;
   const r=await api('/api/jpg?a=items&ids='+need.join(','));if(r.ok)for(const k in r.items)JS.it[k]=r.items[k]}
 const jpSrc=id=>`/api/jpg_img?id=${id}&w=1600`;
-function jpPreload(){const want=JS.ids.slice(JS.i,JS.i+20).concat(JS.ids.slice(Math.max(0,JS.i-2),JS.i));   // 先載後面 20 張（看第 1 張時第 20 張已經好了）
+function jpNPre(){if(JS.npre)return JS.npre;const h=location.hostname,c=navigator.connection||{};   // V0.6.95 先載幾張：區網 30、外面（Tailscale／行動網路）10、省流量 5
+  const lan=/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.local$/.test(h);JS.npre=c.saveData?5:lan?30:(/2g|3g/.test(c.effectiveType||'')?6:10);return JS.npre}
+function jpPreload(){const want=JS.ids.slice(JS.i,JS.i+jpNPre()).concat(JS.ids.slice(Math.max(0,JS.i-2),JS.i));   // 先載後面 N 張（看第 1 張時第 N 張已經好了）
   for(const id of want)if(!JS.pre.has(id)&&!JS.pq.includes(id))JS.pq.push(id);
   JS.pq=JS.pq.filter(id=>want.includes(id));
   while(JS.busy<4&&JS.pq.length){const id=JS.pq.shift();const im=new Image();JS.busy++;im.decoding='async';im.onload=im.onerror=()=>{JS.busy--;jpPreload()};im.src=jpSrc(id);JS.pre.set(id,im)}
-  if(JS.pre.size>80){const keep=new Set(JS.ids.slice(Math.max(0,JS.i-5),JS.i+30));for(const k of [...JS.pre.keys()])if(!keep.has(k))JS.pre.delete(k)}}
+  if(JS.pre.size>80){const keep=new Set(JS.ids.slice(Math.max(0,JS.i-5),JS.i+jpNPre()+10));for(const k of [...JS.pre.keys()])if(!keep.has(k))JS.pre.delete(k)}}
 function jpCatOf(id){const it=JS.it[id];if(!it||!it.cat)return null;const k=JS.cats.findIndex(c=>c.id===it.cat);return k<0?null:[k,JS.cats[k]]}
 function jpDraw(){const st=$('#jps');if(!st)return;st.querySelector('.jpempty')&&st.querySelector('.jpempty').remove();
   const have=new Map([...st.querySelectorAll('.jpc')].map(e=>[+e.dataset.id,e]));const show=new Set();
@@ -321,13 +323,22 @@ async function jpTag(cat){const id=JS.ids[JS.i];if(id==null)return;const it=JS.i
   const r=await api('/api/jpg',{a:'tag',id,cat});if(!r.ok){it.cat=old;toast(r.message||'記不起來');jpDraw()}}
 async function jpAddCat(){const n=(prompt('新的分類名字（例如：風景、家人、刪除）')||'').trim();if(!n)return;const r=await api('/api/vc_cat',{a:'add',name:n});toast(r.message||'');if(!r.ok)return;
   const c=await api('/api/vc_state');JS.cats=(c&&c.cats)||JS.cats;jpCats()}
-async function jpPend(){const r=await api('/api/jpg?a=pend&folder='+encodeURIComponent(JP.folder||''));if(!r.ok||!$('#jpmv'))return;JS.pend=r.n;JS.mv=r.mv||{};jpPendT();
+async function jpPend(){const r=await api('/api/jpg?a=pend&folder='+encodeURIComponent(JP.folder||''));if(!r.ok||!$('#jpmv'))return;JS.pend=r.n;JS.mv=r.mv||{};JS.undo=!!r.undo;{const u=$('#jpundo');if(u)u.style.display=JS.undo&&!(JS.mv&&JS.mv.run)?'':'none'}jpPendT();
   if(JS.mvWas&&!JS.mv.run){const c=await api('/api/vc_state');JS.cats=(c&&c.cats)||JS.cats;toast('✔ '+(JS.mv.msg||'搬好了'),4000);jpList(true)}JS.mvWas=!!JS.mv.run}
 function jpPendT(){const b=$('#jpmv');if(!b)return;if(JS.mv&&JS.mv.run){b.textContent=`🚚 搬檔中 ${(JS.mv.ok||0).toLocaleString()}／${(JS.mv.total||0).toLocaleString()}`;b.classList.remove('acc');return}
   b.textContent='▶ 開始移動'+(JS.pend?`（${JS.pend.toLocaleString()}）`:'');b.classList.toggle('acc',JS.pend>0)}
+async function jpUndo(){if(!confirm('把上一次「開始移動」那一批搬回原本的位置？（變回分好、還沒搬，可以重新分）'))return;const r=await api('/api/jpg',{a:'undo'});toast(r.message||'',5000);jpPend()}   // V0.6.96
+async function jpStats(){const r=await api(U('/api/jpg',{a:'stats',folder:JP.folder||''}));if(!r.ok)return toast(r.message||'');   // V0.6.96 📊
+  const d=document.createElement('div');d.className='jpdd';d.style.display='flex';const p=r.tot?Math.round(100*r.done/r.tot):0;
+  d.innerHTML=`<div class="jpddb" style="overflow:auto"><div class="row"><b class="grow">📊 ${esc(JP.folder||'全部')}</b><button class="pill" data-x>✕</button></div>
+   <div style="margin:8px 0"><b style="font-size:28px">${p}%</b>　分好 ${r.done.toLocaleString()}／${r.tot.toLocaleString()} 張・還剩 <b>${r.left.toLocaleString()}</b> 張</div>
+   <div style="height:10px;border-radius:5px;background:var(--line);overflow:hidden;display:flex">${r.cats.map(c=>`<i style="width:${100*(c.pend+c.moved)/(r.tot||1)}%;background:${c.color||'#2f9bff'}"></i>`).join('')}</div>
+   <div style="margin-top:8px">${r.cats.map(c=>`<div class="row" style="gap:8px;padding:3px 0"><i style="width:12px;height:12px;border-radius:3px;background:${c.color||'#2f9bff'};display:inline-block"></i><span class="grow">${esc(c.name)}</span><b>${(c.pend+c.moved).toLocaleString()}</b><span class="mu" style="font-size:12px">${c.pend?`還沒搬 ${c.pend.toLocaleString()}`:''}${c.pend&&c.moved?'・':''}${c.moved?`已搬 ${c.moved.toLocaleString()}`:''}</span></div>`).join('')||'<div class="mu">還沒分任何一張</div>'}</div></div>`;
+  document.body.appendChild(d);d.onclick=e=>{if(e.target===d||e.target.closest('[data-x]'))d.remove()}}
 async function jpMove(){if(JS.mv&&JS.mv.run){if(confirm('正在搬，要停下來嗎？（已經搬好的不會退回）'))api('/api/jpg',{a:'stop'});return}
   if(!JS.pend)return toast('還沒有分好的圖片');
-  if(!confirm(`把 ${JS.pend.toLocaleString()} 張分好的圖片搬進各分類的資料夾？\n\n同一顆硬碟裡搬（瞬間完成），搬了可以在「隔離區」復原。`))return;
+  let pv='';try{const P=await api(U('/api/jpg',{a:'preview',folder:JP.folder||''}));pv=(P.to||[]).slice(0,12).map(x=>`・${x.cat}：${x.n.toLocaleString()} 張 → ${x.dir}`).join('\n')+((P.to||[]).length>12?`\n…還有 ${P.to.length-12} 個資料夾`:'')}catch(e){}   // V0.6.96 搬前先看會搬去哪
+  if(!confirm(`把 ${JS.pend.toLocaleString()} 張分好的圖片搬進各分類的資料夾？\n\n${pv}\n\n同一顆硬碟裡搬（瞬間完成）；搬完可以按「↩ 復原這一批」。`))return;
   const r=await api('/api/jpg',{a:'move',folder:JP.folder});toast(r.message||'');if(r.ok){JS.mvWas=true;JS.mv={run:true,ok:0,total:r.n};jpPendT();JS.pT=0}}
 // V0.6.75 🎨 分類換顏色：12 個常用色＋自訂
 const PKC=['#3b8eea','#2bb673','#f0ad4e','#e5484d','#c678dd','#1fb5c9','#f06ea9','#e5c07b','#8f7cf0','#d19a66','#98a2b3','#45d483','#ff7a00','#00b894','#6c5ce7','#fd79a8','#2d3436','#ffffff'];

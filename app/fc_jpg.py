@@ -129,9 +129,47 @@ def pending(E, folder=''):
     return [int(r[0]) for r in R if not folder or fcore.under(r[1], folder)]
 
 
+def stats(E, folder=''):
+    """V0.6.96 📊 這個資料夾：幾張、每類分了幾張（還沒搬／已搬）、還剩幾張沒分."""
+    C = {c['id']: c for c in E.vc.cats()}; tot = 0; un = 0; by = {}
+    for r in E.db.q("SELECT f.id, f.path, f.size, t.cat, t.moved FROM files f LEFT JOIN vc_tag t ON t.fid=f.id WHERE f.kind='photo' AND f.state=''"):
+        if folder and not fcore.under(r[1], folder): continue
+        tot += 1
+        if r[3] is None or r[3] not in C: un += 1; continue
+        x = by.setdefault(r[3], [0, 0, 0]); x[1 if r[4] else 0] += 1; x[2] += r[2] or 0
+    cats = [{'id': k, 'name': C[k]['name'], 'color': C[k].get('color') or '', 'pend': v[0], 'moved': v[1], 'b': v[2]} for k, v in by.items()]
+    cats.sort(key=lambda x: [c['id'] for c in E.vc.cats()].index(x['id']) if x['id'] in C else 999)
+    return {'ok': True, 'tot': tot, 'left': un, 'done': tot - un, 'cats': cats}
+
+
+def preview(E, folder=''):
+    """V0.6.96 ▶ 開始移動前：會搬到哪些資料夾、各幾張、多大."""
+    ids = set(pending(E, folder)); C = {c['id']: c for c in E.vc.cats()}; sub = E.cfg.get('vc_sub') or ''; G = {}
+    for r in E.db.q("SELECT t.fid, t.cat, t.sub, f.path, f.size, f.taken, f.mtime, f.date_src FROM vc_tag t JOIN files f ON f.id=t.fid WHERE t.moved=0 AND f.state=''"):
+        r = dict(r)
+        if r['fid'] not in ids or r['cat'] not in C: continue
+        try: d = E.vc.target_dir(C[r['cat']], r, sub)
+        except Exception: d = '?'
+        x = G.setdefault((C[r['cat']]['name'], d), [0, 0]); x[0] += 1; x[1] += r['size'] or 0
+    return {'ok': True, 'n': len(ids), 'b': sum(v[1] for v in G.values()), 'to': [{'cat': k[0], 'dir': k[1], 'n': v[0], 'b': v[1]} for k, v in sorted(G.items(), key=lambda x: -x[1][0])]}
+
+
+def undo_last(E):
+    """V0.6.96 ↩ 復原上一次「開始移動」那一批（搬回原本的位置、變回分好還沒搬）."""
+    L = E.cfg.get('jpg_last_move') or {}
+    if not L.get('ids'): return {'ok': False, 'message': '沒有可以復原的'}
+    if E.vc.mv.get('run'): return {'ok': False, 'message': '還在搬，等它搬完'}
+    F = set(int(x) for x in L['ids'])
+    M = [r[0] for r in E.db.q("SELECT id, fid FROM moves WHERE undone=0 AND id>? AND reason LIKE '分類：%'", (int(L.get('m0') or 0),)) if r[1] in F]
+    if not M: E.cfg.set('jpg_last_move', {}); return {'ok': False, 'message': '這一批已經復原過了（或沒有真的搬）'}
+    r = E.fc_undo(M); E.cfg.set('jpg_last_move', {}); E.log.w(f'🖼 JPG：復原上一批 {r.get("done", 0)} 張'); return r
+
+
 def move(E, folder=''):
     """▶ 開始移動：把分好、還沒搬的圖片一次搬進各分類的資料夾（背景）."""
     ids = pending(E, folder)
     if not ids: return {'ok': False, 'message': '沒有分好、還沒搬的圖片'}
+    m0 = (E.db.one('SELECT MAX(id) FROM moves') or [0])[0] or 0
     ok = E.vc.move_start(ids); E.log.w(f'🖼 JPG：開始移動 {len(ids):,} 張（{folder or "全部"}）')
+    if ok: E.cfg.set('jpg_last_move', {'m0': m0, 'ids': ids[:200000], 't': time.time(), 'folder': folder})
     return {'ok': ok, 'n': len(ids), 'message': f'🚚 開始移動 {len(ids):,} 張（背景做，可以繼續分）' if ok else '已經在搬了，等一下再按'}

@@ -127,6 +127,17 @@ def main():
         r_ = P.E.vc.cat_edit(a0, color='#ff7a00'); P.load_cats(); pump(1.0)                  # V0.6.75 🎨 換顏色
         if not r_.get('ok') or next(c for c in P.cats if c['id'] == a0)['color'] != '#ff7a00': raise RuntimeError('JPG：換顏色沒成功')
         print(f"  🖼 分類順序：{[c['name'] for c in P.cats]}", flush=True)
+        import fc_jpg as J                                                                                          # V0.6.96 📊 統計、搬前預覽、復原這一批
+        st = J.stats(P.E, str(d)); pv = J.preview(P.E, str(d)); print(f"  📊 {st['done']}/{st['tot']}；搬到 {pv['to']}", flush=True)
+        if st['tot'] != 8 or st['done'] != 1 or pv['n'] != 1: raise RuntimeError(f'JPG：統計／預覽不對 {st} {pv}')
+        src0 = (P.E.fc_file(P.ids[0]) or {}).get('path'); r_ = J.move(P.E, str(d))
+        for _ in range(50):
+            pump(0.2)
+            if not P.E.vc.mv.get('run'): break
+        moved = not os.path.exists(src0); print(f"  🚚 搬了：{moved}（{P.E.vc.mv.get('msg')}）", flush=True)
+        if moved:
+            r_ = J.undo_last(P.E); print(f'  ↩ {r_}', flush=True)
+            if not os.path.exists(src0): raise RuntimeError(f'JPG：復原這一批沒有搬回來 {r_}')
     step('🖼 JPG 圖片快速分類', jpg)
     def bdc():                                                                  # V0.6.77 🔁 兩邊比對
         import vs_bdcmp as BD
