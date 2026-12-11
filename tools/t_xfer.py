@@ -103,8 +103,18 @@ def main():
     assert v['jobs'][0]['state'] == 'done', v['jobs'][0]['msg']
     assert open(big9, 'rb').read() == open(os.path.join(T, 'out9', 'G', 'big.bin'), 'rb').read(), '續傳後內容不一樣'
     assert not os.path.exists(part) and not os.path.exists(part + '.pos')
+    # V0.7.11 👀 資料夾監看：原本就在的不算、新放進去的（不再變）自動排
+    X.ctl(e2, 0, 'clear_done'); wsrc = os.path.join(T, 'src', 'W'); os.makedirs(wsrc); open(os.path.join(wsrc, 'old.txt'), 'wb').write(b'o')
+    G = X._G(e2); G['watch_every'] = 0.5; G['watch_quiet'] = 1
+    r = X.watch_set(e2, 'add', wsrc, os.path.join(T, 'outW'), 'copy'); assert r['ok'], r
+    open(os.path.join(wsrc, 'new.txt'), 'wb').write(b'n')
+    for _ in range(40):
+        time.sleep(0.3)
+        if X.view(e2)['jobs']: break
+    v = wait(e2); assert os.path.exists(os.path.join(T, 'outW', 'new.txt')) and not os.path.exists(os.path.join(T, 'outW', 'old.txt')), os.listdir(os.path.join(T, 'outW'))
+    X.watch_set(e2, 'del', i=0); G['watch_every'] = 60
     shutil.rmtree(T, ignore_errors=True)
-    return '穩定搬檔測試全過：複製（跳過／改名）、搬移、熱更新接手、讓別的搬檔、跳過雜檔、全部暫停、大檔續傳'
+    return '穩定搬檔測試全過：複製（跳過／改名）、搬移、熱更新接手、讓別的搬檔、跳過雜檔、全部暫停、大檔續傳、資料夾監看'
 
 
 if __name__ == '__main__': print(main())

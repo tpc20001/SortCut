@@ -37,6 +37,7 @@ def _G(E):
     if ch: E.cfg.set('xferq', Q)
     for j in Q:
         if j.get('state') != 'done': _estimate(E, j)
+    if any(w.get('on') for w in (E.cfg.get('xfer_watch') or [])): threading.Timer(5, lambda: _watch_kick(E)).start()   # V0.7.11 重開後接著監看
     return G
 
 
@@ -352,6 +353,80 @@ def enqueue(E):
     for x in J['src']: DR.pop(x, None)
     E.log.w(f"🚛 穩定搬檔：第 {jid} 筆排進去（{'搬移' if J['mode'] == 'move' else '複製'} {len(J['src'])} 項 → {J['dst']}；硬碟 {','.join(J['disks'])}）")
     _kick(E); return {'ok': True, 'message': f'第 {jid} 筆排進傳送清單'}
+
+
+def _add_job(E, srcs, dst, mode='copy', junk=False, note=''):
+    """排一筆（不經過上面的草稿；資料夾監看用）."""
+    G = _G(E)
+    with G['lock']:
+        Q = _Q(E); jid = max([j['id'] for j in Q] + [0]) + 1; sd = sorted({_disk(x) for x in srcs}); dd = _disk(dst)
+        J = {'id': jid, 'src': list(srcs), 'dst': dst, 'mode': mode, 'cap': 0, 'sd': sd, 'dd': dd, 'disks': sorted(set(sd) | {dd}), 'state': 'wait', 't': time.time(),
+             'msg': '排隊中', 'junk': bool(junk), 'note': note}
+        Q.append(J); _saveQ(E, Q); _rmcsv(E, jid)
+    _estimate(E, J); E.log.w(f"🚛 第 {jid} 筆：{note}（{len(srcs)} 項 → {dst}）"); _kick(E); return jid
+
+
+def watches(E): return list(_CE(E).cfg.get('xfer_watch') or [])
+
+
+def watch_set(E, a, src='', dst='', mode='copy', junk=False, i=-1):
+    """V0.7.11 👀 資料夾監看：src 裡面有新的檔案／資料夾（放好超過 2 分鐘沒再變）就自動排進來搬到 dst（預設沒有任何監看）."""
+    W = watches(E)
+    if a == 'add':
+        src = os.path.normpath(str(src or '').strip().strip('"')); dst = os.path.normpath(str(dst or '').strip().strip('"'))
+        if not os.path.isdir(src) or not dst or dst == '.': return {'ok': False, 'message': '監看的資料夾、目標都要選'}
+        sn, dn = _nc(src).rstrip(os.sep), _nc(dst).rstrip(os.sep)
+        if dn == sn or dn.startswith(sn + os.sep) or sn.startswith(dn + os.sep): return {'ok': False, 'message': '監看的資料夾和目標不能互相包住'}
+        seen = []
+        try: seen = [e.name for e in os.scandir(src)]                             # 現在已經在裡面的不算新的
+        except OSError: pass
+        W.append({'src': src, 'dst': dst, 'mode': mode if mode in ('copy', 'move') else 'copy', 'junk': bool(junk), 'on': True, 'seen': seen[-5000:], 'n': 0})
+        _CE(E).cfg.set('xfer_watch', W); _watch_kick(E); return {'ok': True, 'message': f'👀 開始監看 {src}（現在裡面的 {len(seen)} 項不算，之後新放進去的才搬）'}
+    try: w = W[int(i)]
+    except Exception: return {'ok': False, 'message': '找不到這個監看'}
+    if a == 'del': W.pop(int(i)); _CE(E).cfg.set('xfer_watch', W); return {'ok': True, 'message': '不監看了'}
+    if a == 'toggle': w['on'] = not w.get('on'); _CE(E).cfg.set('xfer_watch', W); _watch_kick(E); return {'ok': True, 'message': ('▶ 監看中' if w['on'] else '⏸ 暫停監看')}
+    return {'ok': False, 'message': '不認得'}
+
+
+def _watch_kick(E):
+    G = _G(E)
+    with G['lock']:
+        t = G.get('watch_t')
+        if t is None or not t.is_alive():
+            G['watch_t'] = threading.Thread(target=_watch_loop, args=(E,), name='VsXferWatch', daemon=True); G['watch_t'].start()
+
+
+def _watch_loop(E):
+    """每分鐘看一次；新的東西 2 分鐘內沒再變（下載完了）才排."""
+    G = _G(E); pend = {}
+    while True:
+        try:
+            W = watches(E); on = [w for w in W if w.get('on')]
+            if not on: return
+            ch = False
+            for w in on:
+                if not os.path.isdir(w['src']): continue
+                seen = set(w.get('seen') or []); now = time.time(); ready = []
+                for e in os.scandir(w['src']):
+                    if e.name in seen or e.name.endswith(('.sortcut_part', '.sortcut_part.pos', '.crdownload', '.part', '.tmp', '.download')) or (w.get('junk') and _junk(e.name)): continue
+                    try:
+                        st = e.stat(); sig = (st.st_size, st.st_mtime) if e.is_file() else sum(1 for _ in os.scandir(e.path))
+                    except OSError: continue
+                    k = (w['src'], e.name); p_ = pend.get(k)
+                    if p_ is None or p_[0] != sig: pend[k] = (sig, now); continue
+                    if now - p_[1] >= float(G.get('watch_quiet') or 120): ready.append(e.path); seen.add(e.name); pend.pop(k, None)
+                if ready:
+                    _add_job(E, ready, w['dst'], w.get('mode', 'copy'), w.get('junk'), f"👀 監看 {os.path.basename(w['src'].rstrip(os.sep)) or w['src']} 自動排進來")
+                    w['seen'] = list(seen)[-5000:]; w['n'] = int(w.get('n') or 0) + len(ready); w['last'] = now; ch = True
+            if ch:
+                W2 = watches(E)
+                for w in on:
+                    for x in W2:
+                        if x['src'] == w['src'] and x['dst'] == w['dst']: x.update(seen=w['seen'], n=w['n'], last=w.get('last'))
+                _CE(E).cfg.set('xfer_watch', W2)
+        except Exception: E.log.err('🚛 資料夾監看')
+        time.sleep(float(G.get('watch_every') or 60))
 
 
 def ctl(E, jid, a):
@@ -938,7 +1013,7 @@ def _label(E, X, p):
 def view(E):
     G = _G(E); C = _draft(E); now = time.time()
     out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'cap': C.get('cap', 0), 'junk': bool(C.get('junk')), 'verify': bool(C.get('verify'))}, 'jobs': [], 'disks': [],
-           'after': _CE(E).cfg.get('xfer_after') or '', 'win': os.name == 'nt', 'sched': _CE(E).cfg.get('xfer_sched') or '', 'routes': [{'name': r['name'], 'n': len(r['src']), 'dst': r['dst'], 'mode': r.get('mode')} for r in routes(E)]}
+           'after': _CE(E).cfg.get('xfer_after') or '', 'win': os.name == 'nt', 'sched': _CE(E).cfg.get('xfer_sched') or '', 'watch': [{'src': w['src'], 'dst': w['dst'], 'mode': w.get('mode'), 'on': bool(w.get('on')), 'n': w.get('n', 0), 'last': w.get('last')} for w in watches(E)], 'routes': [{'name': r['name'], 'n': len(r['src']), 'dst': r['dst'], 'mode': r.get('mode')} for r in routes(E)]}
     DR = G.setdefault('dr', {}); it = []; act = _active(E)
     for x in C.get('src', []):
         if x not in DR: _dscan(E, x)

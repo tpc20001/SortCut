@@ -1162,7 +1162,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
         ${j.nfail?`<div class="xfLat" style="color:#ff6b6b">失敗：</div>${j.fail.map(f=>`<div class="rsU">${esc(short(f[0]))}<em>${esc(f[1])}</em></div>`).join('')}`:''}
         <div class="xfBt">${j.nfail?`<button data-retry="${j.id}">🔁 只重試失敗的</button>`:''}${j.csv?`<a class="pill" style="font-size:12px;padding:3px 11px" href="${U('/api/xfer',{a:'csv',id:j.id})}" download>⬇ 明細 CSV</a>`:''}</div></details>`:''}
       <div class="xfBt">${j.state==='run'?`<button data-op="pause" data-id="${j.id}">⏸ 暫停</button>`:''}${['pause','stop','fail'].includes(j.state)?`<button data-op="resume" data-id="${j.id}">▶ 繼續</button>`:''}${['run','pause','wait'].includes(j.state)?`<button data-op="stop" data-id="${j.id}">⏹ 停止</button>`:''}${j.state==='wait'&&i?`<button data-op="top" data-id="${j.id}">⏫ 最前面</button><button data-op="up" data-id="${j.id}">⬆ 往前</button>`:''}${j.state==='wait'&&i<Q.length-1?`<button data-op="down" data-id="${j.id}">⬇ 往後</button>`:''}${!act||j.state==='pause'&&!j.run?`<button data-op="remove" data-id="${j.id}">✕ 拿掉</button>`:''}</div></div>`};
-  const OPEN=new Set(),TC={};   // V0.6.84 🌳 樹狀圖（像 TreeSize）：展開了哪些、抓過的
+  let j_last={draft:{}};const OPEN=new Set(),TC={};   // V0.6.84 🌳 樹狀圖（像 TreeSize）：展開了哪些、抓過的
   const tkey=(src,rel)=>src+'|'+rel;
   const MORE={},ACT={v:''};   // V0.6.85 「…還有 N 個」看下一批；點名字出現「只勾這個／全部勾回來」
   async function tget(src,rel,scan,fo){const k=tkey(src,rel)+'|'+(fo||0),c=TC[k];if(c&&Date.now()-c.t<(scan?2500:6000))return c.d;const d=await api(U('/api/xfer',{a:'tree',src,rel,fo:fo||0}),undefined,{quiet:true});TC[k]={t:Date.now(),d};return d}
@@ -1178,7 +1178,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
     if(MR)o+=`<div class="xfTr" style="--d:${dep}"><button class="pill" data-more="${esc(tkey(src,rel))}">…還有 ${N(MR)} 個小檔，看下一批</button></div>`;return o}
   async function draw(){if($('#tb')!==tb)return clearInterval(T);let j;try{j=await api('/api/xfer',undefined,{quiet:true})}catch(e){return}if($('#tb')!==tb||!j)return;
     const ae=document.activeElement;if(ae&&ae.tagName==='INPUT'&&ae.type!=='checkbox'&&tb.contains(ae))return;if(XD.id)return;
-    const D=j.draft||{},J=j.jobs||[],K=j.disks||[],live=J.filter(x=>x.state!=='done');let IT='';
+    j_last=j;const D=j.draft||{},J=j.jobs||[],K=j.disks||[],live=J.filter(x=>x.state!=='done');let IT='';
     for(const I of (D.items||D.src.map(p=>({p,scan:1,n:0,d:0,b:0,isdir:1,ok:1})))){const k=tkey(I.p,''),op=OPEN.has(k);
       IT+=`<div class="xfIt${I.dup&&!I.dup.part?' dup':I.dup?' prt':''}">${I.isdir?`<button class="xfTw" data-tw="${esc(k)}">${op?'▾':'▸'}</button>`:''}<span title="${esc(I.p)}" data-act="${esc(k)}">${I.isdir?'📁':'📄'} ${esc(short(I.p))}${dupT(I.dup)}</span><small class="xfEst${I.scan?' sc':''}">${!I.ok?'⚠ 找不到':(I.isdir?N(I.d)+' 資料夾・':'')+N(I.n)+' 檔・'+fmtB(I.b)+(I.scan?'・讀取中…':'')}${I.nex?`<br>取消 ${N(I.off_n)} 檔・${fmtB(I.off_b)}`:''}</small><button data-rm="${esc(I.p)}">✕</button></div>`;
       IT+=actRow(I.p,'',-1,true);
@@ -1202,6 +1202,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
       <div class="rsSeg"><span>雜檔：</span><button data-junk="0" class="${D.junk?'':'on'}">全部傳</button><button data-junk="1" class="${D.junk?'on':''}" title="Thumbs.db、desktop.ini、.DS_Store、~$ 開頭、.tmp">🧹 跳過系統雜檔</button></div>
       ${j.win?`<div class="rsSeg"><span>全部做完後：</span>${[['','不動'],['sleep','😴 睡眠'],['off','⏻ 關機（60 秒後）']].map(([v,n])=>`<button data-after="${v}" class="${(j.after||'')===v?'on':''}">${n}</button>`).join('')}</div>`:''}
       <button class="rsGo xfGo" id="xfGo"${D.src.length&&D.dst?'':' disabled'}>▶ 開始傳送（排進下面的清單）</button>`;
+    h+=`<div class="tgh">👀 資料夾監看${D.src.length===1&&D.dst?'<button class="pill" id="xfWA" style="float:right;padding:2px 10px;font-size:12px">👀 監看左邊這個資料夾</button>':''}</div>`+((j.watch||[]).length?(j.watch.map((w,i)=>`<div class="xfIt" style="border:1px solid rgba(127,127,127,.25);border-radius:8px;margin:3px 0"><span title="${esc(w.src)} → ${esc(w.dst)}">${w.on?'👀':'⏸'} ${esc(short(w.src))} → ${esc(short(w.dst))}　<small class="mu">${w.mode==='move'?'搬移':'複製'}・自動排過 ${N(w.n)} 項${w.last?'・上次 '+new Date(w.last*1000).toLocaleString():''}</small></span><button data-wt="toggle" data-i="${i}" style="color:inherit">${w.on?'⏸':'▶'}</button><button data-wt="del" data-i="${i}">✕</button></div>`).join('')):`<div class="xfEmpty" style="padding:6px">上面左邊只放一個資料夾、選好目標，按「👀 監看左邊這個資料夾」：之後新放進去的（下載完、2 分鐘沒再變）自動排進來</div>`);
     h+=`<div class="tgh">📋 傳送清單${J.some(x=>x.state==='run'||x.state==='wait')?'<button class="pill" id="xfPA" style="float:right;padding:2px 10px;font-size:12px;margin-left:4px">⏸ 全部暫停</button>':''}${J.some(x=>x.state==='pause')?'<button class="pill" id="xfRA" style="float:right;padding:2px 10px;font-size:12px;margin-left:4px">▶ 全部繼續</button>':''}${J.some(x=>x.state==='done')?'<button class="pill" id="xfClr" style="float:right;padding:2px 10px;font-size:12px">🧹 清掉做完的</button>':''}</div>`+(J.length?J.map(job).join(''):'<div class="xfEmpty">還沒有。上面拉好一筆按「開始傳送」就會出現在這裡；正在傳的時候也可以一直加。</div>');
     h+=`<details class="rsWarn" style="background:transparent;border-color:rgba(127,127,127,.3)"><summary>❓ 怎麼不卡的</summary><small>用到同一顆硬碟的一筆做完才換下一筆（不會好幾筆擠在同一顆上互卡）；不同硬碟的同時傳。每寫 32 MB 叫 Windows 真的寫進硬碟，量花多久：超過 1.2 秒就把速度砍一半、順了再慢慢加回去（檔案總管卡 100%、回應 10000 ms 就是它先塞滿記憶體再一次灌硬碟）。小檔：邊掃邊傳、一次讀寫完。同一顆硬碟上搬移＝直接改位置、一瞬間。目標已經有同名同大小的跳過；同名不同大小另存「名字 (2)」。</small></details>`;
     if(h===lastH)return;lastH=h;const op=[...tb.querySelectorAll('details')].map(d=>d.open);tb.innerHTML=h;[...tb.querySelectorAll('details')].forEach((d,i)=>{if(op[i])d.open=true})}
@@ -1210,6 +1211,8 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
     if(b.id==='xfRS'){const nm=prompt('常用路線的名字（空白＝自動取名）','');if(nm===null)return;await post({a:'route',op:'save',name:nm});lastH='';return draw()}
     if(b.dataset.rt){if(b.dataset.rt==='del'&&!confirm('刪掉這條常用路線？'))return;await post({a:'route',op:b.dataset.rt,i:+b.dataset.i});for(const k in TC)delete TC[k];lastH='';return draw()}
     if(b.dataset.vf!==undefined){await post({a:'setup',verify:b.dataset.vf==='1'},1);lastH='';return draw()}
+    if(b.id==='xfWA'){if(!confirm('監看左邊這個資料夾？之後新放進去的會自動用上面的方式（'+(j_last.draft.mode==='move'?'搬移':'複製')+'）搬到目標。現在裡面已經有的不算。'))return;await post({a:'watch',op:'add'});lastH='';return draw()}
+    if(b.dataset.wt){if(b.dataset.wt==='del'&&!confirm('不監看這個資料夾了？'))return;await post({a:'watch',op:b.dataset.wt,i:+b.dataset.i});lastH='';return draw()}
     if(b.dataset.sched!==undefined){await post({a:'sched',v:b.dataset.sched});lastH='';return draw()}
     if(b.dataset.junk!==undefined){await post({a:'setup',junk:b.dataset.junk==='1'},1);lastH='';return draw()}
     if(b.id==='xfPA'||b.id==='xfRA'){await post({a:'ctl',op:b.id==='xfPA'?'pause_all':'resume_all'});lastH='';return draw()}

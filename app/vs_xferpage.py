@@ -292,6 +292,7 @@ class XferPage(QWidget):
         for k_, n_ in (('', '🕑 全天'), ('22-8', '🕑 只在晚上 22～8'), ('0-7', '🕑 只在半夜 0～7'), ('9-18', '🕑 只在白天 9～18')): self.sch.addItem(n_, k_)
         self.sch.activated.connect(lambda _i: self.win.msg(self.XF.set_sched(self.E, self.sch.currentData()).get('message', ''), 3000)); o.addWidget(self.sch)
         self.b_rt = QPushButton('⭐ 常用路線'); self.b_rt.clicked.connect(self._routes); o.addWidget(self.b_rt)     # V0.7.03
+        self.b_wt = QPushButton('👀 資料夾監看'); self.b_wt.clicked.connect(self._watch); o.addWidget(self.b_wt)     # V0.7.11
         self.junk = QCheckBox('🧹 跳過系統雜檔'); self.junk.setToolTip('Thumbs.db、desktop.ini、.DS_Store、~$ 開頭（Office 暫存）、.tmp 不傳'); o.addWidget(self.junk)   # V0.7.02
         self.junk.toggled.connect(lambda on: self._setup(junk=bool(on)))
         self.vfy = QCheckBox('✔ 複製完再抽查一次'); self.vfy.setToolTip('每個檔讀頭中尾各 64 KB 跟來源比（比較慢；搬移本來就會查）'); o.addWidget(self.vfy)   # V0.7.05
@@ -328,6 +329,22 @@ class XferPage(QWidget):
     def _paste(self):
         t, ok = QInputDialog.getMultiLineText(self, '📋 貼路徑', '一行一個（檔案或資料夾）：')
         if ok and t.strip(): self._add([x.strip().strip('"') for x in t.splitlines() if x.strip()])
+
+    def _watch(self):
+        m = QMenu(self); D = self.XF._draft(self.E)
+        a = m.addAction('👀 監看左邊這個資料夾（新放進去的自動排）'); a.setEnabled(len(D.get('src') or []) == 1 and os.path.isdir((D.get('src') or [''])[0]) and bool(D.get('dst')))
+
+        def add():
+            if QMessageBox.question(self, '👀 資料夾監看', f"監看 {D['src'][0]}？\n之後新放進去的（下載完、2 分鐘沒再變）會自動用「{'搬移' if D.get('mode') == 'move' else '複製'}」搬到\n{D['dst']}\n\n現在裡面已經有的不算。") == QMessageBox.Yes:
+                self._act(self.XF.watch_set(self.E, 'add', D['src'][0], D['dst'], D.get('mode', 'copy'), D.get('junk')))
+        a.triggered.connect(add)
+        W = self.XF.watches(self.E)
+        if W: m.addSeparator()
+        for i, w in enumerate(W):
+            sm = m.addMenu(f"{'👀' if w.get('on') else '⏸'} {w['src']} → {w['dst']}（自動排過 {w.get('n', 0)} 項）")
+            sm.addAction('⏸ 暫停' if w.get('on') else '▶ 繼續監看', lambda i=i: self._act(self.XF.watch_set(self.E, 'toggle', i=i)))
+            sm.addAction('✕ 不監看了', lambda i=i: self._act(self.XF.watch_set(self.E, 'del', i=i)))
+        m.exec(self.b_wt.mapToGlobal(self.b_wt.rect().bottomLeft()))
 
     def _routes(self):
         m = QMenu(self); D = self.XF._draft(self.E)

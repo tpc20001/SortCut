@@ -670,6 +670,7 @@ class WebServer:
         if a == 'retry': return jresp(XF.retry(E, d.get('id')))
         if a == 'after': return jresp(XF.set_after(E, d.get('v', '')))
         if a == 'sched': return jresp(XF.set_sched(E, d.get('v', '')))
+        if a == 'watch': C_ = XF._draft(E); return jresp(XF.watch_set(E, d.get('op', ''), (C_.get('src') or [''])[0], C_.get('dst', ''), C_.get('mode', 'copy'), C_.get('junk'), d.get('i', -1)))
         if a == 'route': return jresp(XF.route(E, d.get('op', ''), d.get('name', ''), d.get('i', -1)))
         if a == 'check_all': return jresp(XF.check_all(E, d.get('src', '')))
         if a == 'ctl': return jresp(XF.ctl(E, d.get('id'), d.get('op')))
