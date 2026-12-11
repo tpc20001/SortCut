@@ -363,6 +363,39 @@ def csv_text(E, kinds=KINDS):
     return '\ufeff' + f.getvalue()
 
 
+def html_report(E):
+    """V0.7.15 📄 一頁 HTML 報告（手機也看得懂、可以傳給別人）：總表、每個最外層資料夾、「只有左邊有」的清單（最多 5000 個）."""
+    R = load_res(E)
+    if not R: return ''
+    if 'pct_n_c' not in R: _summ(R)
+    esc = lambda x: str(x).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')   # 舊 EXE 沒有 html 模組
+    fb = lambda b: f'{b / 1e12:.2f} TB' if b >= 1e12 else f'{b / 1e9:.1f} GB' if b >= 1e9 else f'{b / 1e6:.1f} MB' if b >= 1e6 else f'{b / 1e3:.0f} KB'
+    K = [('same', '✅ 右邊有（同名同大小）', '#2ecc71'), ('gone', '🗑 以前刪掉的', '#f0ad4e'), ('conv', '🔄 轉過檔', '#2f9bff'), ('dir', '📁 右邊有資料夾', '#a66cff'), ('only', '❓ 只有左邊有', '#e5484d'), ('diff', '⚠ 內容不一樣', '#ff3fa4')]
+    t = R['tot']; tb = sum(v[1] for v in t.values()) or 1
+    bar = lambda v, a: ''.join(f'<i style="width:{100 * (v.get(k, [0, 0])[1]) / (a or 1):.2f}%;background:{c}"></i>' for k, _n, c in K)
+    H = [f"""<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>兩邊比對報告</title>
+<style>body{{font:15px system-ui,sans-serif;background:#111418;color:#e6edf6;margin:0;padding:16px;max-width:980px;margin:auto}}h1{{font-size:20px}}.big{{font-size:40px;font-weight:800}}.bar{{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#2a3340}}.bar i{{display:block}}
+table{{width:100%;border-collapse:collapse;font-size:13px}}td,th{{padding:4px 6px;border-bottom:1px solid #2a3340;text-align:left;vertical-align:top}}td.n{{text-align:right;white-space:nowrap}}.mu{{color:#8a96a8;font-size:12px}}.k{{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}}</style>
+<h1>🔁 兩邊比對報告</h1><div class="mu">{esc(time.strftime('%Y-%m-%d %H:%M', time.localtime(R.get('t') or 0)))}・左（舊資料包）{esc(R['left'])} ⇄ 右（硬碟）{esc(R['right'])}・左邊 {R['nl']:,} 個檔、右邊 {R.get('nr', 0):,} 個檔</div>
+<p><span class="big" style="color:{'#2ecc71' if R['pct_b'] >= 70 else '#f0ad4e'}">{R['pct_b']}%</span> 的容量右邊已經有（同名同大小）<br><span class="mu">數量 {R['pct_n']}%；連以前刪掉的 {R['pct_n_g']}%；再加轉過檔 {R.get('pct_n_c')}%；再加有資料夾 {R.get('pct_n_d')}%</span></p>
+<div class="bar">{bar(t, tb)}</div><table style="margin-top:8px">"""]
+    H += [f'<tr><td><span class="k" style="background:{c}"></span>{n}</td><td class="n">{t.get(k, [0, 0])[0]:,} 個</td><td class="n">{fb(t.get(k, [0, 0])[1])}</td></tr>' for k, n, c in K if t.get(k, [0, 0])[0]]
+    H.append('</table>')
+    if R.get('vf'): H.append(f"<p>🔬 抽查內容：{R['vf']['ok']:,} 個一樣（容量 {R['vf']['pct_b']}%）" + (f"、⚠ {R['vf']['bad']:,} 個不一樣" if R['vf']['bad'] else '') + '</p>')
+    if R.get('dur'): H.append(f"<p>⏱ 轉過檔的 {R['dur']['n']:,} 部：長度一樣 {R['dur']['ok']:,}" + (f"、⚠ 不一樣 {R['dur']['bad']:,}" if R['dur']['bad'] else '') + '</p>')
+    H.append('<h2 style="font-size:16px">📁 每個最外層資料夾（大的在上面）</h2><table><tr><th>資料夾</th><th></th><th class="n">大小</th><th class="n">右邊有</th></tr>')
+    for nm, v in R['top'][:300]:
+        a = sum(x[1] for x in v.values()); H.append(f'<tr><td>{esc(nm)}</td><td style="width:30%"><div class="bar">{bar(v, a)}</div></td><td class="n">{fb(a)}</td><td class="n">{100 * v.get("same", [0, 0])[1] / (a or 1):.0f}%</td></tr>')
+    H.append('</table>')
+    O = [r for r in R['rows'] if r[2] == 'only']
+    if O:
+        H.append(f'<h2 style="font-size:16px">❓ 只有左邊有（{len(O):,} 個' + ('，只列最大的 5000 個' if len(O) > 5000 else '') + '）</h2><table>')
+        H += [f'<tr><td>{esc(r[0])}</td><td class="n">{fb(r[1])}</td></tr>' for r in sorted(O, key=lambda x: -x[1])[:5000]]
+        H.append('</table>')
+    H.append('<p class="mu">SortCut 兩邊比對：只比檔名＋大小（不讀內容）；右邊只讀、沒有動過。</p></html>')
+    return '\n'.join(H)
+
+
 def file_path(E, rel):
     """左邊這個檔的完整路徑（一定要在比對結果裡、在左邊資料夾裡面）."""
     R = load_res(E)

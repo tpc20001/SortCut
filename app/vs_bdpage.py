@@ -45,6 +45,8 @@ class BdCmpPage(QWidget):
         self.b_vf.clicked.connect(self._verify)
         self.b_dur = QPushButton('⏱ 比影片長度'); r3.addWidget(self.b_dur); self.b_dur.setToolTip('「🔄 轉過檔」的影片兩邊都讀影片長度（ffprobe），差 2 秒內＝同一部（只讀）')   # V0.7.09
         self.b_dur.clicked.connect(lambda: (lambda BD: (self.win.msg(BD.dur_check(self.E).get('message', ''), 4000), self.refresh(True)))(__import__('vs_bdcmp')))
+        self.b_html = QPushButton('📄 存成網頁報告'); r3.addWidget(self.b_html); self.b_html.setToolTip('一頁 HTML：總表、每個資料夾、只有左邊有的清單；手機也看得懂、可以傳給別人')   # V0.7.15
+        self.b_html.clicked.connect(self._html)
         self.b_rep = QPushButton('📚 之前的報告'); r3.addWidget(self.b_rep); self.b_rep.clicked.connect(self._reports)   # V0.6.92
         self.tr = QTreeWidget(); self.tr.setHeaderLabels(['名稱', '大小', '個數', '右邊對到的']); self.tr.setColumnWidth(0, 520); self.tr.setColumnWidth(1, 100); self.tr.setColumnWidth(2, 70)
         self.tr.setContextMenuPolicy(Qt.CustomContextMenu); self.tr.customContextMenuRequested.connect(self._menu)
@@ -161,6 +163,19 @@ class BdCmpPage(QWidget):
         it = self.tr.itemAt(pos); d = it.data(0, Qt.UserRole) if it else None
         if not d or d[0] != 'f': return
         m = QMenu(self); m.addAction('🖥 打開', lambda: self._open(it, 'open')); m.addAction('📂 在檔案總管顯示', lambda: self._open(it, 'reveal')); m.exec(self.tr.viewport().mapToGlobal(pos))
+
+    def _html(self):
+        import vs_bdcmp as BD
+        p, _f = QFileDialog.getSaveFileName(self, '📄 存成網頁報告', os.path.join(os.path.expanduser('~'), 'Desktop', f'兩邊比對報告_{time.strftime("%Y%m%d")}.html'), 'HTML (*.html)')
+        if not p: return
+        try:
+            h = BD.html_report(self.E)
+            if not h: return self.win.msg('先比對一次', 4000)
+            open(p, 'w', encoding='utf-8').write(h); self.win.msg(f'📄 存好了：{p}', 5000)
+            from PySide6.QtGui import QDesktopServices
+            from PySide6.QtCore import QUrl
+            QDesktopServices.openUrl(QUrl.fromLocalFile(p))
+        except Exception as ex: self.win.msg(f'存不了：{ex}', 5000)
 
     def _csv(self):
         import vs_bdcmp as BD

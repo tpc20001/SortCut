@@ -617,6 +617,9 @@ class WebServer:
         E = self.E()
         if req.method == 'GET':
             if req.q('a') == 'reports': return jresp({'ok': True, 'reports': BD.reports(E)})   # V0.6.92 之前的報告
+            if req.q('a') == 'html':                                                # V0.7.15 📄 一頁 HTML 報告
+                from urllib.parse import quote as _qt
+                return Resp(200, BD.html_report(E).encode('utf-8'), 'text/html; charset=utf-8', {'Content-Disposition': "attachment; filename*=UTF-8''" + _qt('兩邊比對報告_' + time.strftime('%Y%m%d') + '.html'), 'Cache-Control': 'no-store'})
             if req.q('a') == 'tree': return jresp(BD.tree(E, req.q('d', ''), [x for x in req.q('kinds', 'same,gone,only').split(',') if x]))   # V0.6.78 樹狀圖
             if req.q('a') == 'csv':                                                 # V0.6.78 匯出清單
                 return Resp(200, BD.csv_text(E, [x for x in req.q('kinds', 'same,gone,only').split(',') if x]).encode('utf-8'), 'text/csv; charset=utf-8',
