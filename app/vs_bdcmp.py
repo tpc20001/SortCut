@@ -270,6 +270,43 @@ def to_xfer(E, kinds=('only',), mode='copy'):
     return XF.enqueue_pairs(E, p['pairs'], mode, p['right'], '🔁 兩邊比對「只有左邊有」→ 右邊')
 
 
+VEXT = ('.mp4', '.mkv', '.avi', '.mov', '.wmv', '.flv', '.ts', '.m4v', '.webm', '.rmvb', '.3gp', '.mts', '.m2ts', '.mpg', '.mpeg')
+
+
+def dur_check(E):
+    """V0.7.09 ⏱ 「🔄 轉過檔」的影片：兩邊都讀影片長度（ffprobe），差 2 秒內＝同一部（只讀，不改分類）."""
+    J = _job(E); R = load_res(E)
+    if not R: return {'ok': False, 'message': '先比對一次'}
+    if J['run'] or (J.get('del') or {}).get('run'): return {'ok': False, 'message': '正在比對／刪除，等它做完'}
+    fp = getattr(E, 'ffprobe', '') or ''
+    if not fp: return {'ok': False, 'message': '找不到 ffprobe，讀不了影片長度'}
+    rows = [r for r in R['rows'] if r[2] == 'conv' and r[3] and r[0].lower().endswith(VEXT)]
+    if not rows: return {'ok': False, 'message': '沒有「🔄 轉過檔」的影片'}
+    J.update(run=True, stage='dur', msg='讀影片長度…', gen=J['gen'] + 1, t0=time.time()); gen = J['gen']
+
+    def go():
+        import core
+        ok = bad = un = 0; okb = 0; B = []; t_ = time.time()
+        try:
+            for i, r in enumerate(rows):
+                if J['gen'] != gen: return
+                a = core.probe(fp, os.path.join(R['left'], r[0])); b = core.probe(fp, os.path.join(R['right'], r[3]))
+                if not (a.get('ok') and b.get('ok') and a.get('dur') and b.get('dur')): un += 1
+                elif abs(a['dur'] - b['dur']) <= 2.0: ok += 1; okb += r[1]
+                else: bad += 1; B.append([r[0], round(a['dur'], 1), round(b['dur'], 1)])
+                if time.time() - t_ > 0.5: t_ = time.time(); J['msg'] = f'⏱ 讀影片長度 {i + 1:,}／{len(rows):,}：一樣 {ok:,}、不一樣 {bad:,}、讀不到 {un:,}'
+            R['dur'] = {'t': time.time(), 'n': len(rows), 'ok': ok, 'okb': okb, 'bad': bad, 'un': un, 'badl': B[:200]}
+            with open(_path(E) + '.tmp', 'w', encoding='utf-8') as f: json.dump(R, f, ensure_ascii=False)
+            os.replace(_path(E) + '.tmp', _path(E)); _keep(E, R)
+            J['msg'] = f"⏱ 轉過檔的 {len(rows):,} 部：長度一樣 {ok:,} 部" + (f"、⚠ 不一樣 {bad:,} 部" if bad else '') + (f"、讀不到 {un:,} 部" if un else '') + f"（{time.time() - J['t0']:.0f} 秒）"
+            E.log.w('🔁 兩邊比對 ' + J['msg'])
+        except Exception as ex: J['msg'] = f'讀影片長度失敗：{ex}'; E.log.err('🔁 讀影片長度')
+        finally:
+            if J['gen'] == gen: J['run'] = False; J['stage'] = ''
+    threading.Thread(target=go, name='VsBdDur', daemon=True).start()
+    return {'ok': True, 'message': f'開始讀 {len(rows):,} 部「轉過檔」影片的長度（只讀）'}
+
+
 def stop(E):
     J = _job(E); J['gen'] += 1; J['run'] = False; J['stage'] = ''; J['msg'] = '停了'
     D = J.get('del')
@@ -286,7 +323,7 @@ def view(E, kind='', top='', off=0, lim=200, q=''):
         except Exception: pass
         return out
     if 'pct_n_c' not in R or 'conv' not in R.get('tot', {}): _summ(R)
-    out.update({k: R.get(k) for k in ('left', 'right', 't', 'sec', 'nl', 'nr', 'tot', 'pct_n', 'pct_b', 'pct_n_g', 'pct_b_g', 'pct_n_c', 'pct_n_d', 'vf')}); out['top'] = R['top'][:300]
+    out.update({k: R.get(k) for k in ('left', 'right', 't', 'sec', 'nl', 'nr', 'tot', 'pct_n', 'pct_b', 'pct_n_g', 'pct_b_g', 'pct_n_c', 'pct_n_d', 'vf', 'dur')}); out['top'] = R['top'][:300]
     try: out['prev'] = prev_of(E, R); out['nrep'] = len(reports(E))
     except Exception: pass
     rows = R['rows']

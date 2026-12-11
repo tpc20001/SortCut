@@ -640,6 +640,7 @@ class WebServer:
         if a == 'start': return jresp(BD.start(E, d.get('left'), d.get('right')))
         if a == 'open_report': return jresp(BD.open_report(E, d.get('id') or 0))
         if a == 'verify': return jresp(BD.verify(E))
+        if a == 'dur': return jresp(BD.dur_check(E))
         if a == 'to_xfer_plan': p_ = BD.to_xfer_plan(E, d.get('kinds') or ['only']); p_.pop('pairs', None); return jresp(p_)
         if a == 'to_xfer': return jresp(BD.to_xfer(E, d.get('kinds') or ['only'], d.get('mode') or 'copy'))
         if a == 'stop': return jresp(BD.stop(E))
