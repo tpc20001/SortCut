@@ -83,14 +83,21 @@ def _history(E):
     return H
 
 
+def _fix(p):
+    p = os.path.normpath(str(p or '').strip())
+    if os.name == 'nt' and len(p) == 2 and p[1] == ':': p += '\\'
+    return p
+
+
 def start(E, left, right):
-    left = os.path.normpath(str(left or '').strip()); right = os.path.normpath(str(right or '').strip())
-    if os.name == 'nt':
-        if len(left) == 2 and left[1] == ':': left += '\\'
-        if len(right) == 2 and right[1] == ':': right += '\\'
-    if not os.path.isdir(left) or not os.path.isdir(right): return {'ok': False, 'message': '左邊、右邊都要選一個存在的資料夾'}
-    nl, nr = os.path.normcase(left).rstrip('\\/'), os.path.normcase(right).rstrip('\\/')
-    if nl == nr or nl.startswith(nr + os.sep) or nr.startswith(nl + os.sep): return {'ok': False, 'message': '左邊和右邊不能是同一個，也不能一個包住另一個'}
+    """V0.7.27 右邊可以好幾顆（用 ; 分開）：只要任何一顆有，就算有."""
+    left = _fix(left); RS = [_fix(x) for x in str(right or '').split(';') if x.strip()]
+    if not os.path.isdir(left) or not RS or not all(os.path.isdir(x) for x in RS): return {'ok': False, 'message': '左邊、右邊都要選存在的資料夾'}
+    nl = os.path.normcase(left).rstrip('\\/')
+    for x in RS:
+        nr = os.path.normcase(x).rstrip('\\/')
+        if nl == nr or nl.startswith(nr + os.sep) or nr.startswith(nl + os.sep): return {'ok': False, 'message': '左邊和右邊不能是同一個，也不能一個包住另一個'}
+    right = ';'.join(RS)
     J = _job(E)
     if J['run']: return {'ok': False, 'message': '已經在比了'}
     J.update(run=True, stage='walk', msg='開始…', n=0, gen=J['gen'] + 1, left=left, right=right, t0=time.time())
@@ -105,8 +112,16 @@ def _run(E, left, right, gen):
         L = _walk(left, J, gen, '左邊')
         if L is None: return
         J['nl'] = len(L)
-        R = _walk(right, J, gen, '右邊')
-        if R is None: return
+        RS = right.split(';')
+        if len(RS) == 1:
+            R = _walk(right, J, gen, '右邊')
+            if R is None: return
+        else:                                                                   # 好幾顆：對到的位置記完整路徑
+            R = []
+            for k, rt in enumerate(RS):
+                X = _walk(rt, J, gen, f'右邊 {k + 1}／{len(RS)}')
+                if X is None: return
+                R += [(os.path.join(rt, rel), sz, mt) for rel, sz, mt in X]
         J['msg'] = '比對中…'; J['stage'] = 'match'
         by_ns = {}
         for rel, sz, _mt in R: by_ns.setdefault((os.path.basename(rel).lower(), sz), rel)
@@ -127,7 +142,7 @@ def _run(E, left, right, gen):
                     else:
                         m = D2.get(d2) if d2 else D1.get(d1) if d1 else None; k = 'dir' if m else 'only'
             rows.append([rel, sz, k, m or ''])
-        res = {'left': left, 'right': right, 't': time.time(), 'sec': round(time.time() - J['t0']), 'nl': len(L), 'nr': len(R), 'rows': rows}; _summ(res)
+        res = {'left': left, 'right': right.split(';')[0], 'rights': right, 't': time.time(), 'sec': round(time.time() - J['t0']), 'nl': len(L), 'nr': len(R), 'rows': rows}; _summ(res)
         if J['gen'] != gen: return
         tmp = _path(E) + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False)
@@ -323,7 +338,7 @@ def view(E, kind='', top='', off=0, lim=200, q=''):
         except Exception: pass
         return out
     if 'pct_n_c' not in R or 'conv' not in R.get('tot', {}): _summ(R)
-    out.update({k: R.get(k) for k in ('left', 'right', 't', 'sec', 'nl', 'nr', 'tot', 'pct_n', 'pct_b', 'pct_n_g', 'pct_b_g', 'pct_n_c', 'pct_n_d', 'vf', 'dur')}); out['top'] = R['top'][:300]
+    out.update({k: R.get(k) for k in ('left', 'right', 'rights', 't', 'sec', 'nl', 'nr', 'tot', 'pct_n', 'pct_b', 'pct_n_g', 'pct_b_g', 'pct_n_c', 'pct_n_d', 'vf', 'dur')}); out['top'] = R['top'][:300]
     try: out['prev'] = prev_of(E, R); out['nrep'] = len(reports(E)); out['weekly'] = weekly(E)
     except Exception: pass
     rows = R['rows']
@@ -496,7 +511,7 @@ def weekly(E):
 
 def weekly_set(E, on):
     J = _job(E); R = load_res(E) or {}
-    left = J.get('left') or R.get('left') or ''; right = J.get('right') or R.get('right') or ''
+    left = J.get('left') or R.get('left') or ''; right = J.get('right') or R.get('rights') or R.get('right') or ''
     if on and not (left and right): return {'ok': False, 'message': '先比一次（選好左右兩邊），才知道每週要比哪兩邊'}
     W = dict(E.cfg.get('bdcmp_weekly') or {}); W.update(on=bool(on), left=left, right=right); W.setdefault('last', time.time())
     E.cfg.set('bdcmp_weekly', W); start_weekly(E)

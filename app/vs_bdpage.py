@@ -26,6 +26,7 @@ class BdCmpPage(QWidget):
         self.b_l = QPushButton('⬅ 左邊：選資料夾…'); self.b_r = QPushButton('➡ 右邊：選硬碟…'); self.b_go = QPushButton('🔁 開始比對')
         self.b_go.setStyleSheet('QPushButton{background:#e91e63;color:white;font-weight:700;padding:7px 16px;border-radius:8px}')
         for b in (self.b_l, self.b_r): b.setStyleSheet('QPushButton{text-align:left;padding:7px 12px}'); r.addWidget(b, 1)
+        self.b_r2 = QPushButton('＋ 右邊再加一顆'); self.b_r2.setToolTip('右邊好幾顆硬碟一起比：任何一顆有就算有'); self.b_r2.clicked.connect(lambda: self._pick('right2')); r.addWidget(self.b_r2)   # V0.7.27
         r.addWidget(self.b_go)
         self.msg = QLabel(''); self.msg.setWordWrap(True); v.addWidget(self.msg)
         self.big = QLabel(''); self.big.setTextFormat(Qt.RichText); self.big.setWordWrap(True); v.addWidget(self.big)
@@ -90,6 +91,10 @@ class BdCmpPage(QWidget):
 
     def _pick(self, w):
         c = self._c(); d = QFileDialog.getExistingDirectory(self, '⬅ 左邊：舊資料包' if w == 'left' else '➡ 右邊：現在的硬碟', c.get(w) or '')
+        if d and w == 'right2':
+            R_ = [x for x in (c.get('right') or '').split(';') if x]; d = os.path.normpath(d)
+            if d not in R_: R_.append(d)
+            c['right'] = ';'.join(R_); self.E.cfg.set('bdcmp_ui', c); self.refresh(True); return
         if d: c[w] = os.path.normpath(d); self.E.cfg.set('bdcmp_ui', c); self.refresh(True)
 
     def _go(self):
@@ -112,7 +117,7 @@ class BdCmpPage(QWidget):
         if not force and not self.isVisible(): return
         import vs_bdcmp as BD
         c = self._c()
-        self.b_l.setText('⬅ 左邊：' + (c.get('left') or '選資料夾…')); self.b_r.setText('➡ 右邊：' + (c.get('right') or '選硬碟…'))
+        self.b_l.setText('⬅ 左邊：' + (c.get('left') or '選資料夾…')); self.b_r.setText('➡ 右邊：' + ((c.get('right') or '').replace(';', ' ＋ ') or '選硬碟…'))
         j = BD.view(self.E, '', '', 0, 1, '')
         D = j.get('del') or {}; busy = j.get('run') or D.get('run')
         self.msg.setText(('⏳ ' if j['run'] else '') + (j.get('msg') or '') + (('\n' + ('⏳ ' if D.get('run') else '') + D['msg']) if D.get('msg') else ''))
