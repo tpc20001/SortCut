@@ -249,6 +249,12 @@ def main():
         if P.grid.count() != 1 or not P.b_more.isVisibleTo(P): raise RuntimeError('列出全部／再多列不對')
         shot(w, 'ai_tree')
     step('🧠 AI 找照片', ai)
+    def ubar():                                                                 # V0.7.32 更新說明很長也不能把主視窗撐寬
+        w0 = w.width(); w.ubar_l.setText('☁ 雲端有新版：V0.7.31 → <b>V0.7.32</b>　' + '很長的更新說明；' * 120); w.ubar.show(); pump(0.4)
+        if w.width() > w0 + 4: raise RuntimeError(f'更新列把視窗撐寬了：{w0} → {w.width()}')
+        if w.ubar_l.height() > 60: raise RuntimeError(f'更新列太高：{w.ubar_l.height()}')
+        shot(w, 'ubar'); w.ubar.hide(); pump(0.2)
+    step('☁ 更新列不撐寬視窗', ubar)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的
         import cProfile, pstats, io
         w._page(0); pump(2.0); pr = cProfile.Profile(); c0 = time.process_time(); pr.enable(); pump(10.0); pr.disable()

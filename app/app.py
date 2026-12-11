@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.31'
+APP_VERSION = '0.7.32'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -9437,7 +9437,8 @@ class Main(QMainWindow):
         except Exception: pass
         # 更新提示列：UPDATE 資料夾裡出現新的更新包
         self.ubar = QFrame(); self.ubar.setStyleSheet('QFrame{background:#1f3550;border-bottom:1px solid #4dc9ff}'); ub = QHBoxLayout(self.ubar); ub.setContentsMargins(10, 4, 10, 4)
-        self.ubar_l = QLabel(''); ub.addWidget(self.ubar_l, 1); self.ubar_go = QPushButton('⚡ 立即熱更新'); self.ubar_no = QPushButton('稍後'); ub.addWidget(self.ubar_go); ub.addWidget(self.ubar_no)
+        self.ubar_l = shrinkable(QLabel(''), True); self.ubar_l.setTextFormat(Qt.RichText); self.ubar_l.setMaximumHeight(46); ub.addWidget(self.ubar_l, 1);   # V0.7.32 更新說明太長：換行、最多兩行，不再把視窗撐寬（滑過去看全部）
+        self.ubar_go = QPushButton('⚡ 立即熱更新'); self.ubar_no = QPushButton('稍後'); ub.addWidget(self.ubar_go); ub.addWidget(self.ubar_no)
         v.insertWidget(0, self.ubar); self.ubar.hide(); self._ubar_path = ''
         self.ubar_go.clicked.connect(self._ubar_apply); self.ubar_no.clicked.connect(self._ubar_later)
         self.ut = QTimer(self); self.ut.timeout.connect(self._watch_update); self.ut.start(5000)
@@ -9569,7 +9570,7 @@ class Main(QMainWindow):
             self.ubar_l.setText((f'☁ 有新的 EXE（外殼）：第 {os.environ.get("SC_LAUNCHER") or 1} 版 → <b>第 {I.get("launcher")} 版</b>（程式已經是 V{APP_VERSION}；會自動關掉、換好、重新打開）' if I.get('shell_only') else
                                  f'☁ 雲端有新版：V{APP_VERSION} → <b>V{v}</b>' + ('（這次要換 EXE，會自動重開一次）' if I.get('need_shell') else '（下載後熱更新，程式不用關）'))
                                 + (('　<span style="color:#9fb4c8">' + '；'.join(_hesc(x) for x in notes) + '</span>') if notes else ''))
-            self.ubar.show(); upd_log(f'雲端有新版 V{v}（{r.get("url")}）')
+            self.ubar_l.setToolTip('<div style="max-width:520px">' + self.ubar_l.text() + '</div>'); self.ubar.show(); upd_log(f'雲端有新版 V{v}（{r.get("url")}）')
         bg(lambda: CU.check(APP_VERSION), done)
 
     def _cloud_go(self):
