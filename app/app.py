@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.6.98'
+APP_VERSION = '0.6.99'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -8286,9 +8286,10 @@ def load_pkg(path):
     for n in files:
         if '..' in Path(n).parts or Path(n).is_absolute() or '/' in n or '\\' in n: raise RuntimeError(f'更新包裡有不安全的路徑：{n}')
         if Path(n).suffix.lower() not in ('.py', '.json', '.md', '.txt', '.css', '.js', '.html', '.png', '.ico', '.svg'): raise RuntimeError(f'更新包裡有不認得的檔案：{n}')
+    codes = {}
     for n, data in files.items():
         if n.endswith('.py'):
-            try: compile(data.decode('utf-8'), n, 'exec')
+            try: codes[n] = compile(data, str(HERE / n), 'exec', dont_inherit=True)     # V0.6.99 檢查語法時編好的留著：熱更新直接寫成 .pyc，載入時不用再編一次（畫面少卡幾秒）
             except SyntaxError as ex: raise RuntimeError(f'{n} 第 {ex.lineno} 行有語法錯誤：{ex.msg}')
     if int(man.get('requires_launcher', 1)) > 1: raise RuntimeError('這個更新需要新的啟動器（EXE），請用完整安裝包（BUILD_AND_INSTALL.bat）更新')
     ver = str(man.get('version') or '')
@@ -8304,7 +8305,20 @@ def load_pkg(path):
         if not notes: notes = list((next((e for e in C if str(e.get('version')) == ver), None) or {}).get('items') or [])
     except Exception: pass
     hot_ok = b'def hot_start(' in files['app.py']
-    return {'path': str(path), 'files': files, 'version': ver, 'notes': notes, 'hot_ok': hot_ok}
+    return {'path': str(path), 'files': files, 'version': ver, 'notes': notes, 'hot_ok': hot_ok, 'codes': codes}
+
+
+def _write_pyc(code_dir, codes):
+    """V0.6.99 把編好的程式直接寫成 __pycache__ 的 .pyc（跟 Python 自己寫的一樣，對不上就會自動重編）."""
+    n_ = 0
+    try:
+        import importlib.util as iu, importlib._bootstrap_external as be
+        for n, co in (codes or {}).items():
+            src = Path(code_dir) / n; st = src.stat(); pyc = Path(iu.cache_from_source(str(src)))
+            pyc.parent.mkdir(exist_ok=True); tmp = pyc.with_name(pyc.name + '.tmp')
+            tmp.write_bytes(be._code_to_timestamp_pyc(co, st.st_mtime, st.st_size)); os.replace(str(tmp), str(pyc)); n_ += 1
+    except Exception: upd_log('預先寫 .pyc 沒成功（不影響，載入時會自己編）：\n' + traceback.format_exc())
+    return n_
 
 
 def upd_log(msg):
@@ -8327,6 +8341,7 @@ def hot_update(win, pkg):
         for n, data in pkg['files'].items():
             dst = code / n; tmp = dst.with_name(dst.name + '.new'); tmp.write_bytes(data); os.replace(str(tmp), str(dst))
         shutil.rmtree(code / '__pycache__', ignore_errors=True)
+        t1 = time.time(); npyc = _write_pyc(code, pkg.get('codes')); upd_log(f'熱更新：寫好檔案 {t1 - t0:.1f} 秒、預先編好 {npyc} 個 .pyc {time.time() - t1:.1f} 秒')
     except Exception as ex:
         _restore_files(backup); upd_log(f'熱更新失敗（寫檔）：{ex}\n{traceback.format_exc()}')
         try: win.msg(f'⚠ 更新失敗：寫入新程式失敗，已還原，程式照常使用（{ex}）', 20000)   # V0.6.16 不跳視窗
