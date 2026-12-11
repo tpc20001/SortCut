@@ -660,7 +660,7 @@ class WebServer:
             return jresp(XF.view(E))
         if self.is_ro(req): return jresp({'ok': False, 'message': '👀 這支手機是唯讀登入：只能看，不能改'})
         d = req.json() or {}; a = d.get('a')
-        if a == 'setup': return jresp(XF.setup(E, src=d.get('src'), dst=d.get('dst'), mode=d.get('mode'), cap=d.get('cap'), add=d.get('add'), rm=d.get('rm'), junk=d.get('junk')))
+        if a == 'setup': return jresp(XF.setup(E, src=d.get('src'), dst=d.get('dst'), mode=d.get('mode'), cap=d.get('cap'), add=d.get('add'), rm=d.get('rm'), junk=d.get('junk'), verify=d.get('verify')))
         if a == 'enqueue': return jresp(XF.enqueue(E))
         if a == 'toggle': return jresp(XF.toggle(E, d.get('src', ''), d.get('rel', ''), bool(d.get('on'))))
         if a == 'dedup': return jresp(XF.dedup(E))
@@ -1284,6 +1284,9 @@ class WebServer:
 
     def api_settings(self, req):
         E = self.E()
+        if req.method == 'GET' and req.q('a') == 'diff':                                # V0.7.05 ⚙ 跟預設不一樣的
+            N = {s[0]: s[1] for s in self.SETTINGS}
+            return jresp({'ok': True, 'rows': [{'k': k, 'name': N.get(k, ''), 'v': v, 'd': d} for k, v, d in (E.cfg.diff() if hasattr(E.cfg, 'diff') else [])]})
         if req.method == 'POST':
             d = req.json(); k = d.get('k'); v = d.get('v'); spec = next((s for s in self.SETTINGS if s[0] == k), None)
             if k == 'hide_exts':                                                # 🗂 檔案總管列出的格式

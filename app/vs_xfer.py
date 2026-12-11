@@ -65,7 +65,7 @@ def _saveQ(E, Q): _CE(E).cfg.set('xferq', Q)
 def _draft(E): return dict(_CE(E).cfg.get('xfer') or {'src': [], 'dst': '', 'mode': 'copy', 'cap': 0})
 
 
-def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None, junk=None):
+def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None, junk=None, verify=None):
     C = _draft(E); S = list(C.get('src') or [])
     if src is not None: S = [os.path.normpath(str(x)) for x in src if str(x).strip()]
     for x in (add or []):
@@ -84,6 +84,7 @@ def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None, junk=No
     if dst is not None: C['dst'] = os.path.normpath(str(dst).strip().strip('"')) if str(dst).strip() else ''
     if mode in ('copy', 'move'): C['mode'] = mode
     if junk is not None: C['junk'] = bool(junk)                                  # V0.7.02 跳過系統雜檔（預設關）
+    if verify is not None: C['verify'] = bool(verify)                            # V0.7.05 複製完再抽查一次（預設關）
     if cap is not None:
         try: C['cap'] = max(0, min(5000, int(cap)))
         except Exception: pass
@@ -337,7 +338,7 @@ def enqueue(E):
         Q = _Q(E); jid = max([j['id'] for j in Q] + [0]) + 1
         sd = sorted({_disk(s) for s in C['src']}); dd = _disk(C['dst'])
         J = {'id': jid, 'src': C['src'], 'dst': C['dst'], 'mode': C['mode'], 'cap': int(C.get('cap') or 0), 'sd': sd, 'dd': dd,
-             'disks': sorted(set(sd) | {dd}), 'state': 'wait', 't': time.time(), 'msg': '排隊中', 'junk': bool(C.get('junk'))}
+             'disks': sorted(set(sd) | {dd}), 'state': 'wait', 't': time.time(), 'msg': '排隊中', 'junk': bool(C.get('junk')), 'verify': bool(C.get('verify'))}
         X = {k: v for k, v in (C.get('ex') or {}).items() if k in C['src'] and v}
         if X: J['ex'] = X
         Q.append(J); _saveQ(E, Q); C['src'] = []; C['ex'] = {}; _CE(E).cfg.set('xfer', C); _rmcsv(E, jid)
@@ -778,7 +779,7 @@ def retry(E, jid):
 
 
 def _run(E, J, L):
-    jid = J['id']; mode = J['mode']; final = ('fail', '出錯'); D = _Dst(); dirs = set(); RC = _Rec(E, jid); L.setdefault('ren', [])
+    jid = J['id']; mode = J['mode']; final = ('fail', '出錯'); D = _Dst(); dirs = set(); RC = _Rec(E, jid); L.setdefault('ren', []); VF = []
     same_disk = mode == 'move' and all(_disk(s) == _disk(J['dst']) for s in J['src'])
     try:
         pace = _Pace(L, int(J.get('cap') or 0)); Qf = queue.Queue(maxsize=20000); todo = []
@@ -840,6 +841,7 @@ def _run(E, J, L):
                     if os.path.getsize(dst) == sz and (sz <= SMALL or _same(src, dst, sz)): os.remove(src); dirs.add(os.path.dirname(src)); dst == d0 and RC.w('搬好', src, dst, sz)
                     else: L['fail'].append([src, '複製完對不上，來源留著', dst]); RC.w('失敗', src, dst, sz, '複製完對不上，來源留著')
                 elif dst == d0: RC.w('複製好', src, dst, sz)
+                if J.get('verify') and mode == 'copy' and len(VF) < 500000: VF.append((src, dst, sz))
             except InterruptedError:
                 try: os.remove(dst + '.sortcut_part')
                 except Exception: pass
@@ -863,9 +865,17 @@ def _run(E, J, L):
                     except OSError: break
                     if os.path.normcase(p) in tops: break
                     p = os.path.dirname(p)
+        vmsg = ''
+        if VF and not stopped:                                                   # V0.7.05 ✔ 複製完再抽查一次（頭中尾各 64 KB）
+            bad = 0; t_ = time.time()
+            for i, (a, b, z) in enumerate(VF):
+                if not (os.path.isfile(b) and os.path.getsize(b) == z and (z <= SAMPLE * 3 and open(a, 'rb').read() == open(b, 'rb').read() or z > SAMPLE * 3 and _same(a, b, z))):
+                    bad += 1; L['fail'].append([a, '抽查：目標的內容跟來源不一樣', b]); RC.w('抽查不一樣', a, b, z)
+                if time.time() - t_ > 0.5: t_ = time.time(); L['msg'] = f'✔ 抽查中 {i + 1:,}／{len(VF):,}'; L['note'] = ''
+            vmsg = f"；✔ 抽查 {len(VF):,} 個" + (f"、⚠ {bad} 個不一樣" if bad else '都一樣')
         el = time.time() - L['t0']
         msg = (('⏹ 停了：' if stopped else '⚠ 做完了（有失敗）：' if L['fail'] else '✅ 好了：') + f"{L['done_n']:,} 個檔、{L['done_b'] / 1e9:.2f} GB、{el / 60:.1f} 分鐘"
-               + (f"、平均 {L['done_b'] / max(1, el) / 1e6:.0f} MB/s" if el > 1 else '') + (f"；跳過 {L['skip']:,}（目標已經有）" if L['skip'] else '') + (f"；失敗 {len(L['fail'])}" if L['fail'] else ''))
+               + (f"、平均 {L['done_b'] / max(1, el) / 1e6:.0f} MB/s" if el > 1 else '') + (f"；跳過 {L['skip']:,}（目標已經有）" if L['skip'] else '') + (f"；失敗 {len(L['fail'])}" if L['fail'] else '') + vmsg)
         final = ('stop' if stopped else 'fail' if L['fail'] else 'done', msg)
         E.log.w(f'🚛 第 {jid} 筆：' + msg + f"（硬碟塞住降速 {pace.slow_n} 次、寫進去最久 {pace.lat_max:.1f} 秒、最後限速 {L.get('lim') or '不限'}；{','.join(J.get('disks') or [])}）")
     except Exception as ex:
@@ -901,7 +911,7 @@ def _label(E, X, p):
 
 def view(E):
     G = _G(E); C = _draft(E); now = time.time()
-    out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'cap': C.get('cap', 0), 'junk': bool(C.get('junk'))}, 'jobs': [], 'disks': [],
+    out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'cap': C.get('cap', 0), 'junk': bool(C.get('junk')), 'verify': bool(C.get('verify'))}, 'jobs': [], 'disks': [],
            'after': _CE(E).cfg.get('xfer_after') or '', 'win': os.name == 'nt', 'sched': _CE(E).cfg.get('xfer_sched') or '', 'routes': [{'name': r['name'], 'n': len(r['src']), 'dst': r['dst'], 'mode': r.get('mode')} for r in routes(E)]}
     DR = G.setdefault('dr', {}); it = []; act = _active(E)
     for x in C.get('src', []):

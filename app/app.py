@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.04'
+APP_VERSION = '0.7.05'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -5201,7 +5201,9 @@ class SetPage(QWidget):
         super().__init__(); self.win = win
         outer = QVBoxLayout(self); outer.setContentsMargins(0, 0, 0, 0); sa = QScrollArea(); sa.setWidgetResizable(True); outer.addWidget(sa)
         body = QWidget(); sa.setWidget(body); v = QVBoxLayout(body); v.setContentsMargins(10, 10, 10, 10)
-        t = QLabel('⚙ 設定（改了馬上存）'); t.setObjectName('title'); v.addWidget(t)
+        th_ = QHBoxLayout(); v.addLayout(th_); t = QLabel('⚙ 設定（改了馬上存）'); t.setObjectName('title'); th_.addWidget(t); th_.addStretch(1)
+        bd_ = QPushButton('🔍 跟預設不一樣的設定'); bd_.setToolTip('列出你改過的設定（兩台電腦對照用）'); th_.addWidget(bd_)       # V0.7.05
+        bd_.clicked.connect(lambda: QMessageBox.information(self, '🔍 跟預設不一樣的設定', '\n'.join(f'{k}：{v!r}　（預設 {d!r}）' for k, v, d in ENG.cfg.diff()) or '全部都是預設值'))
         g = QGroupBox('🖥 這台電腦（兩台都裝 SortCut 時分得出來）'); f = QFormLayout(g); v.addWidget(g)       # V0.2.27
         self.pc_nm = QLineEdit(); self.pc_nm.setMaxLength(20); self.pc_nm.setPlaceholderText('例如：主機、24h、3060')
         self.pc_col = QComboBox()

@@ -1195,6 +1195,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
       <div class="rsSeg"><span>方式：</span><button data-mode="copy" class="${D.mode!=='move'?'on':''}">📄 複製（原本的留著）</button><button data-mode="move" class="${D.mode==='move'?'on':''}">✂ 搬移（確認好才刪原本的）</button></div>
       <div class="rsSeg"><span>速度上限：</span>${[[0,'🧠 自動（塞住就降）'],[50,'50'],[100,'100'],[200,'200 MB/s']].map(([v,n])=>`<button data-cap="${v}" class="${(+D.cap||0)===v?'on':''}">${n}</button>`).join('')}</div>
       <div class="rsSeg"><span>🕑 時段：</span>${[['','全天'],['22-8','晚上 22～8'],['0-7','半夜 0～7'],['9-18','白天 9～18']].map(([v,n])=>`<button data-sched="${v}" class="${(j.sched||'')===v?'on':''}">${n}</button>`).join('')}</div>
+      ${D.mode!=='move'?`<div class="rsSeg"><span>✔ 複製完：</span><button data-vf="0" class="${D.verify?'':'on'}">不用再查</button><button data-vf="1" class="${D.verify?'on':''}" title="每個檔讀頭中尾各 64 KB 跟來源比（比較慢；搬移本來就會查）">再抽查一次</button></div>`:''}
       <div class="rsSeg"><span>雜檔：</span><button data-junk="0" class="${D.junk?'':'on'}">全部傳</button><button data-junk="1" class="${D.junk?'on':''}" title="Thumbs.db、desktop.ini、.DS_Store、~$ 開頭、.tmp">🧹 跳過系統雜檔</button></div>
       ${j.win?`<div class="rsSeg"><span>全部做完後：</span>${[['','不動'],['sleep','😴 睡眠'],['off','⏻ 關機（60 秒後）']].map(([v,n])=>`<button data-after="${v}" class="${(j.after||'')===v?'on':''}">${n}</button>`).join('')}</div>`:''}
       <button class="rsGo xfGo" id="xfGo"${D.src.length&&D.dst?'':' disabled'}>▶ 開始傳送（排進下面的清單）</button>`;
@@ -1205,6 +1206,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
     const b=e.target.closest('button');if(!b||b.disabled)return;
     if(b.id==='xfRS'){const nm=prompt('常用路線的名字（空白＝自動取名）','');if(nm===null)return;await post({a:'route',op:'save',name:nm});lastH='';return draw()}
     if(b.dataset.rt){if(b.dataset.rt==='del'&&!confirm('刪掉這條常用路線？'))return;await post({a:'route',op:b.dataset.rt,i:+b.dataset.i});for(const k in TC)delete TC[k];lastH='';return draw()}
+    if(b.dataset.vf!==undefined){await post({a:'setup',verify:b.dataset.vf==='1'},1);lastH='';return draw()}
     if(b.dataset.sched!==undefined){await post({a:'sched',v:b.dataset.sched});lastH='';return draw()}
     if(b.dataset.junk!==undefined){await post({a:'setup',junk:b.dataset.junk==='1'},1);lastH='';return draw()}
     if(b.id==='xfPA'||b.id==='xfRA'){await post({a:'ctl',op:b.id==='xfPA'?'pause_all':'resume_all'});lastH='';return draw()}
@@ -1773,13 +1775,15 @@ async function logout(){if(!confirm('登出這支手機？下次要重新輸入 
 // ---------------------------------------------------------------- 設定（照 TikLive：左邊分類＋搜尋、右邊一條一條）
 const SCAT=[['look','🎨','外觀','主題、字體、一列幾張','phone'],['about','📱','手機網頁','版本、連線、登出','phone'],['lib','💽','影片庫','硬碟、排除、分類、備份、USB','pc'],['th','🖼','預覽圖','背景做、幾部同時、間隔','pc'],['cut','✂','初剪','分段／合併、免轉檔','pc'],['conv','🔁','轉檔','編碼器、畫質、轉好之後','pc'],
   ['ext','🗂','檔案類型','檔案總管列出哪些格式','pc'],['misc','⚙','其他','這台電腦的名稱、歸檔、備份、每日目標','pc'],['lab','🧪','實驗功能','開了才有的試用功能','pc']];
-const SKEYS={th:['th_on','th_n','th_step','th_prio','probe_n','hdd_n','scan_on_start','grid_sec'],cut:['cut_merge','cut_mode'],conv:['cv_autoskip','cv_stuck_min','cv_mode','cv_target','cv_enc','cv_q','cv_res','cv_cap','cv_n','cv_per_disk','cv_after','cv_verify'],misc:['pc_name','pc_color','arch_f_trash','db_backup','daily_goal_n']};
+const SKEYS={th:['th_on','th_n','th_step','th_prio','probe_n','hdd_n','scan_on_start','grid_sec'],cut:['cut_merge','cut_mode'],conv:['cv_autoskip','cv_stuck_min','cv_mode','cv_target','cv_enc','cv_q','cv_res','cv_cap','cv_n','cv_per_disk','cv_after','cv_verify','cv_fast'],misc:['pc_name','pc_color','arch_f_trash','db_backup','daily_goal_n']};
 let SETD=null;
 async function viewSet(){const gen=S.gen;
   V().innerHTML=`<div class="s2"><aside class="scat" id="scat"></aside><div class="sbody" id="sbody"><div class="empty">讀取中…</div></div></div>`;
   const sc=$('#scat');const cur=S.scat||'look';const btn=c=>`<button data-c="${c[0]}"${cur===c[0]?' class="on"':''}>${c[1]} ${c[2]}<small>${c[3]}</small></button>`;
   sc.innerHTML=`<input class="ssearch" id="ssq" placeholder="🔍 搜尋設定"><div class="sch">這支手機</div>`+SCAT.filter(c=>c[4]==='phone').map(btn).join('')+`<div class="sch">電腦程式</div>`+SCAT.filter(c=>c[4]==='pc').map(btn).join('')+`<div class="sch">其他程式</div><a class="scl" href="/fc/?go=set" style="display:block;text-decoration:none;color:inherit;padding:8px 10px;border-radius:10px;border:1px dashed var(--line);margin:4px 0">🗂 整理（FileCompare）的設定 ›<small style="display:block;opacity:.7">背景工作、掃描、修復、分類</small></a>`;   // V0.5.24
-  sc.onclick=e=>{const b=e.target.closest('button[data-c]');if(b){$('#ssq').value='';setCat(b.dataset.c)}};
+  sc.insertAdjacentHTML('beforeend','<button id="sdiff" style="margin-top:6px">🔍 跟預設不一樣的<small>你改過的設定（兩台電腦對照）</small></button>');   // V0.7.05
+  sc.onclick=async e=>{if(e.target.closest('#sdiff')){const r=await api(U('/api/settings',{a:'diff'}));const sb=$('#sbody');$$('#scat button').forEach(b=>b.classList.remove('on'));sb.innerHTML='<h2 class="stt">🔍 跟預設不一樣的設定</h2>'+((r.rows||[]).map(x=>`<div class="si"><b>${esc(x.name||x.k)}</b><br><small class="mu">${esc(x.k)}：現在 ${esc(JSON.stringify(x.v))}　預設 ${esc(JSON.stringify(x.d))}</small></div>`).join('')||'<div class="empty">全部都是預設值</div>');return}
+    const b=e.target.closest('button[data-c]');if(b){$('#ssq').value='';setCat(b.dataset.c)}};
   let qt;$('#ssq').oninput=e=>{clearTimeout(qt);qt=setTimeout(()=>setSearch(e.target.value.trim()),250)};
   try{SETD=await api('/api/settings')}catch(e){return}if(gen!==S.gen)return;setCat(cur)}
 function setCat(k){S.scat=k;$$('#scat button').forEach(b=>{b.classList.toggle('on',b.dataset.c===k);if(b.dataset.c===k&&innerWidth<=600)try{b.scrollIntoView({block:'nearest',inline:'center'})}catch(e){}});const sb=$('#sbody');if(!sb||!SETD)return;const c=SCAT.find(x=>x[0]===k)||SCAT[0];

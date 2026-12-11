@@ -88,6 +88,10 @@ def main():
     X.set_sched(e2, k); X.setup(e2, src=[s6], dst=os.path.join(T, 'out7')); X.enqueue(e2); time.sleep(2.5)
     j = X.view(e2)['jobs'][0]; assert j['state'] == 'wait' and j['msg'].startswith('🕑'), (j['state'], j['msg'])
     X.set_sched(e2, ''); wait(e2); X.SCHED.pop(k, None)
+    # V0.7.05 ✔ 複製完再抽查
+    X.ctl(e2, 0, 'clear_done'); X.setup(e2, src=[src], dst=os.path.join(T, 'out8'), mode='copy', verify=True); X.enqueue(e2); v = wait(e2)
+    assert '抽查 500 個都一樣' in v['jobs'][0]['msg'], v['jobs'][0]['msg']
+    X.setup(e2, verify=False)
     shutil.rmtree(T, ignore_errors=True)
     return '穩定搬檔測試全過：複製（跳過／改名）、搬移、熱更新接手、讓別的搬檔、跳過雜檔、全部暫停'
 

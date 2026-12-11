@@ -293,7 +293,9 @@ class XferPage(QWidget):
         self.sch.activated.connect(lambda _i: self.win.msg(self.XF.set_sched(self.E, self.sch.currentData()).get('message', ''), 3000)); o.addWidget(self.sch)
         self.b_rt = QPushButton('⭐ 常用路線'); self.b_rt.clicked.connect(self._routes); o.addWidget(self.b_rt)     # V0.7.03
         self.junk = QCheckBox('🧹 跳過系統雜檔'); self.junk.setToolTip('Thumbs.db、desktop.ini、.DS_Store、~$ 開頭（Office 暫存）、.tmp 不傳'); o.addWidget(self.junk)   # V0.7.02
-        self.junk.toggled.connect(lambda on: self._setup(junk=bool(on))); o.addStretch(1)
+        self.junk.toggled.connect(lambda on: self._setup(junk=bool(on)))
+        self.vfy = QCheckBox('✔ 複製完再抽查一次'); self.vfy.setToolTip('每個檔讀頭中尾各 64 KB 跟來源比（比較慢；搬移本來就會查）'); o.addWidget(self.vfy)   # V0.7.05
+        self.vfy.toggled.connect(lambda on: self._setup(verify=bool(on))); o.addStretch(1)
         self.mode.activated.connect(lambda _i: self._setup(mode=self.mode.currentData())); self.cap.activated.connect(lambda _i: self._setup(cap=self.cap.currentData()))
         self.go = QPushButton('▶ 開始傳送（排進下面的清單）'); self.go.setMinimumHeight(46)
         self.go.setStyleSheet('QPushButton{font-size:16px;font-weight:700;color:white;border:0;border-radius:10px;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #1e7d4a,stop:1 #2f9bff)}QPushButton:disabled{background:#3a4656;color:#8a96a8}')
@@ -539,12 +541,13 @@ class XferPage(QWidget):
         if not self.isVisible(): return
         try: j = self.XF.view(self.E)
         except Exception: return
-        D = j['draft']; sig = (tuple(D['src']), D['dst'], D['mode'], D['cap'], D.get('junk'))
+        D = j['draft']; sig = (tuple(D['src']), D['dst'], D['mode'], D['cap'], D.get('junk'), D.get('verify'))
         if sig != self._dsig:
             self._dsig = sig
             self.srcl.setText(f"<b>⬅ 要搬的（{len(D['src'])}）</b>"); self.dst.clear()
             if D['dst']: self.dst.addItem('📂 ' + D['dst'])
             self.junk.blockSignals(True); self.junk.setChecked(bool(D.get('junk'))); self.junk.blockSignals(False)
+            self.vfy.blockSignals(True); self.vfy.setChecked(bool(D.get('verify'))); self.vfy.setVisible(D['mode'] != 'move'); self.vfy.blockSignals(False)
             self.mode.setCurrentIndex(1 if D['mode'] == 'move' else 0); i = self.cap.findData(int(D.get('cap') or 0)); self.cap.setCurrentIndex(max(0, i))
             self.go.setEnabled(bool(D['src'] and D['dst']))
         sm = D.get('sum') or {}; scan = bool(sm.get('scan'))

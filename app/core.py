@@ -233,6 +233,16 @@ class Settings:
 
     def get(self, k): return self.d.get(k, DEFAULTS.get(k))
 
+    def diff(self):
+        """V0.7.05 ⚙ 跟預設不一樣的設定：[(名稱, 現在, 預設)]（畫面位置、紀錄、密碼這類不列）."""
+        out = []
+        for k in sorted(DEFAULTS):
+            if k in self.QUIET or any(x in k.lower() for x in self.SECRET): continue
+            v = self.d.get(k, DEFAULTS[k])
+            if v != DEFAULTS[k] and not isinstance(v, (dict, list)) or isinstance(v, (dict, list)) and v != DEFAULTS[k] and len(json.dumps(v, ensure_ascii=False)) < 200:
+                out.append((k, v, DEFAULTS[k]))
+        return out
+
     QUIET = {'perf_pos', 'perf_float', 'last_page', 'last_file', 'nav_seen', 'nav_shut5', 'side_w', 'card_w', 'grid_cols', 'list_view', 'ex_sort', 'cmp_layout',   # V0.6.65 畫面位置、最近用過、計數這類不寫 LOG（之前每換一頁就一行）
              'recent_dirs', 'recent_vol', 'search_hist', 'tq_hist', 'ver_seen', 'week_seen', 'lab_seen', 'player_keys_seen', 'tour_seen', 'mf_lag_ms', 'bg_last', 'hs_boost_until',
              'guess_stat', 'share_t', 'pack_t', 'cv_cap_t', 'rule_last', 'auto_rule_log', 'daily_goal_hit', 'cover_stats', 'up_ac_day', 'shrink_hist', 'free_hist', 'sprint_hist',
