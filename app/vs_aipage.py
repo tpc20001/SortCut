@@ -66,7 +66,10 @@ class AiPage(QWidget):
         self._qt = QTimer(self); self._qt.setSingleShot(True); self._qt.timeout.connect(self._auto); self.q.textChanged.connect(lambda _t: self._qt.start(700))   # V0.7.29 打字就找；清空＝列出全部
         b = QPushButton('🔍 找'); b.clicked.connect(self._search); r.addWidget(b)
         self.fd = QComboBox(); self.fd.setToolTip('只找這個資料夾'); self.fd.setMaximumWidth(220); r.addWidget(self.fd); self._fdsig = None
-        self.kd = QComboBox(); self.kd.addItems(['📷 照片', '🎞 影片', '全部']); self.kd.setToolTip('影片＝用 SortCut 做好的預覽圖找（先按「🎞 影片建索引」）'); r.addWidget(self.kd)
+        self.k_p = QPushButton('📷 照片'); self.k_v = QPushButton('🎞 影片')   # V0.7.38 兩顆開關：亮的就找（兩顆都亮＝照片＋影片），不再有「全部」
+        for b_ in (self.k_p, self.k_v): b_.setCheckable(True); b_.setToolTip('亮的就找；兩顆都亮＝照片跟影片一起找'); r.addWidget(b_)
+        self.k_p.setChecked(True)
+        self.k_p.toggled.connect(lambda on: on or self.k_v.isChecked() or self.k_p.setChecked(True)); self.k_v.toggled.connect(lambda on: on or self.k_p.isChecked() or self.k_p.setChecked(True))
         b = QPushButton('🖼 以圖搜圖…'); b.setToolTip('選一張照片（不一定要在索引裡），找長得像的'); b.clicked.connect(self._byfile); r.addWidget(b)
         self.b_pid = QPushButton(''); self.b_pid.setVisible(False); self.b_pid.setToolTip('打字找的時候只找這個人的照片；按一下取消'); self.b_pid.clicked.connect(lambda: self._set_pid(None)); r.addWidget(self.b_pid); self.pid = None
         self.mc = QComboBox(); self.mc.setToolTip('好幾個模型時：看哪一個的結果'); self.mc.currentIndexChanged.connect(lambda _i: self._show()); r.addWidget(self.mc)
@@ -364,7 +367,7 @@ class AiPage(QWidget):
         if p: self.b_pid.setText(f"👤 {p['name'] or '這個人'} ✕"); self.q.setPlaceholderText(f"🔍 在 {p['name'] or '這個人'} 的照片裡找：聖誕節、海邊…")
         else: self.q.setPlaceholderText('🔍 打要找的：聖誕節、狗狗、海邊、生日蛋糕、穿紅衣服的小孩…')
 
-    def _kind(self): return ['photo', 'video', 'all'][self.kd.currentIndex()]
+    def _kind(self): p_, v_ = self.k_p.isChecked(), self.k_v.isChecked(); return 'all' if p_ and v_ else ('video' if v_ else 'photo')
 
     def _kw(self):
         k = {'kind': self._kind()}
