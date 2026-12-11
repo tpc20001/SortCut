@@ -310,14 +310,23 @@ class Indexer(threading.Thread):
                 elif not h[3]:
                     need = [m for m in self.models if h[0] not in embs[m]]
                     if need: todo.append((p, sz, mt, h[0], need, False))
+            R = db.q('SELECT id, path FROM img WHERE taken IS NULL AND bad=0')         # 以前算好、還沒讀拍攝時間的：先補（新的邊算邊讀）
+            if R and not self.stop:
+                st['msg'] = f'讀拍攝時間 {len(R):,} 張…'; self.emit(True)
+                for i in range(0, len(R), 200):
+                    if self.stop: break
+                    db.many('UPDATE img SET taken=? WHERE id=?', [(taken_of(p), iid) for iid, p in R[i:i + 200]]); db.commit()
             st.update(stage='embed', total=len(todo), gone=len(gone), n_files=len(files), vids=vids, msg=f"{len(files):,} 張{'影片預覽圖' if vids else '照片'}，要算 {len(todo):,} 張"); self.emit(True)
             M = {m: self.W.models.get(m) for m in self.models} if todo else {}
             want = max([getattr(x, 'size', 224) for x in M.values()] + [TH]) if M else TH
             B = 8; t0 = time.time(); n0 = 0
 
             def dec(it):
-                try: im, w, h = load_image(it[0], want); return it, im, w, h, thumb_bytes(im) if it[5] else None
-                except Exception as ex: return it, None, 0, 0, str(ex)[:100]
+                try:
+                    im, w, h = load_image(it[0], want)
+                    tk = (0 if it[0] in vm else taken_of(it[0])) if it[5] else None    # V0.7.31 拍攝時間邊算邊讀（不用等全部算完）
+                    return it, im, w, h, (thumb_bytes(im), tk) if it[5] else (None, None)
+                except Exception as ex: return it, None, 0, 0, (str(ex)[:100], None)
             with ThreadPoolExecutor(4) as pool:
                 for i in range(0, len(todo), B * 4):
                     if self.stop: break
@@ -326,16 +335,17 @@ class Indexer(threading.Thread):
                         self.W.hold(st, self.emit, lambda: self.stop)
                         if self.stop: break
                         chunk = R[j:j + B]; good = []
-                        for it, im, w, h, th in chunk:
+                        for it, im, w, h, thk in chunk:
+                            th, tk = thk
                             p, sz, mt, iid, need, fresh = it
                             if im is None:
                                 st['err'] += 1
                                 if iid is None: db.x('INSERT OR REPLACE INTO img(path,size,mtime,w,h,bad,t) VALUES(?,?,?,?,?,1,?)', (p, sz, mt, 0, 0, time.time()))
                                 else: db.x('UPDATE img SET size=?, mtime=?, bad=1 WHERE id=?', (sz, mt, iid))
                                 continue
-                            if iid is None: iid = db.x('INSERT OR REPLACE INTO img(path,size,mtime,w,h,bad,t,vid,vt,taken) VALUES(?,?,?,?,?,0,?,?,?,?)', (p, sz, mt, w, h, time.time(), *(vm.get(p) or (None, None)), 0 if p in vm else None)).lastrowid
+                            if iid is None: iid = db.x('INSERT OR REPLACE INTO img(path,size,mtime,w,h,bad,t,vid,vt,taken) VALUES(?,?,?,?,?,0,?,?,?,?)', (p, sz, mt, w, h, time.time(), *(vm.get(p) or (None, None)), 0 if p in vm else tk)).lastrowid
                             elif fresh:
-                                db.x('UPDATE img SET size=?, mtime=?, w=?, h=?, bad=0 WHERE id=?', (sz, mt, w, h, iid)); db.x('DELETE FROM emb WHERE img=?', (iid,)); db.x('DELETE FROM face WHERE img=?', (iid,)); db.x('DELETE FROM facedone WHERE img=?', (iid,))
+                                db.x('UPDATE img SET size=?, mtime=?, w=?, h=?, bad=0, taken=? WHERE id=?', (sz, mt, w, h, tk, iid)); db.x('DELETE FROM emb WHERE img=?', (iid,)); db.x('DELETE FROM face WHERE img=?', (iid,)); db.x('DELETE FROM facedone WHERE img=?', (iid,))
                             if th: db.x('INSERT OR REPLACE INTO t.th(img, jpg) VALUES(?,?)', (iid, th))
                             good.append((iid, im, need))
                         for m, mod in M.items():
@@ -348,11 +358,6 @@ class Indexer(threading.Thread):
                         if el > 1: st['rate'] = round((st['done'] - n0) / el, 1); st['eta'] = round((st['total'] - st['done']) / st['rate']) if st['rate'] > 0 else None
                         self.emit()
             if st['done'] and todo: st['rate'] = round(st['done'] / max(0.05, time.time() - t0), 1)          # 整段的平均（這台電腦實測）
-            if not self.stop:                                                    # 拍攝時間（新的、以前沒讀過的）
-                R = db.q('SELECT id, path FROM img WHERE taken IS NULL AND bad=0'); st['msg'] = f'讀拍攝時間 {len(R):,} 張…'; self.emit(True)
-                for i in range(0, len(R), 200):
-                    if self.stop: break
-                    db.many('UPDATE img SET taken=? WHERE id=?', [(taken_of(p), iid) for iid, p in R[i:i + 200]]); db.commit()
             self.W.mat.clear()
             st['msg'] = ('⏹ 停了' if self.stop else '✅ 索引好了') + f"：這次算了 {st['done']:,} 張" + (f"、讀不了 {st['err']:,} 張" if st['err'] else '') + (f"、拿掉不在的 {len(gone):,} 張" if gone else '') + f"（{time.time() - st['t0']:.0f} 秒）"
         except Exception as ex:
