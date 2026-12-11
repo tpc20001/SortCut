@@ -3537,6 +3537,7 @@ class ConvPage(QWidget):
         gl.addWidget(self.c_skip, 5, 0, 1, 4); gl.addWidget(self.s_stuck, 5, 4, 1, 2)
         self.c_fast = QCheckBox('⚡ 顯示卡速度優先（預設關）：NVENC 改用 p3、不往前看 32 格 → 大約快 1.5～2 倍，同樣畫質檔案大約大 5～10%')   # V0.6.98
         self.c_fast.setChecked(bool(ENG.cfg.get('cv_fast'))); self.c_fast.toggled.connect(lambda on: ENG.cfg.set('cv_fast', bool(on))); gl.addWidget(self.c_fast, 6, 0, 1, 6)
+        b_rk = QPushButton('🏆 哪些資料夾轉完省最多'); b_rk.clicked.connect(self._cv_rank); gl.addWidget(b_rk, 7, 0, 1, 3)   # V0.7.25
         gl.addWidget(QLabel('轉檔方式'), 4, 0); gl.addWidget(self.mode, 4, 1, 1, 3); gl.addWidget(self.tgt, 4, 4, 1, 2)
         self.lsum = QPushButton('📈 滾動式參數：讀取中…'); self.lsum.setObjectName('pill'); self.lsum.setToolTip('點一下看每一類的經驗、用哪種方式、抽查結果'); self.lsum.clicked.connect(lambda: self.win.nav.setCurrentRow(14))
         self.gpu = QLabel('顯示卡檢查中…'); self.gpu.setWordWrap(True); self.b_gpu = QPushButton('🔄 重新檢查顯示卡'); self.b_gd = QPushButton('詳細')
@@ -3579,6 +3580,13 @@ class ConvPage(QWidget):
         self.b_rm.clicked.connect(lambda: self._rm_q()); self.b_cancel.clicked.connect(self.cancel)
         return w
 
+
+    def _cv_rank(self):
+        try:
+            R = ENG.db.q("SELECT folder, COUNT(*), TOTAL(MAX(cv_osz-cv_nsz,0)) FROM files WHERE cv_state=3 AND cv_osz>0 GROUP BY folder ORDER BY 3 DESC LIMIT 20")
+            t = '\n'.join(f'{i + 1}. 省 {sv / 1e9:.1f} GB（{n} 部）  {f}' for i, (f, n, sv) in enumerate(R)) or '還沒有轉好的'
+            QMessageBox.information(self, '🏆 轉檔省最多的資料夾', t)
+        except Exception: ENG.log.err('轉檔省空間排行')
     def _tag_vs(self):
         def got(r):
             n = r.get('n', 0)

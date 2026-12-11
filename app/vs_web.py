@@ -1553,6 +1553,9 @@ class WebServer:
         if a == 'pcs': r = E.pack_overview(); r['ok'] = True; return jresp(r)
         if a == 'empty': r = E.empty_view(); r['ok'] = True; return jresp(r)
         if a == 'bm': return jresp({'ok': True, 'rows': E.bm_list(int(req.q('id', '0') or 0))})
+        if a == 'cv_rank':                                                       # V0.7.25 🏆 轉檔省最多的資料夾
+            R = E.db.q("SELECT folder, COUNT(*), TOTAL(MAX(cv_osz-cv_nsz,0)), TOTAL(cv_osz) FROM files WHERE cv_state=3 AND cv_osz>0 GROUP BY folder ORDER BY 3 DESC LIMIT 30")
+            return jresp({'ok': True, 'rows': [{'folder': f, 'n': n, 'save': sv, 'osz': o} for f, n, sv, o in R]})
         if a == 'cuts_csv':                                                      # V0.7.06 ✂ 初剪清單
             from urllib.parse import quote as _qt
             return Resp(200, E.cuts_csv().encode('utf-8'), 'text/csv; charset=utf-8', {'Content-Disposition': "attachment; filename*=UTF-8''" + _qt('SortCut_初剪清單_' + time.strftime('%Y%m%d') + '.csv')})
