@@ -3,7 +3,7 @@ import os, threading
 
 from PySide6.QtCore import Qt, QTimer, QSize, Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
-                               QProgressBar, QComboBox, QLineEdit, QListWidget, QListWidgetItem, QCheckBox, QMenu, QFrame, QListView, QMessageBox)
+                               QProgressBar, QComboBox, QLineEdit, QListWidget, QListWidgetItem, QCheckBox, QMenu, QFrame, QListView, QMessageBox, QInputDialog)
 from PySide6.QtGui import QPixmap, QIcon
 
 import vs_ai as A
@@ -56,6 +56,15 @@ class AiPage(QWidget):
         b = QPushButton('🖼 以圖搜圖…'); b.setToolTip('選一張照片（不一定要在索引裡），找長得像的'); b.clicked.connect(self._byfile); r.addWidget(b)
         self.mc = QComboBox(); self.mc.setToolTip('好幾個模型時：看哪一個的結果'); self.mc.currentIndexChanged.connect(lambda _i: self._show()); r.addWidget(self.mc)
         self.hist = QHBoxLayout(); v.addLayout(self.hist)
+        # ⑤ 人臉（V0.7.19）
+        r = QHBoxLayout(); v.addLayout(r)
+        self.b_face = QPushButton('👤 找人臉、分人'); self.b_face.setToolTip('索引裡的照片：找出每一張臉，同一個人放一起；之後取名字、分類（家人、朋友…）'); self.b_face.clicked.connect(self._faces); r.addWidget(self.b_face)
+        self.b_fstop = QPushButton('⏹'); self.b_fstop.clicked.connect(lambda: A.faces_stop(self.E)); r.addWidget(self.b_fstop)
+        self.kind = QComboBox(); self.kind.addItems(['全部的人'] + A.KINDS); self.kind.currentIndexChanged.connect(lambda _i: self._people()); r.addWidget(self.kind)
+        self.l_face = QLabel(''); self.l_face.setStyleSheet('color:#8a96a8'); r.addWidget(self.l_face, 1)
+        self.ppl = QListWidget(); self.ppl.setViewMode(QListView.IconMode); self.ppl.setFlow(QListView.LeftToRight); self.ppl.setWrapping(False); self.ppl.setIconSize(QSize(72, 72)); self.ppl.setGridSize(QSize(92, 112))
+        self.ppl.setFixedHeight(132); self.ppl.setMovement(QListView.Static); self.ppl.itemClicked.connect(self._pick_person); self.ppl.setContextMenuPolicy(Qt.CustomContextMenu); self.ppl.customContextMenuRequested.connect(self._pmenu)
+        self.ppl.setVisible(False); v.addWidget(self.ppl); self._fsig = None
         self.l_res = QLabel(''); v.addWidget(self.l_res)
         self.grid = QListWidget(); self.grid.setViewMode(QListView.IconMode); self.grid.setIconSize(QSize(180, 180)); self.grid.setGridSize(QSize(196, 214)); self.grid.setResizeMode(QListView.Adjust)
         self.grid.setMovement(QListView.Static); self.grid.setSelectionMode(QAbstractItemView.ExtendedSelection); self.grid.setUniformItemSizes(True); self.grid.setWordWrap(True)
@@ -95,6 +104,17 @@ class AiPage(QWidget):
                 lab = A.INFO.get(o['model'], (0, o['model']))[1]
                 L.append(f"<b>{lab}</b>：" + (f"✖ {o['error']}" if o.get('error') else f"載入 {o.get('load_s')} 秒・<b>{o.get('img_s')} 張/秒</b>・打字 {o.get('text_ms')} ms・{o.get('provider')}"))
             self.l_bench.setText('<br>'.join(L) + f"<br><span style='color:#8a96a8'>（用 {r.get('n')} 張照片測；準不準：同一句話各模型找一次，看哪個前面比較對）</span>")
+        elif tag == 'people':
+            self.ppl.clear(); L = r.get('rows') or []; self.ppl.setVisible(bool(L))
+            for p in L:
+                it = QListWidgetItem(f"{p['name'] or '？'}\n{p['n']} 張"); it.setData(Qt.UserRole, p); it.setToolTip((p['kind'] + '・' if p['kind'] else '') + '點一下看他的照片；右鍵取名字、分類')
+                try:
+                    b = A.face_thumb(self.E, p['cover'])
+                    if b: pm = QPixmap(); pm.loadFromData(b); it.setIcon(QIcon(pm))
+                except Exception: pass
+                self.ppl.addItem(it)
+        elif tag == 'person':
+            self.res = {'👤': {'rows': r.get('rows') or [], 'n': len(r.get('rows') or [])}}; self.mc.blockSignals(True); self.mc.clear(); self.mc.addItems(['👤']); self.mc.setVisible(False); self.mc.blockSignals(False); self._ms = 0; self._show()
         elif r.get('message'):
             try: self.win.msg(('' if r.get('ok', True) else '✖ ') + str(r['message']), 8000)
             except Exception: pass
@@ -135,6 +155,13 @@ class AiPage(QWidget):
         else: self.l_idx.setText(ix.get('msg') or ('建好索引才能找（第一次比較久；之後只算新增、改過的）' if S['installed'] else ''))
         if not getattr(self, '_folded_once', False) and S['installed'] and any(m['have'] for m in S['models']): self._folded_once = True; self._fold(True)
         if not self.hist.count(): self._hist(S.get('hist'))
+        fx = S.get('faces') or {}; frun = bool(fx.get('run')); fm = S.get('face_model') or {}
+        self.b_fstop.setVisible(frun); self.b_face.setEnabled(not frun and S['installed'] and S['n_img'] > 0)
+        if frun: self.l_face.setText(f"👤 找臉 {fx.get('done', 0):,}／{fx.get('total', 0):,} 張・找到 {fx.get('n_face', 0):,} 張臉・{fx.get('rate', 0)} 張/秒")
+        elif fm.get('dl', {}).get('run'): self.l_face.setText('⬇ 人臉模型 ' + str(fm['dl'].get('msg') or ''))
+        else: self.l_face.setText(fx.get('msg') or ('第一次會下載人臉模型（約 190 MB）' if not fm.get('have') else ''))
+        fs = (fx.get('msg'), frun)
+        if fs != self._fsig and not frun and S['installed'] and fm.get('have'): self._fsig = fs; self._people()
 
     def _fold(self, hide):
         for w in (self.tb, self.b_bench, self.l_bench): w.setVisible(not hide)
@@ -225,3 +252,29 @@ class AiPage(QWidget):
         d = QFileDialog.getExistingDirectory(self, ('複製' if mode == 'copy' else '搬') + f' {len(P)} 張照片到…', '')
         if not d: return
         r = A.classify(self.E, P, d, mode, note=f'🧠 {self.lastq}'); self.win.msg(r.get('message', ''), 8000)
+
+    # ------------------------------------------------------------ 人臉
+    def _faces(self):
+        if not A.have_model(self.E, A.FACE[0]):
+            r = A.download(self.E, A.FACE[0]); self.win.msg(r.get('message', '') + '；下載好再按一次', 8000); return
+        r = A.faces(self.E); self.win.msg(r.get('message', ''), 8000); self.refresh(True)
+
+    def _people(self):
+        k = self.kind.currentText(); self._bg('people', A.people, self.E, '' if k == '全部的人' else k)
+
+    def _pick_person(self, it):
+        p = it.data(Qt.UserRole); self.lastq = '👤 ' + (p['name'] or f"第 {p['id']} 個人"); self.l_res.setText('讀照片…'); self._bg('person', A.person, self.E, p['id'])
+
+    def _pmenu(self, pos):
+        it = self.ppl.itemAt(pos)
+        if not it: return
+        p = it.data(Qt.UserRole); m = QMenu(self)
+        m.addAction('✏ 取名字…（取一樣的名字＝合併成同一個人）', lambda: self._rename(p))
+        km = m.addMenu('🏷 分類')
+        for k in A.KINDS: km.addAction(('✔ ' if p['kind'] == k else '') + k, lambda k=k: self._bg('name', A.name_person, self.E, p['id'], p['name'], k))
+        m.addAction('🙈 不要列出這個人', lambda: self._bg('name', A.name_person, self.E, p['id'], p['name'], None, True))
+        m.exec(self.ppl.mapToGlobal(pos)); QTimer.singleShot(600, self._people)
+
+    def _rename(self, p):
+        n, ok = QInputDialog.getText(self, '取名字', '這個人叫什麼？（例如：媽媽、小明）', text=p['name'] or '')
+        if ok: self._bg('name', A.name_person, self.E, p['id'], n.strip()); QTimer.singleShot(600, self._people)

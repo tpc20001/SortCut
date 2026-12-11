@@ -49,7 +49,21 @@ def main():
     v = wait(e); assert v['jobs'][-1]['state'] == 'done', v['jobs'][-1]
     assert len(os.listdir(dst)) == 9 and all(n.startswith('red_') for n in os.listdir(dst)), os.listdir(dst)
     b = A.bench(e, ['fake'], n=8); assert b['ok'] and b['rows'][0].get('img_s'), b
-    A.shutdown(e); print('AI TEST OK')
+    A.shutdown(e)
+    # 人臉分人（不用模型：直接放假的臉特徵）：3 個人、各 4 張臉，加一點雜訊 → 要分成 3 個；取名一樣 → 合併
+    import numpy as np, vs_ai_worker as WK
+    WK.np = np; WK.Image = Image; WK.A = type('a', (), {'cpu': True})
+    w = WK.Worker(os.path.join(T, 'fdata')); rng = np.random.default_rng(1); base = rng.normal(size=(3, 512))
+    for k in range(12):
+        iid = w.db.x('INSERT INTO img(path,size,mtime,w,h,bad,t) VALUES(?,?,?,?,?,0,?)', (f'p{k}.jpg', 1, 1, 10, 10, 0)).lastrowid
+        v = base[k % 3] + rng.normal(scale=0.35, size=512); v = (v / np.linalg.norm(v)).astype(np.float16)
+        w.db.x('INSERT INTO face(img,x1,y1,x2,y2,score,vec) VALUES(?,?,?,?,?,?,?)', (iid, 0, 0, 1, 1, 0.9, v.tobytes()))
+    assert w.cluster() == 3, w.db.q('SELECT person, COUNT(*) FROM face GROUP BY person')
+    P = w.op_people({'min': 1})['rows']; assert sorted(p['n'] for p in P) == [4, 4, 4], P
+    w.op_name({'pid': P[0]['id'], 'name': '媽媽', 'kind': '家人'}); w.op_name({'pid': P[1]['id'], 'name': '媽媽'})
+    P2 = w.op_people({'min': 1})['rows']; assert len(P2) == 2 and P2[0]['name'] == '媽媽' and P2[0]['n'] == 8 and P2[0]['kind'] == '家人', P2
+    assert len(w.op_person({'pid': P2[0]['id']})['rows']) == 8
+    print('AI TEST OK')
 
 
 if __name__ == '__main__': main()

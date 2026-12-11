@@ -688,6 +688,9 @@ class WebServer:
             if a == 'th':
                 b = AI.thumb(E, int(req.q('id', '0') or 0))
                 return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else Resp(404, b'', 'text/plain')
+            if a == 'fth':
+                b = AI.face_thumb(E, int(req.q('id', '0') or 0))
+                return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else Resp(404, b'', 'text/plain')
             if a == 'img':                                                              # 只給索引裡有的照片
                 p = AI.path_of(E, int(req.q('id', '0') or 0))
                 if not p or not os.path.isfile(p): return Resp(404, b'', 'text/plain')
@@ -708,6 +711,13 @@ class WebServer:
         if a == 'stop': return jresp(AI.index_stop(E))
         if a == 'search': return jresp(AI.search(E, text=d.get('q', ''), iid=d.get('img'), b64=d.get('b64', ''), k=d.get('k') or 200, models_=d.get('models')))
         if a == 'bench': return jresp(AI.bench(E))
+        if a == 'faces':
+            if not AI.have_model(E, AI.FACE[0]): r = AI.download(E, AI.FACE[0]); r['message'] = r.get('message', '') + '；下載好再按一次'; return jresp(r)
+            return jresp(AI.faces(E, d.get('recluster')))
+        if a == 'faces_stop': return jresp(AI.faces_stop(E))
+        if a == 'people': return jresp(AI.people(E, d.get('kind', ''), d.get('min', 3)))
+        if a == 'person': return jresp(AI.person(E, d.get('pid')))
+        if a == 'name': return jresp(AI.name_person(E, d.get('pid'), d.get('name', ''), d.get('kind'), d.get('hidden')))
         if a == 'classify':
             P = [AI.path_of(E, int(i)) for i in (d.get('ids') or [])[:5000]]
             return jresp(AI.classify(E, P, d.get('dst', ''), d.get('mode', 'copy'), note='🧠 ' + str(d.get('q') or '')))

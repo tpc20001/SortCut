@@ -106,7 +106,7 @@ class Fake:
             a = np.asarray(im.resize((8, 8)), dtype=np.float32).reshape(-1, 3).mean(0) / 255.0; V.append([a[0], a[1], a[2], a.mean() * 0.2])
         return l2(np.array(V, dtype=np.float32))
 
-    def embed_text(self, s):
+    def embed_text(self, s, raw=False, prefix=None):
         s = s.lower(); v = np.zeros(4, dtype=np.float32)
         for k, i in (('紅', 0), ('red', 0), ('綠', 1), ('green', 1), ('藍', 2), ('blue', 2)):
             if k in s: v[i] += 1
@@ -136,6 +136,7 @@ _PUNCT = str.maketrans('', '', string.punctuation)
 class Clip:
     """immich 格式的 CLIP／SigLIP：visual/model.onnx（圖 → 特徵）、textual/model.onnx＋tokenizer.json（字 → 特徵）."""
     kind = 'clip'
+    lang = 'zho_Hant'                                                             # NLLB 的語言碼（CI 比過再定）
 
     def __init__(self, mdir, name):
         self.dir = mdir; self.name = name; self.t_load = time.time()
@@ -209,13 +210,14 @@ class Clip:
         d = {e.key: e.value for e in ini.external_data}; dt = onnx.helper.tensor_dtype_to_np_dtype(ini.data_type)
         return np.memmap(os.path.join(os.path.dirname(model_path), d['location']), dtype=dt, mode='r', offset=int(d.get('offset', 0)), shape=tuple(ini.dims))
 
-    def embed_text(self, s):
+    def embed_text(self, s, raw=False, prefix=None):
         if self.txt is None: self._load_txt()
         s = ' '.join(str(s).split()); cjk = any('一' <= ch <= '鿿' for ch in s)
-        if cjk and len(s) <= 5 and '照片' not in s and '的' not in s: s = f'一張{s}的照片'          # 只打一兩個字（貓、聖誕節）：包成一句話，準很多
+        if raw: pass
+        elif cjk and len(s) <= 5 and '照片' not in s and '的' not in s: s = f'一張{s}的照片'          # 只打一兩個字（貓、聖誕節）：包成一句話，準很多
         elif not cjk and s and len(s.split()) <= 3 and not s.lower().startswith(('a ', 'an ', 'the ')): s = f'a photo of {s}'
         if self.canon: s = s.translate(_PUNCT).lower()
-        if self.name.startswith('nllb'): s = ('zho_Hant' if any('一' <= ch <= '鿿' for ch in s) else 'eng_Latn') + s
+        if self.name.startswith('nllb'): s = (prefix if prefix is not None else self.lang if cjk else 'eng_Latn') + s
         e = self.tok.encode(s); feed = {}; ids = np.array([e.ids])
         for n, dt, _sh in self.t_in:
             if n == 'token_embeds': feed[n] = np.asarray(self.t_emb[ids[0]])[None]
@@ -234,7 +236,7 @@ class Models:
             self.used[name] = time.time()
             if name not in self.m:
                 t = time.time()
-                self.m[name] = Fake() if name == 'fake' else Clip(os.path.join(self.data, 'models', name), name)
+                self.m[name] = Fake() if name == 'fake' else Face(os.path.join(self.data, 'models', name)) if name == 'buffalo_l' else Clip(os.path.join(self.data, 'models', name), name)
                 self.m[name].load_s = round(time.time() - t, 1)
             return self.m[name]
 
@@ -325,6 +327,106 @@ class Indexer(threading.Thread):
             st['run'] = False; st['stage'] = 'done'; st['t1'] = time.time(); self.emit(True)
 
 
+# ------------------------------------------------------------------ 人臉（V0.7.19）：immich 的 buffalo_l（SCRFD 找臉＋ArcFace 臉的特徵）
+ARC = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]]   # 112×112 臉的五個點（眼、鼻、嘴角）
+
+
+def _sim(src, dst):
+    """src 五點 → dst 五點的相似變換（Umeyama），回 2×3."""
+    src = np.asarray(src, np.float64); dst = np.asarray(dst, np.float64); n = src.shape[0]
+    ms, md = src.mean(0), dst.mean(0); sc, dc = src - ms, dst - md
+    A = dc.T @ sc / n; d = np.ones(2)
+    if np.linalg.det(A) < 0: d[1] = -1
+    U, S, Vt = np.linalg.svd(A); R = U @ np.diag(d) @ Vt
+    scale = (S * d).sum() / ((sc ** 2).sum() / n); t = md - scale * R @ ms
+    return np.hstack([scale * R, t[:, None]])
+
+
+def _nms(b, sc, th=0.4):
+    x1, y1, x2, y2 = b.T; ar = (x2 - x1 + 1) * (y2 - y1 + 1); o = sc.argsort()[::-1]; keep = []
+    while o.size:
+        i = o[0]; keep.append(i)
+        xx1 = np.maximum(x1[i], x1[o[1:]]); yy1 = np.maximum(y1[i], y1[o[1:]]); xx2 = np.minimum(x2[i], x2[o[1:]]); yy2 = np.minimum(y2[i], y2[o[1:]])
+        inter = np.maximum(0, xx2 - xx1 + 1) * np.maximum(0, yy2 - yy1 + 1); o = o[1:][inter / (ar[i] + ar[o[1:]] - inter) <= th]
+    return keep
+
+
+class Face:
+    kind = 'face'
+
+    def __init__(self, mdir):
+        self.det = make_session(os.path.join(mdir, 'detection', 'model.onnx')); self.rec = make_session(os.path.join(mdir, 'recognition', 'model.onnx'))
+        self.din = self.det.get_inputs()[0].name; self.rin = self.rec.get_inputs()[0].name; self.size = 640; self.thr = 0.6; self._ac = {}
+        self.provider = {'DmlExecutionProvider': 'DirectML（顯示卡）'}.get(self.det.get_providers()[0], 'CPU')
+
+    def detect(self, im):
+        w, h = im.size; S = self.size; r = min(S / w, S / h); nw, nh = max(1, int(w * r)), max(1, int(h * r))
+        c = Image.new('RGB', (S, S)); c.paste(im.resize((nw, nh), Image.Resampling.BILINEAR), (0, 0))
+        x = ((np.asarray(c, np.float32) - 127.5) / 128.0).transpose(2, 0, 1)[None]
+        O = [np.asarray(o) for o in self.det.run(None, {self.din: x})]
+        O = [o[0] if o.ndim == 3 else o for o in O]; fmc = len(O) // 3; B = []; K = []; Sc = []
+        for i, st in enumerate((8, 16, 32)[:fmc]):
+            sc = O[i].reshape(-1); bb = O[i + fmc].reshape(-1, 4) * st; kp = O[i + 2 * fmc].reshape(-1, 10) * st
+            g = S // st; key = (g, st)
+            if key not in self._ac:
+                yy, xx = np.mgrid[:g, :g]; a = (np.stack([xx, yy], -1).reshape(-1, 2) * st).astype(np.float32); self._ac[key] = np.repeat(a, len(sc) // (g * g), 0)
+            a = self._ac[key]; m = sc >= self.thr
+            if not m.any(): continue
+            a = a[m]; bb = bb[m]; kp = kp[m]
+            B.append(np.stack([a[:, 0] - bb[:, 0], a[:, 1] - bb[:, 1], a[:, 0] + bb[:, 2], a[:, 1] + bb[:, 3]], -1))
+            K.append(kp.reshape(-1, 5, 2) + a[:, None, :])
+            Sc.append(sc[m])
+        if not B: return []
+        B = np.concatenate(B) / r; K = np.concatenate(K) / r; Sc = np.concatenate(Sc); keep = _nms(B, Sc)
+        return [(B[i], K[i], float(Sc[i])) for i in keep]
+
+    def embed(self, im, kps):
+        M = _sim(ARC, kps)                                                      # 臉 112×112 → 原圖（PIL 要的是反過來的）
+        crop = im.transform((112, 112), Image.Transform.AFFINE, M.reshape(-1).tolist(), resample=Image.Resampling.BILINEAR)
+        x = ((np.asarray(crop, np.float32) - 127.5) / 127.5).transpose(2, 0, 1)[None]
+        v = np.asarray(self.rec.run(None, {self.rin: x})[0], np.float32).reshape(-1)
+        return v / max(1e-6, np.linalg.norm(v)), crop
+
+
+class FaceJob(threading.Thread):
+    def __init__(self, W, recluster=False):
+        super().__init__(daemon=True, name='AiFace'); self.W = W; self.stop = False; self.recluster = recluster
+        self.st = {'ev': 'faces', 'run': True, 'stage': 'faces', 'done': 0, 'total': 0, 'n_face': 0, 'err': 0, 'rate': 0.0, 't0': time.time(), 'msg': '找臉…'}
+
+    def emit(self, force=False):
+        if force or time.time() - getattr(self, '_te', 0) > 0.5: self._te = time.time(); out(dict(self.st))
+
+    def run(self):
+        st = self.st; db = self.W.db
+        try:
+            todo = db.q('SELECT id, path FROM img WHERE bad=0 AND id NOT IN (SELECT img FROM facedone) ORDER BY id')
+            st['total'] = len(todo); self.emit(True); t0 = time.time()
+            F = self.W.models.get('buffalo_l') if todo else None
+            for k, (iid, p) in enumerate(todo):
+                if self.stop: break
+                n = 0
+                try:
+                    im, _w, _h = load_image(p, 1280)
+                    for box, kps, sc in F.detect(im):
+                        if (box[2] - box[0]) < 24 or (box[3] - box[1]) < 24: continue          # 太小的臉不算（認不準）
+                        v, crop = F.embed(im, kps); W_, H_ = im.size
+                        fid = db.x('INSERT INTO face(img,x1,y1,x2,y2,score,vec) VALUES(?,?,?,?,?,?,?)', (iid, float(box[0] / W_), float(box[1] / H_), float(box[2] / W_), float(box[3] / H_), sc, v.astype(np.float16).tobytes())).lastrowid
+                        b = io.BytesIO(); crop.save(b, 'JPEG', quality=82); db.x('INSERT OR REPLACE INTO t.fth(face,jpg) VALUES(?,?)', (fid, b.getvalue())); n += 1
+                except Exception as ex: st['err'] += 1; log(f'找臉 {p}：{ex}')
+                db.x('INSERT OR REPLACE INTO facedone(img,n) VALUES(?,?)', (iid, n)); st['done'] = k + 1; st['n_face'] += n
+                if k % 20 == 19: db.commit()
+                el = time.time() - t0
+                if el > 1: st['rate'] = round(st['done'] / el, 1); st['eta'] = round((st['total'] - st['done']) / st['rate']) if st['rate'] else None
+                self.emit()
+            db.commit(); st.update(stage='cluster', msg='分人…'); self.emit(True)
+            np_ = self.W.cluster(self.recluster)
+            st['msg'] = ('⏹ 停了' if self.stop else '✅ 人臉好了') + f"：看了 {st['done']:,} 張、找到 {st['n_face']:,} 張臉；分成 {np_:,} 個人（{time.time() - st['t0']:.0f} 秒）"
+        except Exception as ex:
+            st['msg'] = f'找臉出錯：{type(ex).__name__}: {ex}'; log(traceback.format_exc())
+        finally:
+            st['run'] = False; st['stage'] = 'done'; self.emit(True)
+
+
 # ------------------------------------------------------------------ 工人
 class Worker:
     def __init__(self, data):
@@ -392,7 +494,7 @@ class Worker:
                 except Exception: pass
                 q = mod.embed_images([im.convert('RGB')])[0]
             else:
-                tq = time.time(); q = mod.embed_text(r.get('text') or '')
+                tq = time.time(); q = mod.embed_text(r.get('text') or '', bool(r.get('raw')), r.get('prefix'))
                 if r.get('neg'): q = l2((q - 0.5 * mod.embed_text(r['neg']))[None])[0]
             res[m] = {'rows': self._top(m, q, k, ex, r.get('folder')), 'n': int(len(self.matrix(m)[0])), 'provider': getattr(mod, 'provider', '')}
         return {'res': res, 'ms': round((time.time() - t0) * 1000)}
@@ -431,6 +533,63 @@ class Worker:
             c = g[i:i + 500]; qm = ','.join('?' * len(c))
             for t in ('emb WHERE img', 't.th WHERE img', 'face WHERE img', 'facedone WHERE img', 'img WHERE id'): self.db.x(f'DELETE FROM {t} IN ({qm})', c)
         self.db.commit(); self.mat.clear(); return {'n': len(g)}
+
+    # ---------------------------------------------------------- 人臉
+    TH_SAME = 0.5                                                               # 兩張臉的特徵 cos ≥ 0.5 ＝ 同一個人（immich 預設差不多）
+
+    def cluster(self, full=False):
+        """把還沒分的臉分給「最像的那個人」（跟那個人所有臉的平均比）；都不像就開新的人. 你改過的（auto=0）不動."""
+        db = self.db
+        if full: db.x('UPDATE face SET person=0 WHERE auto=1'); db.x('DELETE FROM person WHERE id NOT IN (SELECT DISTINCT person FROM face WHERE person>0) AND name=\'\''); db.commit()
+        P = {}
+        for pid, v in db.q('SELECT person, vec FROM face WHERE person>0'):
+            a = np.frombuffer(v, np.float16).astype(np.float32); x = P.get(pid)
+            P[pid] = [x[0] + a, x[1] + 1] if x else [a.copy(), 1]
+        ids = list(P); C = np.stack([P[i][0] / P[i][1] for i in ids]) if ids else np.zeros((0, 512), np.float32)
+        C = C / np.maximum(1e-6, np.linalg.norm(C, axis=1, keepdims=True)) if len(C) else C
+        R = db.q('SELECT id, vec FROM face WHERE person=0 ORDER BY score DESC')
+        for fid, v in R:
+            a = np.frombuffer(v, np.float16).astype(np.float32)
+            if len(C):
+                s_ = C @ a; j = int(s_.argmax())
+                if s_[j] >= self.TH_SAME:
+                    pid = ids[j]; P[pid][0] += a; P[pid][1] += 1; c = P[pid][0] / P[pid][1]; C[j] = c / max(1e-6, np.linalg.norm(c))
+                    db.x('UPDATE face SET person=? WHERE id=?', (pid, fid)); continue
+            pid = db.x('INSERT INTO person(t, cover) VALUES(?,?)', (time.time(), fid)).lastrowid; ids.append(pid); P[pid] = [a.copy(), 1]
+            C = np.vstack([C, a[None]]) if len(C) else a[None].copy(); db.x('UPDATE face SET person=? WHERE id=?', (pid, fid))
+        db.commit()
+        return db.q('SELECT COUNT(DISTINCT person) FROM face WHERE person>0')[0][0]
+
+    def op_faces(self, r):
+        if getattr(self, 'fj', None) and self.fj.is_alive(): return {'ok': False, 'message': '已經在找臉了'}
+        self.fj = FaceJob(self, bool(r.get('recluster'))); self.fj.start(); return {'message': '開始找臉（第一次每張照片都要看一次）'}
+
+    def op_faces_stop(self, r):
+        if getattr(self, 'fj', None) and self.fj.is_alive(): self.fj.stop = True
+        return {'message': '停止中…'}
+
+    def op_people(self, r):
+        mn = int(r.get('min') or 3); kind = r.get('kind') or ''
+        R = self.db.q('SELECT p.id, p.name, p.kind, p.hidden, p.cover, COUNT(DISTINCT f.img) n FROM person p JOIN face f ON f.person=p.id GROUP BY p.id ORDER BY (p.name=\'\'), n DESC')
+        L = [{'id': a, 'name': b, 'kind': c, 'hidden': d, 'cover': e, 'n': n} for a, b, c, d, e, n in R if (n >= mn or b) and (not kind or c == kind) and (r.get('hidden') or not d)]
+        return {'rows': L[:int(r.get('k') or 500)], 'total': len(L), 'faces': self.db.q('SELECT COUNT(*) FROM face')[0][0], 'done': self.db.q('SELECT COUNT(*) FROM facedone')[0][0]}
+
+    def op_person(self, r):
+        pid = int(r['pid']); R = self.db.q('SELECT DISTINCT i.id, i.path, i.w, i.h FROM face f JOIN img i ON i.id=f.img WHERE f.person=? ORDER BY i.path', (pid,))
+        return {'rows': [{'id': a, 'p': b, 'w': c, 'h': d, 's': 1.0} for a, b, c, d in R]}
+
+    def op_name(self, r):
+        pid = int(r['pid']); n = (r.get('name') or '').strip()
+        if n:                                                                   # 同名的人 → 合併成一個
+            o = self.db.q('SELECT id FROM person WHERE name=? AND id<>?', (n, pid))
+            if o: self.db.x('UPDATE face SET person=?, auto=0 WHERE person=?', (o[0][0], pid)); self.db.x('DELETE FROM person WHERE id=?', (pid,)); pid = o[0][0]
+        self.db.x('UPDATE person SET name=?, kind=COALESCE(?, kind), hidden=COALESCE(?, hidden) WHERE id=?', (n, r.get('kind'), r.get('hidden'), pid))
+        self.db.x('UPDATE face SET auto=0 WHERE person=?', (pid,)); self.db.commit(); return {'pid': pid}
+
+    def op_merge(self, r):
+        a = int(r['into']); B = [int(x) for x in r.get('pids') or [] if int(x) != a]
+        for b in B: self.db.x('UPDATE face SET person=?, auto=0 WHERE person=?', (a, b)); self.db.x('DELETE FROM person WHERE id=?', (b,))
+        self.db.commit(); return {'n': len(B)}
 
     def op_unload(self, r): self.models.unload(); return {}
 

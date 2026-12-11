@@ -29,7 +29,8 @@ MODELS = [
     ('ViT-B-32__openai', 'OpenAI CLIP B/32', 610, '只有英文', '小', '最小最快；要打英文（dog、christmas）'),
     ('ViT-L-14__openai', 'OpenAI CLIP L/14', 1710, '只有英文', '大', '英文準度高'),
 ]
-INFO = {m[0]: m for m in MODELS}
+FACE = ('buffalo_l', '人臉 buffalo_l', 191, '—', '中', 'insightface 的找臉＋認臉（SCRFD＋ArcFace）')
+INFO = {m[0]: m for m in MODELS + [FACE]}
 
 
 def _G(E):
@@ -190,7 +191,7 @@ def _download(E, name):
         (d / '.ok').write_text(json.dumps({'t': time.time(), 'bytes': tot, 'files': len(F)}), encoding='utf-8')
         S['msg'] = f'✅ 下載好了（{tot / 1e9:.2f} GB）'; E.log.w(f'🧠 下載好模型 {name}')
         sel = list(E.cfg.get('ai_models') or [])
-        if not sel: E.cfg.set('ai_models', [name])
+        if not sel and name != FACE[0]: E.cfg.set('ai_models', [name])
     except Exception as ex:
         S['msg'] = f'✖ 下載失敗：{type(ex).__name__}: {ex}'[:400]; E.log.err(f'🧠 下載模型 {name}')
     finally:
@@ -307,10 +308,10 @@ def index(E, folders=None, models_=None):
 def index_stop(E): return worker(E).call('index_stop', timeout=20) if worker(E).alive() else {'ok': True}
 
 
-def search(E, text='', iid=None, path='', models_=None, k=200, folder='', neg='', b64=''):
+def search(E, text='', iid=None, path='', models_=None, k=200, folder='', neg='', b64='', **kx):
     M = _sel(E, models_)
     if not M: return {'ok': False, 'message': '先下載並勾一個模型'}
-    kw = {'models': M, 'k': int(k or 200), 'folder': folder or None}
+    kw = {'models': M, 'k': int(k or 200), 'folder': folder or None, **kx}
     if iid: kw['img'] = int(iid)
     elif path: kw['path'] = path
     elif b64: kw['b64'] = b64.split(',', 1)[-1]                                     # 手機拍的／選的照片
@@ -343,7 +344,7 @@ def state(E):
     except Exception: pass
     return {'installed': installed(E), 'win': os.name == 'nt', 'inst': dict(G['inst']), 'models': models(E), 'folders': E.cfg.get('ai_folders') or [], 'sel': E.cfg.get('ai_models') or [],
             'cpu': bool(E.cfg.get('ai_cpu')), 'index': dict(G['ev'].get('index') or {}), 'n_img': n, 'worker': bool(w and w.alive()), 'winfo': (w.info if w else {}), 'werr': (w.err if w else ''),
-            'hist': E.cfg.get('ai_hist') or []}
+            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS}
 
 
 def thumb(E, iid):
@@ -376,3 +377,41 @@ def classify(E, paths, dst, mode='copy', note=''):
     if not P: return {'ok': False, 'message': '選的照片都找不到了（可能搬走了，重建索引）'}
     import vs_xfer
     return vs_xfer.enqueue_pairs(E, P, 'move' if mode == 'move' else 'copy', dst, note=note or '🧠 AI 找照片')
+
+
+# ------------------------------------------------------------------ ⑤ 人臉（V0.7.19）：照片裡的臉 → 分成一個一個人 → 取名字、分類（家人、朋友…）
+KINDS = ['家人', '朋友', '同事', '名人', '其他']
+
+
+def faces(E, recluster=False):
+    if not have_model(E, FACE[0]): return {'ok': False, 'message': '先下載「人臉」模型（約 190 MB）'}
+    r = worker(E).call('faces', timeout=60, recluster=bool(recluster))
+    if r.get('ok'): E.log.w('🧠 找人臉')
+    return r
+
+
+def faces_stop(E): return worker(E).call('faces_stop', timeout=20) if worker(E).alive() else {'ok': True}
+
+
+def people(E, kind='', mn=3, hidden=False): return worker(E).call('people', timeout=60, kind=kind, min=int(mn), hidden=bool(hidden))
+
+
+def person(E, pid): return worker(E).call('person', timeout=60, pid=int(pid))
+
+
+def name_person(E, pid, name='', kind=None, hidden=None):
+    r = worker(E).call('name', timeout=30, pid=int(pid), name=name, kind=kind, hidden=None if hidden is None else int(bool(hidden)))
+    if r.get('ok') and name: E.log.w(f'🧠 人臉取名：{name}' + (f'（{kind}）' if kind else ''))
+    return r
+
+
+def merge(E, into, pids): return worker(E).call('merge', timeout=30, into=int(into), pids=[int(x) for x in pids])
+
+
+def face_thumb(E, fid):
+    p = adir(E) / 'ai_th.sqlite3'
+    if not p.exists(): return None
+    c = sqlite3.connect(f'file:{p}?mode=ro', uri=True, timeout=5)
+    try:
+        r = c.execute('SELECT jpg FROM fth WHERE face=?', (int(fid),)).fetchone(); return r[0] if r else None
+    finally: c.close()
