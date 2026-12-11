@@ -47,6 +47,11 @@ class BdCmpPage(QWidget):
         self.b_dur.clicked.connect(lambda: (lambda BD: (self.win.msg(BD.dur_check(self.E).get('message', ''), 4000), self.refresh(True)))(__import__('vs_bdcmp')))
         self.b_html = QPushButton('📄 存成網頁報告'); r3.addWidget(self.b_html); self.b_html.setToolTip('一頁 HTML：總表、每個資料夾、只有左邊有的清單；手機也看得懂、可以傳給別人')   # V0.7.15
         self.b_html.clicked.connect(self._html)
+        import vs_bdcmp as BD_
+        self.c_wk = QCheckBox('📅 每週自動比一次（結果有變才通知）'); self.c_wk.setChecked(BD_.weekly(self.E)['on']); r3.addWidget(self.c_wk)   # V0.7.27
+        self.c_wk.toggled.connect(self._weekly)
+        try: BD_.start_weekly(self.E)
+        except Exception: pass
         self.b_rep = QPushButton('📚 之前的報告'); r3.addWidget(self.b_rep); self.b_rep.clicked.connect(self._reports)   # V0.6.92
         self.tr = QTreeWidget(); self.tr.setHeaderLabels(['名稱', '大小', '個數', '右邊對到的']); self.tr.setColumnWidth(0, 520); self.tr.setColumnWidth(1, 100); self.tr.setColumnWidth(2, 70)
         self.tr.setContextMenuPolicy(Qt.CustomContextMenu); self.tr.customContextMenuRequested.connect(self._menu)
@@ -183,3 +188,14 @@ class BdCmpPage(QWidget):
         if not p: return
         try: open(p, 'w', encoding='utf-8', newline='').write(BD.csv_text(self.E, self._kinds())); self.win.msg(f'📤 匯出好了：{p}', 5000)
         except Exception as ex: self.win.msg(f'匯出失敗：{ex}', 5000)
+
+
+def _weekly_impl(self, on):
+    import vs_bdcmp as BD_
+    r = BD_.weekly_set(self.E, on)
+    try: self.win.msg(r.get('message', ''), 8000)
+    except Exception: pass
+    if not r.get('ok'): self.c_wk.blockSignals(True); self.c_wk.setChecked(False); self.c_wk.blockSignals(False)
+
+
+BdCmpPage._weekly = _weekly_impl

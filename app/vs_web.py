@@ -640,6 +640,7 @@ class WebServer:
                 return Resp(code, b'', ct, {'Cache-Control': 'no-store'}, file=(p, a_, b_, total))
             return jresp(BD.view(E, req.q('kind', ''), req.q('top', ''), int(req.q('off', '0') or 0), int(req.q('lim', '200') or 200), req.q('q', '')))
         d = req.json() or {}; a = d.get('a')
+        if d.get('a') == 'weekly': return jresp(BD.weekly_set(E, bool(d.get('on'))))
         if a == 'start': return jresp(BD.start(E, d.get('left'), d.get('right')))
         if a == 'open_report': return jresp(BD.open_report(E, d.get('id') or 0))
         if a == 'verify': return jresp(BD.verify(E))

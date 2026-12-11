@@ -324,7 +324,7 @@ def view(E, kind='', top='', off=0, lim=200, q=''):
         return out
     if 'pct_n_c' not in R or 'conv' not in R.get('tot', {}): _summ(R)
     out.update({k: R.get(k) for k in ('left', 'right', 't', 'sec', 'nl', 'nr', 'tot', 'pct_n', 'pct_b', 'pct_n_g', 'pct_b_g', 'pct_n_c', 'pct_n_d', 'vf', 'dur')}); out['top'] = R['top'][:300]
-    try: out['prev'] = prev_of(E, R); out['nrep'] = len(reports(E))
+    try: out['prev'] = prev_of(E, R); out['nrep'] = len(reports(E)); out['weekly'] = weekly(E)
     except Exception: pass
     rows = R['rows']
     if kind in KINDS: rows = [r for r in rows if r[2] == kind]
@@ -486,3 +486,51 @@ def _del_run(E, R, rows, D):
         D['msg'] = f'刪到一半出錯：{ex}'; E.log.err('🔁 兩邊比對刪檔')
     finally:
         D['run'] = False
+
+
+# ------------------------------------------------------------------ V0.7.27 每週自動比一次（預設關），結果有變才通知
+def weekly(E):
+    W = E.cfg.get('bdcmp_weekly') or {}
+    return {'on': bool(W.get('on')), 'left': W.get('left') or '', 'right': W.get('right') or '', 'last': W.get('last') or 0}
+
+
+def weekly_set(E, on):
+    J = _job(E); R = load_res(E) or {}
+    left = J.get('left') or R.get('left') or ''; right = J.get('right') or R.get('right') or ''
+    if on and not (left and right): return {'ok': False, 'message': '先比一次（選好左右兩邊），才知道每週要比哪兩邊'}
+    W = dict(E.cfg.get('bdcmp_weekly') or {}); W.update(on=bool(on), left=left, right=right); W.setdefault('last', time.time())
+    E.cfg.set('bdcmp_weekly', W); start_weekly(E)
+    return {'ok': True, 'message': (f'📅 每週自動比一次：{left} ↔ {right}（結果有變才通知）' if on else '每週自動比：關')}
+
+
+def start_weekly(E):
+    G = E.__dict__.setdefault('_bdcW', {})
+    G['E'] = E
+    if G.get('t') and G['t'].is_alive(): return
+
+    def loop():
+        while True:
+            time.sleep(1800); e = G.get('E')
+            try:
+                if e is None or getattr(e, 'alive', lambda: True)() is False: return
+                W = e.cfg.get('bdcmp_weekly') or {}
+                if not W.get('on') or time.time() - float(W.get('last') or 0) < 7 * 86400 or _job(e)['run']: continue
+                if not (os.path.isdir(W.get('left') or '') and os.path.isdir(W.get('right') or '')): continue
+                try:
+                    D_ = e.drive_busy() or {}                                     # 這兩顆硬碟有別的在讀寫：晚點再比
+                    if any(str(k)[:1].upper() in (W['left'][:1].upper(), W['right'][:1].upper()) for k in D_): continue
+                except Exception: pass
+                W = dict(W); W['last'] = time.time(); e.cfg.set('bdcmp_weekly', W)
+                before = (prev_of(e, {'left': W['left'], 'right': W['right'], 't': time.time() + 10}) or {}).get('pct_b')
+                if not start(e, W['left'], W['right']).get('ok'): continue
+                while _job(e)['run']: time.sleep(10)
+                R = load_res(e) or {}; now = R.get('pct_b')
+                if now is not None and before is not None and abs(now - before) >= 0.1:
+                    try:
+                        import vs_xfer; vs_xfer._event(e, 'bdcmp', f'🔁 每週比對：{os.path.basename(W["left"].rstrip(chr(92) + "/")) or W["left"]} 對上 {before}% → {now}%')
+                    except Exception: pass
+                e.log.w(f'🔁 每週自動比對：{before}% → {now}%')
+            except Exception:
+                try: e.log.err('🔁 每週自動比對')
+                except Exception: pass
+    G['t'] = threading.Thread(target=loop, name='BdWeekly', daemon=True); G['t'].start()
