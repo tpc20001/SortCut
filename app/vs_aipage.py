@@ -89,6 +89,7 @@ class AiPage(QWidget):
         for c_ in (1, 2, 3): self.ftree.header().setSectionResizeMode(c_, QHeaderView.ResizeToContents)
         self.ftree.itemExpanded.connect(self._fexp); self.ftree.itemClicked.connect(self._fpick); self.scope = None; self._ftsig = None
         sp = QSplitter(Qt.Horizontal); sp.addWidget(self.ftree); sp.addWidget(self.grid); sp.setStretchFactor(1, 1); sp.setSizes([300, 900]); v.addWidget(sp, 1)
+        self.grid.verticalScrollBar().valueChanged.connect(lambda v_: self.b_more.isVisible() and v_ >= self.grid.verticalScrollBar().maximum() - 200 and not getattr(self, '_moring', False) and (setattr(self, '_moring', True), self.b_more.click()))   # 捲到底自動再列
         self.b_more = QPushButton('⬇ 再多列 300 張'); self.b_more.setVisible(False); self.b_more.clicked.connect(lambda: self._list(len(((self.res.get('📷') or {}).get('rows')) or []))); v.addWidget(self.b_more)
         r = QHBoxLayout(); v.addLayout(r)
         for tx, fn in (('全選', self.grid.selectAll), ('全不選', self.grid.clearSelection)):
@@ -144,9 +145,16 @@ class AiPage(QWidget):
                 except Exception: pass
                 self.ppl.addItem(it)
         elif tag == 'list':
+            self._moring = False
             if not r.get('ok'): self.l_res.setText('✖ ' + str(r.get('message') or '')); return
             old = ((self.res.get('📷') or {}).get('rows') or []) if r.get('off') else []
             self.res = {'📷': {'rows': old + (r.get('rows') or []), 'n': r.get('n', 0), 'list': True}}; self.lastq = ''
+            if old and self.grid.count() == len(old):                          # 再多列：接在後面加，不整個重畫（捲動位置不跳）
+                R_ = self.res['📷']; i0 = self.grid.count()
+                for x in r.get('rows') or []:
+                    it = QListWidgetItem(os.path.basename(x['p'])); it.setData(Qt.UserRole, x); it.setToolTip(x['p']); self.grid.addItem(it)
+                self.b_more.setVisible(len(R_['rows']) < (R_.get('n') or 0)); self.l_res.setText(f"📷 全部照片：列出 {len(R_['rows']):,}／{R_.get('n', 0):,} 張（新拍的在前）　打字就開始找")
+                self._thgen = getattr(self, '_thgen', 0) + 1; self._thi = i0; QTimer.singleShot(0, lambda g=self._thgen: self._thumb_tick(g)); return
             self.mc.blockSignals(True); self.mc.clear(); self.mc.addItems(['📷']); self.mc.setVisible(False); self.mc.blockSignals(False); self._ms = 0; self._show()
         elif tag == 'froots':
             cur = self.scope; self.ftree.clear(); al = QTreeWidgetItem(['📷 全部']); al.setData(0, Qt.UserRole, ''); self.ftree.addTopLevelItem(al)
@@ -237,12 +245,20 @@ class AiPage(QWidget):
         else: self.l_res.setText((f"找「{self.lastq}」：" if self.lastq else '') + f"{len(rows)} 張" + (f"（滑桿藏掉 {n0 - len(rows)} 張）" if n0 > len(rows) else '') + f"（索引裡 {R.get('n', 0):,} 張・{self._ms} ms・{R.get('provider', '')}）" + (f"　{R['message']}" if R.get('message') else '') + '　雙擊打開、右鍵「找像這張的」')
         for x in rows:
             it = QListWidgetItem(f"{os.path.basename(x['p'])}" + (f"\n{x['s']:.3f}" if not R.get('list') else '') + (' ' + ''.join(c for c in x['why'] if c in '📁📅') if x.get('why') else '')); it.setData(Qt.UserRole, x); it.setToolTip(x['p'] + ('\n' + x['why'] if x.get('why') else ''))
-            try:
-                b = A.thumb(self.E, x['id'])
-                if b: pm = QPixmap(); pm.loadFromData(b); it.setIcon(QIcon(pm))
-            except Exception: pass
             self.grid.addItem(it)
-        self._selmsg()
+        self._selmsg(); self._thgen = getattr(self, '_thgen', 0) + 1; self._thi = 0; QTimer.singleShot(0, lambda g=self._thgen: self._thumb_tick(g))   # 縮圖一批一批補（6 萬張也不會卡）
+
+    def _thumb_tick(self, gen):
+        if gen != self._thgen: return
+        n = self.grid.count(); i0 = self._thi; i1 = min(n, i0 + 48)
+        if i0 >= n: return
+        its = [self.grid.item(i) for i in range(i0, i1)]
+        try: B = A.thumbs(self.E, [it.data(Qt.UserRole)['id'] for it in its])
+        except Exception: B = {}
+        for it in its:
+            b = B.get(it.data(Qt.UserRole)['id'])
+            if b: pm = QPixmap(); pm.loadFromData(b); it.setIcon(QIcon(pm))
+        self._thi = i1; QTimer.singleShot(15, lambda: self._thumb_tick(gen))
 
     def _selmsg(self):
         n = len(self.grid.selectedItems()); self.l_sel.setText(f'選了 {n} 張' if n else '先選照片（Ctrl／Shift 多選，或「全選」）'); self.b_cp.setEnabled(n > 0); self.b_mv.setEnabled(n > 0); self.b_jpg.setEnabled(n > 0)

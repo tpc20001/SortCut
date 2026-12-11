@@ -481,6 +481,15 @@ def thumb(E, iid):
     finally: c.close()
 
 
+def thumbs(E, ids):
+    """V0.7.29 一次讀好幾張縮圖（同一個連線，畫面一批一批補上去不卡）."""
+    p = adir(E) / 'ai_th.sqlite3'; ids = [int(i) for i in ids]
+    if not p.exists() or not ids: return {}
+    c = sqlite3.connect(f'file:{p}?mode=ro', uri=True, timeout=5)
+    try: return {r[0]: r[1] for r in c.execute(f"SELECT img, jpg FROM th WHERE img IN ({','.join('?' * len(ids))})", ids)}
+    finally: c.close()
+
+
 def path_of(E, iid):
     p = adir(E) / 'ai.sqlite3'
     if not p.exists(): return ''
