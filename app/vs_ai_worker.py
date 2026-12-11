@@ -8,7 +8,8 @@
 import sys, os, json, time, threading, sqlite3, io, traceback, string, base64, argparse
 from concurrent.futures import ThreadPoolExecutor
 
-IMG_EXT = ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff', '.jfif', '.heic', '.heif')
+RAW_EXT = ('.cr2', '.cr3', '.nef', '.arw', '.dng', '.raf', '.orf', '.rw2', '.pef', '.srw')
+IMG_EXT = ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff', '.jfif', '.heic', '.heif') + RAW_EXT
 SKIP_DIRS = {'$recycle.bin', 'system volume information', '.vsdata', '_vs_tmp', '_to_delete'}
 TH = 256
 _out_lock = threading.Lock()
@@ -67,7 +68,14 @@ CREATE TABLE IF NOT EXISTS t.fth(face INTEGER PRIMARY KEY, jpg BLOB);
 # ------------------------------------------------------------------ 圖片
 def load_image(path, want=768):
     """打開一張圖（JPEG 先用小倍率解，快很多）、照 EXIF 轉正 → (RGB 圖, 原圖寬, 原圖高)."""
-    im = Image.open(path); w0, h0 = im.size
+    if path.lower().endswith(RAW_EXT):                                         # V0.7.25 RAW：讀相機存在裡面的 JPEG 預覽（要 rawpy）
+        import rawpy
+        with rawpy.imread(path) as r_:
+            t_ = r_.extract_thumb()
+            im = Image.open(io.BytesIO(t_.data)) if t_.format == rawpy.ThumbFormat.JPEG else Image.fromarray(t_.data)
+            im.load()
+    else: im = Image.open(path)
+    w0, h0 = im.size
     try: im.draft('RGB', (want, want))
     except Exception: pass
     try: im = ImageOps.exif_transpose(im)

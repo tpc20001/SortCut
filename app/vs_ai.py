@@ -119,6 +119,8 @@ def _install(E):
                 _run(E, [str(py / 'python.exe'), str(gp), '--no-warn-script-location', '--disable-pip-version-check'], S, '裝 pip')
         say(3, '⬇ 安裝 onnxruntime-directml、numpy、pillow、tokenizers（約 250 MB）…')
         _run(E, [py_exe(E), '-m', 'pip', 'install', '--upgrade', '--no-warn-script-location', '--disable-pip-version-check', '--prefer-binary'] + PKGS, S, '安裝套件')
+        try: _run(E, [py_exe(E), '-m', 'pip', 'install', '--no-warn-script-location', '--disable-pip-version-check', '--prefer-binary', 'rawpy'], S, '安裝 RAW 讀取（rawpy，可以沒有）')
+        except Exception as ex: E.log.w(f'🧠 rawpy 沒裝起來（RAW 照片會跳過）：{ex}')
         say(4, '🔎 檢查…')
         r = subprocess.run([py_exe(E), '-c', 'import numpy, PIL, tokenizers, onnxruntime as o; print(o.__version__, ",".join(o.get_available_providers()))'],
                            capture_output=True, text=True, timeout=300, creationflags=NO_WINDOW)
