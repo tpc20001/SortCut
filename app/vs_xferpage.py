@@ -139,6 +139,32 @@ class DiskCard(QFrame):
 ST = {'run': ('▶ 傳送中', '#1e7d4a'), 'pause': ('⏸ 暫停', '#8a6d1f'), 'wait': ('⏳ 排隊', '#455a75'), 'done': ('✔ 好了', '#2f9bff'), 'stop': ('⏹ 停了', '#666'), 'fail': ('⚠ 有失敗', '#c62828')}
 
 
+class SpdChart(QWidget):
+    """V0.7.04 📈 這一筆的速度曲線（紅點＝硬碟塞住降速）."""
+
+    def __init__(self):
+        super().__init__(); self.S = []; self.setFixedHeight(34); self.hide()
+
+    def set(self, S):
+        self.S = S or []; self.setVisible(len(self.S) > 2)
+        if self.S: M = max(x[1] for x in self.S) or 1; self.setToolTip(f"速度：最高 {M} MB/s・平均 {sum(x[1] for x in self.S) / len(self.S):.0f} MB/s" + (f"・塞住降速 {sum(1 for x in self.S if x[3])} 次" if any(x[3] for x in self.S) else ''))
+        self.update()
+
+    def paintEvent(self, ev):
+        from PySide6.QtGui import QPainter, QPen
+        from PySide6.QtCore import QPointF
+        if len(self.S) < 3: return
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); W = self.width(); H = self.height(); M = max(x[1] for x in self.S) or 1
+        p.setPen(Qt.NoPen); p.setBrush(QColor(0, 0, 0, 40)); p.drawRoundedRect(self.rect(), 6, 6)
+        pts = [QPointF(i * (W - 4) / (len(self.S) - 1) + 2, H - 3 - (H - 6) * x[1] / M) for i, x in enumerate(self.S)]
+        p.setPen(QPen(QColor('#4dd68a'), 1.6))
+        for a, b in zip(pts, pts[1:]): p.drawLine(a, b)
+        p.setPen(Qt.NoPen); p.setBrush(QColor('#ff5252'))
+        for pt, x in zip(pts, self.S):
+            if x[3]: p.drawEllipse(pt, 2.2, 2.2)
+        p.setPen(QColor('#9aa4b2')); p.drawText(self.rect().adjusted(6, 1, -6, 0), Qt.AlignTop | Qt.AlignRight, f'最高 {M} MB/s'); p.end()
+
+
 class JobCard(QFrame):
     def __init__(self, page, jid):
         super().__init__(); self.page = page; self.jid = jid; self.setObjectName('xfj')
@@ -148,6 +174,7 @@ class JobCard(QFrame):
         self.rt.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred); self.pc = QLabel(); self.pc.setStyleSheet('font-size:22px;font-weight:800')
         h.addWidget(self.n); h.addWidget(self.st); h.addWidget(self.rt, 1); h.addWidget(self.pc)
         self.bar = QProgressBar(); self.bar.setRange(0, 1000); self.bar.setTextVisible(False); self.bar.setMaximumHeight(12); v.addWidget(self.bar)
+        self.chart = SpdChart(); v.addWidget(self.chart)
         self.l1 = QLabel(); self.l2 = QLabel(); self.l3 = QLabel()
         for w in (self.l1, self.l2, self.l3): w.setTextFormat(Qt.RichText); w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred); v.addWidget(w)
         self.l2.setStyleSheet('font-size:12px;color:#9aa4b2'); self.l3.setStyleSheet('font-size:12px;color:#9aa4b2')
@@ -183,7 +210,7 @@ class JobCard(QFrame):
         t = f"{_fb(j.get('done_b'))}／{_fb(j.get('total_b'))}{'＋（還在算）' if j.get('est_scan') else ''}　{j.get('done_n') or 0:,}／{j.get('total_n') or 0:,} 個" + (f"・跳過 {j['skip']:,}" if j.get('skip') else '')
         if j['state'] == 'run': t += f"　⚡ <b>{j['rate'] if j.get('rate') is not None else '—'} MB/s</b>　⏱ " + (f"還要 {_sec(j['eta'])}・{_fin(j['eta'])} 好" if j.get('eta') is not None else '算時間中…')
         elif j.get('el'): t += f'　花了 {_sec(j["el"])}'
-        self.l1.setText(t)
+        self.l1.setText(t); self.chart.set(j.get('spd'))
         self.l2.setText((f"💽 寫進硬碟 {j['lat'] if j.get('lat') is not None else '—'} ms・" + (f"限速 {j['lim']} MB/s" if j.get('lim') else '不限速') + (f"（上限 {j['cap']}）" if j.get('cap') else '')
                          + (f"・<b style='color:#f0ad4e'>{j['note']}</b>" if j.get('note') else '') + (f"　📄 {os.path.basename(j['cur'])}" if j.get('cur') else '')) if act else '')
         self.l2.setVisible(act); self.l3.setText(str(j.get('msg') or ''))

@@ -664,6 +664,21 @@ class _Pace:
         fo.flush(); t1 = time.time(); os.fsync(fo.fileno()); self.sync_took(time.time() - t1); self.since = 0
 
 
+def _spd(L):
+    """V0.7.04 📈 速度歷史：每 5 秒記一點（MB/s、寫進硬碟延遲 ms），最多 1 小時；超過就兩點併一點（整段都看得到）."""
+    now = time.time(); t0 = L.get('_st')
+    if t0 is None: L['_st'] = now; L['_sb'] = L.get('done_b', 0); return
+    if now - t0 < 5: return
+    S = L.setdefault('spd', []); S.append([round(now), round((L.get('done_b', 0) - L['_sb']) / (now - t0) / 1e6, 1), int(L.get('lat') or 0), 1 if L.get('note', '').startswith('硬碟塞住') else 0])
+    if len(S) > 720: L['spd'] = [[S[i][0], round((S[i][1] + S[i + 1][1]) / 2, 1), max(S[i][2], S[i + 1][2]), max(S[i][3], S[i + 1][3])] for i in range(0, len(S) - 1, 2)]
+    L['_st'] = now; L['_sb'] = L.get('done_b', 0)
+
+
+def _thin(S, n):
+    if len(S) <= n: return S
+    k = len(S) / n; return [S[int(i * k)] for i in range(n)]
+
+
 def _copy(src, dst, sz, L, pace):
     part = dst + '.sortcut_part'
     with open(src, 'rb') as fi, open(part, 'wb') as fo:
@@ -677,7 +692,7 @@ def _copy(src, dst, sz, L, pace):
                 if not buf: break
                 if time.time() - t_ > 2: L['note'] = f'來源讀很慢（{time.time() - t_:.1f} 秒）'
                 fo.write(buf); n = len(buf); L['done_b'] += n; L['cur_b'] = L.get('cur_b', 0) + n; pace.wrote(n)
-                L['hist'].append((time.time(), L['done_b']))
+                L['hist'].append((time.time(), L['done_b'])); _spd(L)
                 if pace.due(): pace.sync(fo)
             pace.sync(fo)
     st = os.stat(src)
@@ -804,7 +819,7 @@ def _run(E, J, L):
             if not _wait(L) or not _yield(E, J, L, pace): break
             src, dst, sz = it; L['cur'] = src; L['cur_sz'] = sz; L['cur_b'] = 0
             now = time.time()
-            if now - last_h > 0.5: L['hist'].append((now, L['done_b'])); last_h = now
+            if now - last_h > 0.5: L['hist'].append((now, L['done_b'])); last_h = now; _spd(L)
             try:
                 D.mk(os.path.dirname(dst)); have = D.size(dst)
                 if same_disk and have is None:
@@ -859,7 +874,7 @@ def _run(E, J, L):
         if final[0] == 'fail': _event(E, 'fail', f'⚠ 穩定搬檔第 {jid} 筆有失敗：{final[1]}')
         RC.close(); L['stop'] = True; L['run'] = False; L['pause'] = False; L['cur'] = ''; L['msg'] = final[1]; L['t1'] = time.time(); L['scan'] = False
         _set_state(E, jid, *final, res={'skip': L.get('skip', 0), 'nren': L.get('nren', 0), 'ren': L.get('ren', [])[:50], 'fail': (L.get('fail') or [])[:200],
-                                        'done_n': L.get('done_n', 0), 'done_b': L.get('done_b', 0), 'total_b': L.get('total_b', 0), 'total_n': L.get('total_n', 0), 'el': round(time.time() - L['t0'])})
+                                        'done_n': L.get('done_n', 0), 'done_b': L.get('done_b', 0), 'total_b': L.get('total_b', 0), 'total_n': L.get('total_n', 0), 'el': round(time.time() - L['t0']), 'spd': _thin(L.get('spd') or [], 240)})
 
 
 def _sample():
@@ -913,7 +928,7 @@ def view(E):
         v.pop('res', None); v.pop('pairs', None); v['nsrc'] = len(j['src']); v['src'] = j['src'][:5]   # V0.6.94 一對一對的可能上萬個
         if not L and RS:
             for k in ('skip', 'done_n', 'done_b', 'total_b', 'total_n', 'el'): v[k] = RS.get(k, 0)
-        v['csv'] = os.path.exists(_csv_path(E, j['id']))
+        v['csv'] = os.path.exists(_csv_path(E, j['id'])); v['spd'] = _thin(L.get('spd') or RS.get('spd') or [], 240)
         tb = max(L.get('total_b') or 0, es.get('b') or 0); tn = max(L.get('total_n') or 0, es.get('n') or 0)
         v['total_b'] = tb; v['total_n'] = tn; v['est_scan'] = bool(es.get('scan')) and bool(L.get('scan', True))
         done = L.get('done_b') or 0
