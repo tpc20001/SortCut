@@ -1365,14 +1365,14 @@ async function tIg(){const tb=$('#tb');let T=null,ST=null,ACC=null,CUR=null,FL=n
   const kdBtns=()=>{const k=KD();return `<button class="pill${k.img?' acc':''}" data-kd="img">🖼 圖片</button><button class="pill${k.vid?' acc':''}" data-kd="vid">🎞 影片</button>`};
   tb.innerHTML=`<div id="igTop"></div><div id="igJob"></div><div id="igPlan"></div><div id="igBody"></div>`;
   async function state(){ST=await api('/api/ig',undefined,{quiet:1}).catch(()=>null);if(!ST||!$('#igTop'))return false;const J=ST.job||{};
-    const setOpen=LS.get('igSet',null)??!ST.dest;
-    $('#igTop').innerHTML=`<div class="row" style="gap:6px;flex-wrap:wrap;margin:4px 0"><span class="mu" style="font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis">${ST.dest?'📁 '+esc(ST.dest):'還沒選目的地'}</span><span class="grow"></span>${J.can_undo&&!J.run?'<button class="pill" data-undo title="把上一次整理的全部搬回原本的位置">↩ 復原上一次</button>':''}<button class="pill${setOpen?' acc':''}" data-set>🛠 設定・掃描</button></div>
+    const setOpen=LS.get('igSet',null)??!ST.dest;const tsig=JSON.stringify([ST.dest,setOpen,J.can_undo,J.run]);   // V0.7.42 沒變就不重畫（不然輸入框、選單一直被洗掉）
+    if(tsig!==$('#igTop').dataset.sig){$('#igTop').dataset.sig=tsig;$('#igTop').innerHTML=`<div class="row" style="gap:6px;flex-wrap:wrap;margin:4px 0"><span class="mu" style="font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis">${ST.dest?'📁 '+esc(ST.dest):'還沒選目的地'}</span><span class="grow"></span>${J.can_undo&&!J.run?'<button class="pill" data-undo title="把上一次整理的全部搬回原本的位置">↩ 復原上一次</button>':''}<button class="pill${setOpen?' acc':''}" data-set>🛠 設定・掃描</button></div>
       <div id="igSet" style="display:${setOpen?'block':'none'};border:1px solid var(--vline);border-radius:12px;padding:8px;margin:4px 0">
         <div class="mu" style="font-size:12px;margin-bottom:4px">把各顆硬碟裡 IG 下載的照片、影片（YTDown、RPOSTY 的檔名）收進同一個資料夾：每個帳號一個資料夾、裡面再分年份；檔名改成「2026-11-21 19.15.07 帳號 代碼 06.jpg」。直接移動，每一筆都有紀錄、可以一鍵復原；一模一樣的重複檔放進「_重複」，不會刪。</div>
-        <div class="row" style="gap:6px;margin:6px 0"><span style="white-space:nowrap">① 收到哪：</span><input id="igDest" class="ssearch grow" placeholder="例如 N:\\IG" value="${esc(ST.dest||'')}" style="min-width:0"><button class="pill" data-dsave>存</button></div>
+        <div class="row" style="gap:6px;margin:6px 0"><span style="white-space:nowrap">① 收到哪：</span><input id="igDest" class="ssearch grow" placeholder="按右邊「📁 選」一層一層點" value="${esc(ST.dest||'')}" style="min-width:0"><button class="pill acc" data-dpick>📁 選</button><button class="pill" data-dsave>存</button></div>
         <div style="margin:6px 0">② 要掃哪幾顆：<span id="igDr" class="row" style="gap:6px;flex-wrap:wrap;display:inline-flex"><span class="mu">讀取中…</span></span></div>
         <div class="row" style="gap:6px"><button class="pill acc" data-scan ${J.run?'disabled':''}>🔍 ③ 掃描（先看會怎麼搬，還不會動）</button></div></div>`;
-    if(setOpen)drives();
+    if(setOpen)drives()}
     const jk=JSON.stringify([J.run,J.stage,J.msg,J.done,J.found]);if(jk!==lastJ){lastJ=jk;
       $('#igJob').innerHTML=J.run?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;margin:4px 0;padding:8px">${J.stage==='scan'?`🔍 掃描中：看過 ${N(J.done)} 個檔、找到 ${N(J.found)} 個 IG 檔`:`${J.stage==='undo'?'↩ 復原中':'📥 整理中'} ${N(J.done)}／${N(J.total)}`}<div class="mu" style="font-size:11px;word-break:break-all">${esc(J.cur||'')}</div>${J.total?`<div class="pg" style="margin-top:5px"><i style="width:${Math.round(100*J.done/Math.max(1,J.total))}%"></i></div>`:''}<button class="pill" data-stop style="margin-top:6px">⏹ 停</button></div>`
         :(J.msg&&J.stage!=='plan'?`<div class="mu" style="margin:4px 0">${esc(J.msg)}${J.res&&J.res.errs&&J.res.errs.length?`<details><summary>${J.res.errs.length} 個問題</summary>${J.res.errs.map(e=>`<div>${esc(e)}</div>`).join('')}</details>`:''}</div>`:'');
@@ -1441,12 +1441,27 @@ async function tIg(){const tb=$('#tb');let T=null,ST=null,ACC=null,CUR=null,FL=n
     m.onclick=async e=>{const b=e.target.closest('[data-ml]');if(b){await post({a:'lv',u,g:b.dataset.ml},1);a.g=b.dataset.ml;close();return CUR?drawAcc(a.g):drawAccs()}
       if(e.target.closest('[data-mn]')){close();const v=lvs();for(const z of v){const n=prompt(`${z.k} 級叫什麼？（例如 S＝家人朋友）`,z.name);if(n===null)break;if(n.trim()&&n.trim()!==z.name){await post({a:'lvname',k:z.k,name:n.trim()},1);z.name=n.trim()}}return CUR?drawAcc():drawAccs()}
       if(e.target.closest('[data-mx]'))close()}}
+  async function dpick(){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:9000;background:#0009;display:flex;align-items:flex-end;justify-content:center';   // V0.7.42 一層一層點電腦的資料夾
+    d.innerHTML=`<div style="background:var(--panel,#1b1f27);border:1px solid var(--line,#3a414d);border-radius:16px 16px 0 0;width:min(640px,100%);max-height:82vh;display:flex;flex-direction:column;padding:10px">
+      <div class="row" style="gap:6px"><b class="grow">📁 收到哪個資料夾</b><button class="pill" data-x>✕</button></div><div id="dpP" class="mu" style="font-size:12px;margin:6px 0;word-break:break-all"></div>
+      <div id="dpL" style="overflow:auto;flex:1;min-height:120px"></div>
+      <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill" data-up>⬆ 上一層</button><button class="pill" data-mk>＋ 新資料夾</button><span class="grow"></span><button class="pill acc" data-ok>✔ 就是這裡</button></div></div>`;
+    document.body.appendChild(d);const close=layer(d);let P='';
+    const go=async(p,first)=>{const r=await api(U('/api/ig',{a:'dirs',p}),undefined,{quiet:1}).catch(()=>null);if(!r||!r.ok){if(first&&p)return go('');toast((r&&r.message)||'讀不到');return}P=r.path;d._up=r.up;
+      $('#dpP',d).textContent=P||'選一顆硬碟';$('[data-ok]',d).disabled=!P;$('[data-mk]',d).disabled=!P;$('[data-up]',d).disabled=r.up==null;
+      $('#dpL',d).innerHTML=(r.dirs||[]).map(x=>`<button class="pill" data-dp="${esc(x.p)}" style="display:block;width:100%;text-align:left;margin:3px 0;font-weight:500">📁 ${esc(x.n)}</button>`).join('')||'<div class="mu" style="padding:10px">（這裡沒有子資料夾）</div>'};
+    d.onclick=async e=>{if(e.target===d||e.target.closest('[data-x]'))return close();const b=e.target.closest('[data-dp]');if(b)return go(b.dataset.dp);
+      if(e.target.closest('[data-up]'))return go(d._up||'');
+      if(e.target.closest('[data-mk]')){const n=prompt('新資料夾叫什麼？（例如 IG）','IG');if(!n)return;const r=await post({a:'mkdir',p:P,name:n});if(r.ok)go(r.path);return}
+      if(e.target.closest('[data-ok]')){$('#igDest').value=P;close();const r=await post({a:'setup',dest:P});if(r.ok){toast('✔ 收到 '+P);accs(true);state()}}};
+    const cur=$('#igDest').value.trim();go(cur||'',true)}
   let lp=null,lpXY=null;tb.addEventListener('pointerdown',e=>{const c=e.target.closest('[data-u]');if(!c)return;lpXY=[e.clientX,e.clientY];lp=setTimeout(()=>{lp='L';try{navigator.vibrate&&navigator.vibrate(30)}catch(_){}lvMenu(c.dataset.u,lpXY[0],lpXY[1])},550)});
   tb.addEventListener('pointermove',e=>{if(lp&&lp!=='L'&&lpXY&&Math.hypot(e.clientX-lpXY[0],e.clientY-lpXY[1])>10){clearTimeout(lp);lp=null}});
   ['pointerup','pointercancel'].forEach(t=>tb.addEventListener(t,()=>{if(lp&&lp!=='L'){clearTimeout(lp);lp=null}}));tb.addEventListener('contextmenu',e=>{if(e.target.closest('[data-u]'))e.preventDefault()});
-  tb.onclick=async e=>{const b=e.target.closest('[data-set],[data-dsave],[data-scan],[data-run],[data-stop],[data-undo],[data-lf],[data-kd],[data-u],[data-back],[data-fi],[data-setlv],[data-of]');if(!b)return;const D=b.dataset;
+  tb.onclick=async e=>{const b=e.target.closest('[data-set],[data-dpick],[data-dsave],[data-scan],[data-run],[data-stop],[data-undo],[data-lf],[data-kd],[data-u],[data-back],[data-fi],[data-setlv],[data-of]');if(!b)return;const D=b.dataset;
     if(D.u!=null){if(lp==='L'){lp=null;return}return openAcc(D.u)}
     if(D.set!=null){LS.set('igSet',$('#igSet').style.display==='none');return state()}
+    if(D.dpick!=null)return dpick();
     if(D.dsave!=null){const r=await post({a:'setup',dest:$('#igDest').value});if(r.ok){toast('✔ 存好了');accs(true);state()}return}
     if(D.scan!=null){const cb=[...document.querySelectorAll('[data-root]')];if(cb.length)await post({a:'setup',dest:$('#igDest').value,roots:cb.filter(x=>x.checked).map(x=>x.dataset.root)},1);const r=await post({a:'scan'});if(r.ok){lastJ='';LS.set('igSet',false)}return state()}
     if(D.run!=null){if(!confirm('開始整理：把上面這些檔直接移動到目的地（每個帳號一個資料夾、分年份、改檔名）。\n每一筆都有紀錄，可以按「↩ 復原上一次」全部搬回去。\n\n要開始嗎？'))return;await post({a:'run'});lastJ='';return state()}

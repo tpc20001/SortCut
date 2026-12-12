@@ -707,6 +707,7 @@ class WebServer:
                     H['Content-Disposition'] = "attachment; filename*=UTF-8''" + _qt(os.path.basename(p))
                 return Resp(code, b'', ct, H, file=(p, a_, b_, total))
             if a == 'drives': return jresp({'ok': True, 'rows': IG.drives(E)})
+            if a == 'dirs': return jresp(IG.subdirs(E, req.q('p', '')))
             if a == 'plan': return jresp(IG.plan_view(E))
             if a == 'acc': return jresp(IG.accounts(E, bool(req.q('force'))))
             if a == 'files': return jresp(IG.files(E, req.q('u', '')))
@@ -721,6 +722,7 @@ class WebServer:
         if a == 'lvname': return jresp(IG.set_level_name(E, d.get('k') or '', d.get('name') or ''))
         if a == 'cover': return jresp(IG.set_cover(E, d.get('u') or '', d.get('r') or ''))
         if a == 'open': return jresp(IG.open_folder(E, d.get('u') or ''))
+        if a == 'mkdir': return jresp(IG.mkdir(E, d.get('p') or '', d.get('name') or ''))
         return jresp({'ok': False, 'message': '不懂'})
 
     def api_ai(self, req):

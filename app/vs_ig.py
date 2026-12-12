@@ -122,6 +122,30 @@ def drives(E):
     return out
 
 
+def subdirs(E, path=''):
+    """V0.7.42 手機選資料夾：空的＝列出每顆硬碟；不然列出這一層的子資料夾."""
+    if not path: return {'ok': True, 'path': '', 'up': None, 'dirs': [{'p': d['p'], 'n': d['p'] + (' ' + d['label'] if d['label'] else '')} for d in drives(E)]}
+    path = os.path.abspath(path)
+    if not os.path.isdir(path): return {'ok': False, 'message': '這個資料夾不在'}
+    L = []
+    try:
+        for e in os.scandir(path):
+            try:
+                if e.is_dir(follow_symlinks=False) and not e.name.startswith(('$', '.')) and e.name.lower() not in SKIP: L.append({'p': e.path, 'n': e.name})
+            except Exception: pass
+    except Exception as ex: return {'ok': False, 'message': str(ex)}
+    L.sort(key=lambda x: x['n'].lower()); up = os.path.dirname(path)
+    return {'ok': True, 'path': path, 'up': '' if up == path else up, 'dirs': L[:2000]}
+
+
+def mkdir(E, path, name):
+    name = (name or '').strip()
+    if not name or any(c in name for c in '\\/:*?"<>|'): return {'ok': False, 'message': '資料夾名稱不能有 \\ / : * ? " < > |'}
+    p = os.path.join(path, name)
+    try: os.makedirs(p, exist_ok=True); return {'ok': True, 'path': p}
+    except Exception as ex: return {'ok': False, 'message': str(ex)}
+
+
 def setup(E, dest=None, roots=None):
     c = _cfg(E)
     if dest is not None:
