@@ -290,10 +290,48 @@ function closeAll(){if(!BK.length)return Promise.resolve();const n=BK.length;con
 // ---------------------------------------------------------------- 登入
 async function boot(){
   if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{})}
-  let h={};try{h=await api('/api/hello',undefined,{quiet:true})}catch(e){$('#app').innerHTML='<div class="login"><div class="panel"><h2>連不到電腦</h2><p class="mu">確認手機的 Tailscale 開著、電腦上的 SortCut 開著，再重新整理。</p><button class="pill acc" onclick="location.reload()">重試</button></div></div>';return}
+  let h={};try{const ac=new AbortController();setTimeout(()=>ac.abort(),9000);const r=await fetch('/api/hello',{headers:{'X-VS-Token':TOK},credentials:'same-origin',cache:'no-store',signal:ac.signal});if(r.status>=500)return offline('down');h=await r.json().catch(()=>({}))}catch(e){return offline()}   // V0.7.41 連不到：喚醒畫面（請 1060 的 TikLive 叫醒這台）
   if(!h.authed)return showLogin(h);
   shell();roBadge(!!h.ro);   // V0.4.30
 }
+// ================================================================ V0.7.41 ⏰ 這台電腦睡著／關機：請 1060（一直開著）的 TikLive 用網路喚醒（跟 ComfyRemote 同一套；1060 的網址和網頁密碼只存在這支手機）
+const W60=()=>LS.get('w1060',{u:'',pw:''});let WAKE=null,OFFK='';
+async function w60(path,body){const c=W60(),u=(c.u||'').replace(/\/+$/,'');const ac=new AbortController(),t=setTimeout(()=>ac.abort(),10000);
+  try{const o={credentials:'include',signal:ac.signal,headers:{'X-TLM-PW':c.pw}};if(body!==undefined){o.method='POST';o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}
+    let r=await fetch(u+path,o);
+    if(r.status===401&&path!=='/login'){const L=await fetch(u+'/login',{method:'POST',credentials:'include',signal:ac.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({pw:c.pw})});
+      if(!L.ok){const j=await L.json().catch(()=>({}));return {ok:false,message:L.status===429?'1060 密碼錯太多次，5 分鐘後再試':(j.message||'1060 的網頁密碼不對')}}
+      r=await fetch(u+path,o)}
+    if(r.status===404)return {ok:false,nf:true,message:'1060 沒有這個功能（TikLive 版本太舊？）'};
+    return await r.json().catch(()=>({ok:false,message:'1060 回的不是預期的資料（網址對嗎？）'}))}
+  catch(e){return {ok:false,net:true,message:/^http:/i.test(u)?'1060 的網址要用 https（Tailscale 的 ts.net 網址）':'1060 也連不到（手機 Tailscale 沒開？1060 的 TikLive 沒開？）'}}
+  finally{clearTimeout(t)}}
+function offline(kind){if(kind)OFFK=kind;kind=OFFK;const dn=kind==='down',c=W60(),last=LS.get('w60t',0),ago=last?Math.round((Date.now()-last)/60000):null;
+  $('#app').innerHTML=`<div class="login"><div class="panel" style="max-width:520px;margin:30px auto;text-align:center">
+    <div style="font-size:40px">${dn?'🔌':'😴'}</div><h2 style="margin:6px 0">${dn?'電腦開著，但 SortCut 沒開':'連不到電腦'}</h2><p class="mu">${dn?'電腦有回應（Tailscale 通），只是 SortCut 關掉了：到電腦上打開它，或用下面「🔁 重開電腦」（SortCut 設成開機自動執行的話會自己起來）':'電腦沒開機或睡著了（或手機的 Tailscale 沒開）'}</p>
+    ${c.u?`<div id="wks" class="mu" style="margin-top:12px;text-align:left;line-height:1.7">① 電腦有沒有開：？<br>② SortCut：連不到</div><button class="pill" id="wkc" style="margin-top:8px">🔍 問 1060：電腦有沒有開</button><br><button class="pill acc" id="wk" style="margin-top:12px;padding:11px 20px;font-size:15px">⏰ 喚醒電腦（透過 1060）</button><br><button class="pill" id="wkb" style="margin-top:8px;display:none">🔁 重開電腦（透過 1060）</button><div id="wkm" class="mu" style="margin-top:8px">${ago!=null?`上次喚醒：${ago<1?'剛剛':ago+' 分鐘前'}`:''}</div>`:''}
+    <details ${c.u?'':'open'} style="margin-top:14px;text-align:left"><summary class="mu">⚙ 1060 設定${c.u?'':'（要先填才能喚醒）'}</summary>
+      <div class="mu" style="margin:8px 0 4px">1060 的網址（TikLive 的手機網址，https 的 ts.net 網址）</div><input id="w6u" style="width:100%" placeholder="https://desktop-xxxx.tailxxxx.ts.net/" value="${esc(c.u)}">
+      <div class="mu" style="margin:8px 0 4px">1060 的網頁密碼（TikLive「🔑 網頁密碼」那組，只存在這支手機）</div><input id="w6p" type="password" style="width:100%" value="${esc(c.pw)}">
+      <button class="pill acc" id="w6s" style="margin-top:8px">儲存</button></details>
+    <button class="pill" id="wkr" style="margin-top:14px">🔄 再連一次</button></div></div>`;
+  $('#w6s').onclick=()=>{LS.set('w1060',{u:$('#w6u').value.trim(),pw:$('#w6p').value});toast('存好了');offline()};
+  $('#wkr').onclick=()=>{$('#app').innerHTML='<div class="login"><div class="mu">連線中…</div></div>';boot()};
+  if(dn&&$('#wkb')){$('#wkb').style.display='';const e=$('#wks');if(e)e.innerHTML='① 電腦：✔ 開著（Tailscale 有回應）<br>② SortCut：✖ 沒開'}
+  if($('#wk'))$('#wk').onclick=()=>wakeGo('wake');if($('#wkc'))$('#wkc').onclick=w60Check;if($('#wkb'))$('#wkb').onclick=()=>{if(confirm('電腦開著但 SortCut 沒回應：請 1060 叫這台電腦重新開機？'))wakeGo('reboot')};if(WAKE)wakeShow()}
+async function w60Check(){const e=$('#wks'),b=$('#wkc');if(b)b.disabled=true;e.innerHTML='① 電腦有沒有開：問 1060 中…<br>② SortCut：連不到';const j=await w60('/api/pc/helper/live');if(b)b.disabled=false;
+  if(!j.ok)return e.innerHTML='① 電腦有沒有開：✖ '+esc(j.message||'問不到')+'<br>② SortCut：連不到';
+  if(j.set===false)return e.innerHTML='① 1060 還沒設定幫手電腦：TikLive → 工具 → 🤝 幫手電腦';
+  if(j.awake){e.innerHTML='① 電腦：✔ 開著<br>② SortCut：✖ 沒回應（可能沒開或當掉）→ 到電腦上打開 SortCut，不行再「🔁 重開電腦」';$('#wkb').style.display=''}
+  else e.innerHTML='① 電腦：😴 睡著或沒開機 → 按「⏰ 喚醒電腦」'}
+function wakeShow(){const b=WAKE&&WAKE.rb?$('#wkb'):$('#wk'),m=$('#wkm');if(!b||!WAKE)return;const s=Math.round((Date.now()-WAKE.t0)/1000);b.disabled=true;b.textContent=`${WAKE.rb?'重開中':'喚醒中'}… ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;if(m)m.textContent=WAKE.msg||''}
+async function wakeGo(k){if(WAKE)return;const r=await w60('/api/pc/helper/'+k,{pw:W60().pw});const m=$('#wkm');
+  if(!r.ok){if(m)m.textContent='✖ '+(r.message||'叫不起來');return}
+  LS.set('w60t',Date.now());WAKE={t0:Date.now(),msg:r.message||(k==='reboot'?'叫電腦重開機了':'喚醒封包送出去了'),awake:false,rb:k==='reboot'};wakeShow();const tk=setInterval(wakeShow,1000);
+  WAKE.iv=setInterval(async()=>{const w=WAKE;if(!w)return;
+    if(Date.now()-w.t0>(w.rb?300000:180000)){clearInterval(w.iv);clearInterval(tk);WAKE=null;offline();const m=$('#wkm');if(m)m.textContent='叫不醒：電腦可能是關機（不是睡眠）、沒插網路線，或 BIOS 的網路喚醒沒開';return}
+    if(!w.awake){const j=await w60('/api/pc/helper/live');if(j&&j.set===false)w.msg='1060 還沒設定幫手電腦：TikLive → 工具 → 🤝 幫手電腦';else if(j&&j.awake){w.awake=true;w.msg='電腦醒了，等 SortCut 起來…'}else w.msg=(j&&j.net)?j.message:'還在睡…（開機大約 30 秒～2 分鐘）';if(!w.awake)return}
+    try{const r=await fetch('/api/hello',{headers:{'X-VS-Token':TOK},cache:'no-store'});if(r.ok){clearInterval(w.iv);clearInterval(tk);WAKE=null;toast('✔ 電腦醒了');boot()}}catch(e){}},5000)}
 function showLogin(h){
   $('#app').innerHTML=`<div class="login"><div class="logo" style="justify-content:center;font-size:22px"><img src="icon-192.png" alt="" style="width:40px;height:40px;border-radius:11px">SortCut</div><div class="mu" style="margin-top:6px">影片初剪整理　手機遙控　V${esc(VER)}</div>
   <div class="panel" style="margin-top:18px">${h&&h.pin_set===false?'<p class="mu">電腦上還沒設定 PIN：到 SortCut 的 設定 → 📱 手機網頁 設一個。</p>':''}

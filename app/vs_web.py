@@ -552,8 +552,10 @@ class WebServer:
         js = ("const V='vs-%s';self.addEventListener('install',e=>self.skipWaiting());"
               "self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(K=>Promise.all(K.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));"
               "self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.pathname.startsWith('/api/')||u.pathname.startsWith('/fc/api/'))return;"
-              "e.respondWith(fetch(e.request).then(r=>{if(r.ok&&(u.pathname==='/'||u.pathname.endsWith('.png'))){const c=r.clone();caches.open(V).then(x=>x.put(e.request,c));}return r;})"
-              ".catch(()=>caches.match(e.request).then(r=>r||new Response('<h3 style=\"font-family:sans-serif;color:#ccc;background:#0b0f14\">連不到電腦（Tailscale 有開嗎？電腦開著嗎？）</h3>',{headers:{'Content-Type':'text/html; charset=utf-8'}}))));});") % self.version
+              "const nav=e.request.mode==='navigate'||u.pathname==='/';"
+              "e.respondWith(fetch(e.request).then(r=>{if(r.ok&&(u.pathname==='/'||u.pathname.endsWith('.png'))){const c=r.clone();caches.open(V).then(x=>x.put(nav?'/':e.request,c));}"
+              "if(nav&&r.status>=500)return caches.match('/',{ignoreSearch:true}).then(c=>c||r);return r;})"   # V0.7.41 電腦開著但 SortCut 關了（Tailscale 回 502）：也用手機存的頁面，才看得到喚醒畫面
+              ".catch(()=>caches.match(nav?'/':e.request,{ignoreSearch:true}).then(r=>r||new Response('<h3 style=\"font-family:sans-serif;color:#ccc;background:#0b0f14\">連不到電腦（Tailscale 有開嗎？電腦開著嗎？）</h3>',{headers:{'Content-Type':'text/html; charset=utf-8'}}))));});") % self.version
         return Resp(200, js.encode('utf-8'), 'application/javascript; charset=utf-8', {'Service-Worker-Allowed': '/'})
 
     def page(self):
