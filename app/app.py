@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.39'
+APP_VERSION = '0.7.40'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -8793,6 +8793,7 @@ class NavList(QListWidget):
               ('設定與說明', '#9aa5b3', [(3, '設定：SortCut', '⚙'), (62, '設定：整理（FileCompare）', '🔧'), (33, '設定：HotZone', '🔥'), (5, '版本與更新', '⟳'),
                                      (8, '使用說明', '📖'), (64, '說明：整理', '📖'), (35, '說明：HotZone', '❓'), (4, 'LOG', '📜'), (63, 'LOG：整理', '📜'), (34, 'LOG：HotZone', '📜')])]
     ADV = [('🧠 AI', [(79, 'AI 找照片', '🧠', '打「聖誕節」「狗狗」就找到照片、以圖搜圖、一次分類（自己電腦跑，不上傳）')]),
+           ('📥 照片整理', [(80, 'IG 整理', '📥', '各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級')]),
            ('🚛 搬檔與比對', [(77, '穩定搬檔', '🚛', '排隊、不卡硬碟：一筆一筆排，同一顆硬碟一次一筆、不同硬碟同時傳'), (76, '兩邊比對', '🔁', '舊資料包 vs 硬碟：幾 % 已經有了、抽查內容、比影片長度'),
                               (73, '多步搬硬碟（D⇄H）', '🚚', '照順序搬：選的 → C、剩下 → B、B 原本的 → A'), (15, '整顆搬到另一顆', '📦', '整顆硬碟搬到另一顆，預覽圖、紀錄跟著走')]),
            ('🧪 新功能', [(16, '新功能工具箱', '🧰', '每個新功能一張卡：亮的一按就用、暗的一按先打開'), (7, '實驗工作區', '🧪', '所有實驗功能的開關')])]   # V0.7.17 🧩 進階功能：新功能不擠在左邊選單
@@ -9383,6 +9384,10 @@ class Main(QMainWindow):
             import vs_aipage as AIP; self.aip = AIP.AiPage(self, ENG)
         except Exception: ENG.log.err('🧠 AI 找照片頁'); self.aip = QLabel('🧠 AI 找照片載入失敗（LOG 有原因）')
         self.stack.addWidget(self.aip)                                                    # 第 25 個：🧠 AI 找照片（V0.7.18）
+        try:
+            import vs_igpage as IGP; self.igp = IGP.IgPage(self, ENG)
+        except Exception: ENG.log.err('📥 IG 整理頁'); self.igp = QLabel('📥 IG 整理載入失敗（LOG 有原因）')
+        self.stack.addWidget(self.igp)                                                    # 第 26 個：📥 IG 整理（V0.7.40）
         self.stack.setMinimumWidth(420); self.stat.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.nav.setCurrentRow(0)
         self.b_bg.clicked.connect(lambda: self.nav.setCurrentRow(2)); self.b_hide.clicked.connect(self.to_tray); self.b_perf.toggled.connect(self.perf)
@@ -10313,6 +10318,14 @@ class Main(QMainWindow):
         if i in NavList.ADV_PAGES and self.nav.currentRow() != i:
             try: it_ = self.nav._items.get(78); self.nav.blockSignals(True); QListWidget.setCurrentItem(self.nav, it_); self.nav.blockSignals(False); self.nav._page = i
             except Exception: pass
+        if i == 80 and hasattr(self, 'igp'):                                     # V0.7.40 📥 IG 整理
+            self.stack.setCurrentIndex(self.stack.indexOf(self.igp))
+            if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
+            if self._cover_ready: ENG.cfg.set('last_page', int(i))
+            try: self.ptitle.setText('📥 IG 整理')
+            except Exception: pass
+            if hasattr(self.igp, 'refresh'): self.igp.refresh(True)
+            return
         if i == 79 and hasattr(self, 'aip'):                                     # V0.7.18 🧠 AI 找照片
             self.stack.setCurrentIndex(25)
             if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)

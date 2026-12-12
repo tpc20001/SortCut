@@ -680,6 +680,47 @@ class WebServer:
         if a == 'ctl': return jresp(XF.ctl(E, d.get('id'), d.get('op')))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
 
+    def api_ig(self, req):
+        """V0.7.40 📥 IG 整理：GET state|drives|plan|acc|files|f（看檔，支援 Range）；POST setup|scan|run|undo|stop|lv|lvname|cover|open."""
+        import vs_ig as IG
+        E = self.E()
+        if req.method == 'GET':
+            a = req.q('a')
+            if a == 'f':
+                p = IG.file_path(E, req.q('r', ''))
+                if not p: return Resp(404, b'', 'text/plain')
+                total = os.path.getsize(p); a_, b_ = 0, total - 1; code = 200
+                m = re.match(r'bytes=(\d*)-(\d*)', req.headers.get('range') or '')
+                if m:
+                    if m.group(1): a_ = int(m.group(1)); b_ = int(m.group(2)) if m.group(2) else total - 1
+                    elif m.group(2): a_ = max(0, total - int(m.group(2)))
+                    b_ = min(b_, total - 1)
+                    if a_ > b_: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
+                    code = 206
+                import mimetypes
+                ct = CT.get(Path(p).suffix.lower()) or mimetypes.guess_type(p)[0] or ('image/heic' if p.lower().endswith('.heic') else 'application/octet-stream')
+                H = {'Cache-Control': 'private, max-age=86400'}
+                if req.q('dl'):
+                    from urllib.parse import quote as _qt
+                    H['Content-Disposition'] = "attachment; filename*=UTF-8''" + _qt(os.path.basename(p))
+                return Resp(code, b'', ct, H, file=(p, a_, b_, total))
+            if a == 'drives': return jresp({'ok': True, 'rows': IG.drives(E)})
+            if a == 'plan': return jresp(IG.plan_view(E))
+            if a == 'acc': return jresp(IG.accounts(E, bool(req.q('force'))))
+            if a == 'files': return jresp(IG.files(E, req.q('u', '')))
+            return jresp(IG.state(E))
+        d = req.json() or {}; a = d.get('a')
+        if a == 'setup': return jresp(IG.setup(E, d.get('dest'), d.get('roots')))
+        if a == 'scan': return jresp(IG.scan(E))
+        if a == 'run': return jresp(IG.run(E))
+        if a == 'undo': return jresp(IG.undo(E))
+        if a == 'stop': return jresp(IG.stop(E))
+        if a == 'lv': return jresp(IG.set_level(E, d.get('u') or '', d.get('g') or ''))
+        if a == 'lvname': return jresp(IG.set_level_name(E, d.get('k') or '', d.get('name') or ''))
+        if a == 'cover': return jresp(IG.set_cover(E, d.get('u') or '', d.get('r') or ''))
+        if a == 'open': return jresp(IG.open_folder(E, d.get('u') or ''))
+        return jresp({'ok': False, 'message': '不懂'})
+
     def api_ai(self, req):
         """V0.7.18 🧠 AI 找照片：GET 看狀態／縮圖／原圖；POST {a: install|dl|rm|sel|folders|cpu|index|stop|search|bench|classify}."""
         import vs_ai as AI

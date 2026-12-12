@@ -995,8 +995,8 @@ const TOOLS=[['重複與相似',[['dupes','🔍','找重複的影片','大小一
   ['整理',[['rand','🎲','隨機抽一部沒看過的','不知道從哪部開始'],['stats','📊','整理成果統計','省了多少空間、每天分級幾部'],['health','🩺','影片庫健康檢查','壞掉、超短、沒畫面的']]],
   ['HotZone',[['hz','🔥','HotZone','搬檔佇列、熱區、索引、硬碟協調員']]],
   ['🆕 新功能',[['report','📈','分級報表','今天／7 天分級、剪輯、省下的空間、14 天長條圖'],['cre','👥','依作者／主播','從檔名猜作者：每個人幾部、分級了多少'],['sched','🕑','背景工作時段','轉檔、預覽圖…只在幾點到幾點做'],['csv','📤','清單匯出 CSV','檔案總管目前的資料夾＋篩選，存成 Excel 表格'],['space','💽','硬碟空間地圖','每顆硬碟 S／A／E／F／未分級 各佔多少、還剩多少'],['empty','🧹','空資料夾清理','找出一個檔都沒有的資料夾，勾選刪掉'],['week','📆','每週回顧','這 7 天分了幾部（跟前 7 天比）、上傳、剪輯、省下的空間'],['unplug','🔌','拔硬碟前看一下','每顆硬碟現在有沒有在讀寫，✅ 才拔'],['bmall','🔖','所有時間書籤','每部影片標的書籤一次列出，一按從那裡開始播'],['spr','⏱','分級衝刺','倒數 10～45 分鐘專心分級，看分了幾部、有沒有破紀錄'],['upb','📋','上傳看板','還沒傳 → 排隊中 → 今天傳好的，一按排進複製'],['upold','🧺','清理上傳資料夾','上傳資料夾裡放很久的複本丟到資源回收筒'],['mon','📅','依月份','每個月幾部、分級了多少，點一下只看那個月'],['pcs','🖥','硬碟在哪台電腦','每顆硬碟的紀錄最後是哪台電腦寫的'],['rule','⚡','規則分級','還沒分級的，用條件一次標好（可預覽、可復原）'],['flow','🚀','建議的新流程','怎麼把這些新功能串起來用（一步一步）'],['find','⌘','快速找','打幾個字找影片、資料夾、功能（跟電腦 Ctrl+K 一樣）'],['fprog','📂','各資料夾分級進度','哪個資料夾還有最多可以審的，點了直接去'],['chk','🩺','新功能自我檢查','資料庫、設定、上傳資料夾有沒有問題']]],
-  ['電腦',[['ai','🧠','AI 找照片','打「聖誕節」「狗狗」就找到照片、以圖搜圖、勾一勾一次分類（電腦自己跑，不上傳）'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['bdcmp','🔁','兩邊比對（舊資料包 vs 硬碟）','左邊一包舊資料（例如百度網盘下載的）、右邊現在的硬碟：只比檔名＋大小，看幾 % 已經有了；右邊有的可以一鍵刪左邊'],['rsplit','🚚','多步搬硬碟（D⇄H）','照順序搬：A 選的 → C、A 剩下 → B、B 原本的 → A；看進度、暫停、搬的時候冷凍'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
-const ADV=['ai','xfer','bdcmp','rsplit'];   // V0.7.17 🧩 進階功能：這幾個＋「🆕 新功能」整組收進一格
+  ['電腦',[['ai','🧠','AI 找照片','打「聖誕節」「狗狗」就找到照片、以圖搜圖、勾一勾一次分類（電腦自己跑，不上傳）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['bdcmp','🔁','兩邊比對（舊資料包 vs 硬碟）','左邊一包舊資料（例如百度網盘下載的）、右邊現在的硬碟：只比檔名＋大小，看幾 % 已經有了；右邊有的可以一鍵刪左邊'],['rsplit','🚚','多步搬硬碟（D⇄H）','照順序搬：A 選的 → C、A 剩下 → B、B 原本的 → A；看進度、暫停、搬的時候冷凍'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
+const ADV=['ai','ig','xfer','bdcmp','rsplit'];   // V0.7.17 🧩 進階功能：這幾個＋「🆕 新功能」整組收進一格
 function advKeys(){const K=[...ADV];TOOLS.forEach(([g,L])=>{if(g.startsWith('🆕'))L.forEach(x=>K.push(x[0]))});return K}
 const TLAB={unplug:'unplug_check',bmall:'bookmarks',week:'weekly',spr:'sprint',upb:'copy_to',upold:'copy_to',find:'cmdk',fprog:'folder_prog',rule:'rules',report:'report',cre:'creators',sched:'bg_sched',csv:'list_csv',space:'space_map',empty:'empty_dirs',mon:'months',pcs:'pc_overview'};   // V0.2.53 🆕 工具對應的實驗開關
 function labOn(k){return !!(S.state&&S.state.lab&&S.state.lab[k])}
@@ -1140,7 +1140,7 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
   draw()}
 async function tAdv(){const tb=$('#tb');const M={};TOOLS.forEach(g=>g[1].forEach(x=>M[x[0]]=x));   // V0.7.17 🧩 進階功能：一格一格的入口
   const card=k=>{const x=M[k];if(!x)return '';const off=TLAB[k]&&!labOn(TLAB[k]);return `<button class="wsCard" data-tl="${k}"${off?' data-off="1" style="opacity:.55"':''}><i>${x[1]}</i><b>${x[2]}</b><small>${x[3]}${off?'<br>（還沒打開・按一下打開）':''}</small></button>`};
-  const G=[['🧠 AI',['ai']],['🚛 搬檔與比對',ADV.filter(k=>k!=='ai')],...TOOLS.filter(g=>g[0].startsWith('🆕')).map(([g,L])=>[g,L.map(x=>x[0])])];
+  const G=[['🧠 AI',['ai']],['📥 照片整理',['ig']],['🚛 搬檔與比對',ADV.filter(k=>k!=='ai'&&k!=='ig')],...TOOLS.filter(g=>g[0].startsWith('🆕')).map(([g,L])=>[g,L.map(x=>x[0])])];
   tb.innerHTML=`<div class="mu" style="margin:2px 0 8px">比較少用、或是新加的功能都在這裡；點一格進去。</div>`+G.map(([g,L])=>`<div class="tgh">${g}</div><div class="wsGrid">${L.map(card).join('')}</div>`).join('');
   tb.onclick=async e=>{const b=e.target.closest('[data-tl]');if(!b)return;const k=b.dataset.tl;if(b.dataset.off){const r=await api('/api/settings',{k:'lab:'+TLAB[k],v:true});if(!r.ok)return toast(r.message||'沒打開');if(S.state&&S.state.lab)S.state.lab[TLAB[k]]=true;toast('🧪 已打開（設定 → 實驗功能 可以關）')}location.hash='tool/'+k};
   cardLive()}
@@ -1310,6 +1310,118 @@ async function tAi(){const tb=$('#tb');let selMode=false,T=null,lastH='',R=null,
     const sync=()=>{document.body.classList.toggle('aimode',location.hash==='#tool/ai')};window.addEventListener('hashchange',sync);window.addEventListener('resize',()=>window.aiFit&&aiFit())}
   document.body.classList.add('aimode');window.aiFit=()=>{const el=$('#aiSc');if(!el)return;el.style.height=Math.max(200,innerHeight-el.getBoundingClientRect().top-4)+'px'};
   await draw();{const pq=LS.get('aiPend','');if(pq){LS.set('aiPend','');$('#aiQ').value=pq;search({q:pq},pq)}else listAll(0)}T=setInterval(()=>{if(!$('#aiTop')){document.body.classList.remove('aimode');return clearInterval(T)}draw();aiFit()},1500);setTimeout(aiFit,50)}
+async function tIg(){const tb=$('#tb');let T=null,ST=null,ACC=null,CUR=null,FL=null,lastJ='';   // V0.7.40 📥 IG 整理：帳號小卡（像 TikLive 主播清單）→ 年份 → 照片／影片
+  const N=n=>(+n||0).toLocaleString();const post=async(x,quiet)=>{const r=await api('/api/ig',x);if(!quiet&&r&&r.message)toast(r.message);return r};
+  const F=r=>U('/api/ig',{a:'f',r});const KD=()=>LS.get('igKd',{img:true,vid:true});const LVF=()=>LS.get('igLv','all');
+  if(!$('#igCss')){const c=document.createElement('style');c.id='igCss';c.textContent=`.igGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
+.igC{position:relative;aspect-ratio:3/4;border-radius:14px;overflow:hidden;background:#1d2430;border:2px solid transparent;cursor:pointer;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;padding:0;color:#fff;text-align:left}
+.igC>img,.igC>video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}.igC>i{position:absolute;inset:0;display:grid;place-items:center;font-size:42px;font-style:normal;opacity:.35}
+.igC .igI{position:absolute;left:0;right:0;bottom:0;padding:22px 8px 7px;background:linear-gradient(transparent,#000d 55%);line-height:1.3}.igC .igI b{display:block;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.igC .igI small{display:block;font-size:11px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.igC .igB{position:absolute;top:6px;right:6px;min-width:24px;height:24px;padding:0 5px;border-radius:12px;color:#111;font:800 12.5px system-ui;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px #0008}
+.igLvH{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:10px 4px 2px;font-size:14px;color:var(--gc);border-bottom:2px solid var(--gc)}.igLvH b{font-size:17px}.igLvH em{font-style:normal;opacity:.65;font-size:12px;margin-left:auto}
+.igChip{border:1px solid var(--gc,#8a93a366);background:transparent;color:var(--text);border-radius:16px;padding:4px 11px;font-size:13px}.igChip.on{background:var(--gc,#8a93a3);color:#111;font-weight:700}
+.igT{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:4px}.igT>div{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:#1d2430;cursor:pointer}.igT img,.igT video{width:100%;height:100%;object-fit:cover;pointer-events:none}
+.igT s{position:absolute;right:4px;bottom:3px;text-decoration:none;font-size:12px;background:#000a;color:#fff;border-radius:6px;padding:0 5px}
+.igY{position:sticky;top:0;z-index:3;background:var(--bg,#0e1116);padding:8px 2px 6px;margin-top:4px;font-weight:700;display:flex;gap:8px;align-items:center}.igY small{font-weight:400;opacity:.65}`;document.head.appendChild(c)}
+  const lvs=()=>(ST&&ST.levels)||[];const lvOf=k=>lvs().find(x=>x.k===k);
+  const kdBtns=()=>{const k=KD();return `<button class="pill${k.img?' acc':''}" data-kd="img">🖼 圖片</button><button class="pill${k.vid?' acc':''}" data-kd="vid">🎞 影片</button>`};
+  tb.innerHTML=`<div id="igTop"></div><div id="igJob"></div><div id="igPlan"></div><div id="igBody"></div>`;
+  async function state(){ST=await api('/api/ig',undefined,{quiet:1}).catch(()=>null);if(!ST||!$('#igTop'))return false;const J=ST.job||{};
+    const setOpen=LS.get('igSet',null)??!ST.dest;
+    $('#igTop').innerHTML=`<div class="row" style="gap:6px;flex-wrap:wrap;margin:4px 0"><span class="mu" style="font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis">${ST.dest?'📁 '+esc(ST.dest):'還沒選目的地'}</span><span class="grow"></span>${J.can_undo&&!J.run?'<button class="pill" data-undo title="把上一次整理的全部搬回原本的位置">↩ 復原上一次</button>':''}<button class="pill${setOpen?' acc':''}" data-set>🛠 設定・掃描</button></div>
+      <div id="igSet" style="display:${setOpen?'block':'none'};border:1px solid var(--vline);border-radius:12px;padding:8px;margin:4px 0">
+        <div class="mu" style="font-size:12px;margin-bottom:4px">把各顆硬碟裡 IG 下載的照片、影片（YTDown、RPOSTY 的檔名）收進同一個資料夾：每個帳號一個資料夾、裡面再分年份；檔名改成「2026-11-21 19.15.07 帳號 代碼 06.jpg」。直接移動，每一筆都有紀錄、可以一鍵復原；一模一樣的重複檔放進「_重複」，不會刪。</div>
+        <div class="row" style="gap:6px;margin:6px 0"><span style="white-space:nowrap">① 收到哪：</span><input id="igDest" class="ssearch grow" placeholder="例如 N:\\IG" value="${esc(ST.dest||'')}" style="min-width:0"><button class="pill" data-dsave>存</button></div>
+        <div style="margin:6px 0">② 要掃哪幾顆：<span id="igDr" class="row" style="gap:6px;flex-wrap:wrap;display:inline-flex"><span class="mu">讀取中…</span></span></div>
+        <div class="row" style="gap:6px"><button class="pill acc" data-scan ${J.run?'disabled':''}>🔍 ③ 掃描（先看會怎麼搬，還不會動）</button></div></div>`;
+    if(setOpen)drives();
+    const jk=JSON.stringify([J.run,J.stage,J.msg,J.done,J.found]);if(jk!==lastJ){lastJ=jk;
+      $('#igJob').innerHTML=J.run?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;margin:4px 0;padding:8px">${J.stage==='scan'?`🔍 掃描中：看過 ${N(J.done)} 個檔、找到 ${N(J.found)} 個 IG 檔`:`${J.stage==='undo'?'↩ 復原中':'📥 整理中'} ${N(J.done)}／${N(J.total)}`}<div class="mu" style="font-size:11px;word-break:break-all">${esc(J.cur||'')}</div>${J.total?`<div class="pg" style="margin-top:5px"><i style="width:${Math.round(100*J.done/Math.max(1,J.total))}%"></i></div>`:''}<button class="pill" data-stop style="margin-top:6px">⏹ 停</button></div>`
+        :(J.msg&&J.stage!=='plan'?`<div class="mu" style="margin:4px 0">${esc(J.msg)}${J.res&&J.res.errs&&J.res.errs.length?`<details><summary>${J.res.errs.length} 個問題</summary>${J.res.errs.map(e=>`<div>${esc(e)}</div>`).join('')}</details>`:''}</div>`:'');
+      if(!J.run&&ST.has_plan)plan();else if(!ST.has_plan)$('#igPlan').innerHTML='';
+      if(!J.run&&(J.stage==='done')&&!CUR)accs(true)}
+    return J.run}
+  async function drives(){const r=await api(U('/api/ig',{a:'drives'}),undefined,{quiet:1}).catch(()=>null);if(!r||!$('#igDr'))return;const on=new Set(ST.roots||[]);
+    $('#igDr').innerHTML=(r.rows||[]).map(d=>`<label class="pill" style="display:inline-flex;gap:4px;align-items:center;cursor:pointer" title="${esc(d.note||'')}"><input type="checkbox" data-root="${esc(d.p)}"${on.has(d.p)?' checked':''}>${esc(d.p)}${d.label?' '+esc(d.label):''}${d.total?` <small class="mu">${fmtB(d.total-d.free)}</small>`:''}</label>`).join('')||'<span class="mu">沒有硬碟</span>'}
+  async function plan(){const r=await api(U('/api/ig',{a:'plan'}),undefined,{quiet:1}).catch(()=>null);const p=r&&r.plan;if(!p||!$('#igPlan'))return;
+    $('#igPlan').innerHTML=`<div style="border:2px solid #45d483;border-radius:12px;padding:8px;margin:6px 0"><b>🔍 掃完了：${N(p.n_acc)} 個帳號</b>
+      <div style="margin:4px 0">要整理 <b>${N(p.n_mv)}</b> 個檔（${fmtB(p.b_mv)}）・一模一樣的重複 <b>${N(p.n_dup)}</b> 個（放進 _重複，不刪）・已經放好 ${N(p.stay)} 個</div>
+      <div class="mu" style="font-size:12px">從哪裡來：${Object.entries(p.srcd||{}).map(([k,v])=>`${esc(k)} ${N(v)} 個`).join('・')}</div>
+      <div style="max-height:30vh;overflow:auto;margin:6px 0;font-size:13px">${p.acc.map(a=>`<div class="row" style="gap:6px;padding:2px 0;border-bottom:1px solid #8883"><b class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis">📁 ${esc(a.u)}</b><small class="mu">${Object.keys(a.years).sort().reverse().map(y=>y+'（'+a.years[y]+'）').join(' ')}</small><small>🖼 ${N(a.img)}${a.vid?' 🎞 '+N(a.vid):''}</small></div>`).join('')}${p.n_acc>p.acc.length?`<div class="mu">…還有 ${N(p.n_acc-p.acc.length)} 個帳號</div>`:''}</div>
+      ${p.sample&&p.sample.length?`<details><summary class="mu" style="font-size:12px">看幾個例子（原本 → 之後）</summary>${p.sample.map(([a,b])=>`<div style="font-size:11.5px;word-break:break-all;margin:3px 0">${esc(a)}<br>→ <b>${esc(b)}</b></div>`).join('')}</details>`:''}
+      <div class="row" style="gap:6px;margin-top:6px"><button class="pill acc" data-run ${p.n_mv+p.n_dup?'':'disabled'}>📥 開始整理（直接移動）</button><button class="pill" data-scan>🔄 重新掃</button></div></div>`}
+  async function accs(force){const r=await api(U('/api/ig',force?{a:'acc',force:1}:{a:'acc'}),undefined,{quiet:1}).catch(()=>null);if(!r||!$('#igBody'))return;ACC=r.rows||[];if(r.levels)ST.levels=r.levels;if(!CUR)drawAccs()}
+  function drawAccs(){const f=LVF(),q=(LS.get('igQ','')||'').toLowerCase(),k=KD();const C={};ACC.forEach(a=>C[a.g||'']=(C[a.g||'']||0)+1);
+    let L=ACC.filter(a=>(f==='all'||(a.g||'none')===f)&&(!q||a.u.toLowerCase().includes(q))&&((k.img&&a.img)||(k.vid&&a.vid)));
+    const ord=lvs().map(x=>x.k);L.sort((a,b)=>((ord.indexOf(a.g)+99)%99||98)-((ord.indexOf(b.g)+99)%99||98)||(b.img+b.vid)-(a.img+a.vid));
+    const chip=(key,lab,n,col)=>`<button class="igChip${f===key?' on':''}" data-lf="${key}"${col?` style="--gc:${col}"`:''}>${lab} <em style="font-style:normal;opacity:.7">${n||0}</em></button>`;
+    let out='',cur=null;L.forEach(a=>{const g=a.g||'';if(f==='all'&&g!==cur){cur=g;const v=lvOf(g);out+=`<div class="igLvH" style="--gc:${v?v.color:'#8a93a3'}">${v?`<b>${v.k}</b> ${esc(v.name)}`:'<b>－</b> 未分級'} <em>${C[g]||0} 個</em></div>`}out+=card(a)});
+    const tot=ACC.reduce((s,a)=>[s[0]+a.img,s[1]+a.vid,s[2]+a.b],[0,0,0]);
+    $('#igBody').innerHTML=ACC.length?`<div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0">${chip('all','全部',ACC.length)}${lvs().map(v=>chip(v.k,v.k+' '+esc(v.name),C[v.k],v.color)).join('')}${chip('none','未分級',C[''])}</div>
+      <div class="row" style="gap:6px;margin:4px 0"><input id="igQ" class="ssearch grow" placeholder="🔍 找帳號" value="${esc(LS.get('igQ',''))}" style="min-width:0">${kdBtns()}</div>
+      <div class="mu" style="font-size:12px;margin:2px 0 6px">${N(ACC.length)} 個帳號・🖼 ${N(tot[0])}・🎞 ${N(tot[1])}・${fmtB(tot[2])}　<small>長按小卡＝分級（S、A…）</small></div><div class="igGrid">${out||'<div class="mu">沒有符合的</div>'}</div>`
+      :(ST&&ST.dest?'<div class="mu" style="padding:20px;text-align:center">目的地還沒有整理好的帳號：按「🛠 設定・掃描」→「🔍 掃描」</div>':'');
+    const qi=$('#igQ');if(qi){qi.oninput=()=>{LS.set('igQ',qi.value);clearTimeout(qi._t);qi._t=setTimeout(()=>{const p=qi.selectionStart;drawAccs();const n=$('#igQ');if(n){n.focus();try{n.setSelectionRange(p,p)}catch(_){}}},300)}}}
+  function card(a){const v=lvOf(a.g),y=Object.keys(a.years||{}).sort(),yr=y.length?(y[0]===y[y.length-1]?y[0]:y[0]+'–'+y[y.length-1]):'';
+    return `<button type="button" class="igC" data-u="${esc(a.u)}" style="${v?'border-color:'+v.color:''}"><i>${esc((a.u.replace(/^[_.]+/,'')||'?').slice(0,1).toUpperCase())}</i>${a.cover?`<img loading="lazy" alt="" src="${F(a.cover)}" onerror="this.remove()">`:''}${v?`<span class="igB" style="background:${v.color}">${v.k}</span>`:''}
+      <span class="igI"><b>${esc(a.u)}</b><small>🖼 ${N(a.img)}${a.vid?' · 🎞 '+N(a.vid):''} · ${fmtB(a.b)}</small><small>${yr}</small></span></button>`}
+  async function openAcc(u){CUR=u;LS.set('igCur',u);const r=await api(U('/api/ig',{a:'files',u}),undefined,{quiet:1}).catch(()=>null);if(!r||!r.ok){CUR=null;return accs()}FL=r.rows||[];drawAcc(r.g)}
+  function rowsF(){const k=KD();return FL.filter(x=>x.v?k.vid:k.img)}
+  function drawAcc(g){const a=(ACC||[]).find(x=>x.u===CUR)||{},L=rowsF(),Y={};L.forEach(x=>(Y[x.y]=Y[x.y]||[]).push(x));g=g!=null?g:a.g;
+    $('#igBody').innerHTML=`<div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0"><button class="pill" data-back>‹ 全部帳號</button><b style="font-size:16px">${esc(CUR)}</b><span class="mu" style="font-size:12px">${N(L.length)} 個</span><span class="grow"></span>${kdBtns()}<button class="pill" data-of title="在電腦上打開這個資料夾">📂</button></div>
+      <div class="row" style="gap:5px;flex-wrap:wrap;margin:2px 0 6px">${lvs().map(v=>`<button class="igChip${g===v.k?' on':''}" data-setlv="${v.k}" style="--gc:${v.color}">${v.k} ${esc(v.name)}</button>`).join('')}<button class="igChip${!g?' on':''}" data-setlv="">未分級</button></div>
+      ${Object.keys(Y).sort().reverse().map(y=>`<div class="igY">📅 ${esc(y)} <small>${N(Y[y].length)} 個</small></div><div class="igT">${Y[y].map(x=>`<div data-fi="${esc(x.r)}">${x.v?`<video preload="metadata" muted playsinline src="${F(x.r)}#t=0.5"></video><s>▶</s>`:`<img loading="lazy" alt="" src="${F(x.r)}" onerror="this.replaceWith(Object.assign(document.createElement('small'),{textContent:'${x.n.endsWith('.heic')?'HEIC':'?'}',style:'display:grid;place-items:center;height:100%;opacity:.6'}))">`}</div>`).join('')}</div>`).join('')||'<div class="mu">這個帳號沒有勾的類型</div>'}`}
+  function big(r){const L=rowsF();let k=Math.max(0,L.findIndex(x=>x.r===r));const d=document.createElement('div');   // 跟 JPG 分類一樣的翻頁：中間一張、左右各兩張
+    d.style.cssText='position:fixed;inset:0;z-index:9000;background:#0008;display:flex;align-items:center;justify-content:center';
+    d.innerHTML=`<div style="position:relative;width:min(94vw,1300px);height:min(78vh,960px);background:#15171ccc;border:1px solid #fff2;border-radius:16px;box-shadow:0 10px 40px #000a;overflow:hidden">
+      <div id="igS" style="position:absolute;inset:44px 0 56px 0;overflow:hidden;background:radial-gradient(ellipse at 50% 60%,#1d2430,#07090d 75%);touch-action:pan-y"></div>
+      <div class="row" style="position:absolute;top:6px;left:8px;right:8px;gap:6px"><b id="igPT" class="grow" style="font-size:12px;word-break:break-all;color:#fff"></b><button class="pill" data-x>✕</button></div>
+      <div class="row" style="position:absolute;bottom:8px;left:8px;right:8px;gap:6px;justify-content:center"><button class="pill" data-nv="-1">◀</button><a class="pill" id="igPD" style="text-decoration:none">⬇ 下載</a><button class="pill" data-cov title="這張當帳號小卡的底圖">🖼 當封面</button><button class="pill" data-nv="1">▶</button></div></div>`;
+    document.body.appendChild(d);const close=layer(d);
+    if(!$('#aiPcCss')){const c=document.createElement('style');c.id='aiPcCss';c.textContent=`.aiPc{position:absolute;top:2%;bottom:2%;left:21%;width:58%;transition:transform .26s cubic-bezier(.25,.9,.3,1),opacity .26s;will-change:transform;cursor:pointer}
+.aiPc img,.aiPc video{width:100%;height:100%;object-fit:contain;border-radius:8px}.aiPc img{pointer-events:none}.aiPc[data-o="0"]{z-index:5;transform:none;cursor:default}.aiPc[data-o="0"] img{filter:drop-shadow(0 10px 22px #000c)}
+.aiPc[data-o="1"]{z-index:4;transform:translateX(56%) scale(.7);opacity:.55}.aiPc[data-o="-1"]{z-index:4;transform:translateX(-56%) scale(.7);opacity:.55}
+.aiPc[data-o="2"]{z-index:3;transform:translateX(92%) scale(.5);opacity:.26}.aiPc[data-o="-2"]{z-index:3;transform:translateX(-92%) scale(.5);opacity:.26}
+.aiPc[data-o="3"]{z-index:2;transform:translateX(125%) scale(.4);opacity:0}.aiPc[data-o="-3"]{z-index:2;transform:translateX(-125%) scale(.4);opacity:0}`;document.head.appendChild(c)}
+    const draw=()=>{const x=L[k]||{},st=$('#igS');if(!st)return;const have=new Map([...st.querySelectorAll('.aiPc')].map(e=>[e.dataset.r,e])),show=new Set();
+      for(let o=-2;o<=2;o++){const y=L[k+o];if(!y)continue;show.add(y.r);let e=have.get(y.r);if(e&&e._rm){clearTimeout(e._rm);e._rm=0}
+        if(!e){e=document.createElement('div');e.className='aiPc';e.dataset.r=y.r;e.innerHTML=y.v?`<video preload="metadata" playsinline src="${F(y.r)}#t=0.5"></video>`:`<img src="${F(y.r)}" draggable="false" alt="">`;e.dataset.o=o>0?3:-3;st.appendChild(e);void e.offsetWidth}
+        e.dataset.o=o;e.dataset.pv=o;const vv=e.querySelector('video');if(vv){if(o===0){vv.controls=true}else{vv.controls=false;try{vv.pause()}catch(_){}}}}
+      for(const [r_,e] of have)if(!show.has(r_)){e.dataset.o=L.findIndex(y=>y.r===r_)<k?-3:3;e.removeAttribute('data-pv');const vv=e.querySelector('video');if(vv)try{vv.pause()}catch(_){};if(!e._rm)e._rm=setTimeout(()=>e.remove(),280)}
+      $('#igPT').textContent=`${k+1}／${L.length}　${x.n||''}`;const a=$('#igPD');a.href=U('/api/ig',{a:'f',r:x.r,dl:1});a.download=x.n||'';$('[data-cov]',d)&&($('[data-cov]').style.display=x.v?'none':'')};
+    const go=n=>{if(L[k+n]){k+=n;draw()}};draw();
+    let sx=null;const st=$('#igS');st.addEventListener('pointerdown',e=>{sx=e.clientX});st.addEventListener('pointerup',e=>{if(sx!=null&&Math.abs(e.clientX-sx)>50)go(e.clientX<sx?1:-1);sx=null});
+    const kb=e=>{if(!document.body.contains(d))return document.removeEventListener('keydown',kb);if(e.key==='ArrowRight')go(1);else if(e.key==='ArrowLeft')go(-1);else if(e.key==='Escape')close()};document.addEventListener('keydown',kb);
+    d.onclick=async e=>{const x=L[k]||{};if(e.target===d||e.target.closest('[data-x]'))return close();const pv=e.target.closest('[data-pv]');if(pv&&pv.dataset.pv!=='0')return go(+pv.dataset.pv);
+      if(e.target.closest('[data-cov]')){await post({a:'cover',u:CUR,r:x.r});toast('✔ 這張當封面');const a=(ACC||[]).find(y=>y.u===CUR);if(a)a.cover=x.r;return}
+      const nv=e.target.closest('[data-nv]');if(nv)go(+nv.dataset.nv)}}
+  function lvMenu(u,x,y){const old=$('#igLvM');if(old)old.remove();const a=(ACC||[]).find(z=>z.u===u)||{};const m=document.createElement('div');m.id='igLvM';
+    m.style.cssText=`position:fixed;z-index:9100;left:${Math.min(x,innerWidth-230)}px;top:${Math.min(y,innerHeight-300)}px;background:var(--panel,#1b1f27);border:1px solid var(--line,#3a414d);border-radius:14px;padding:8px;box-shadow:0 8px 28px #0009;width:220px`;
+    m.innerHTML=`<b style="display:block;margin-bottom:6px;overflow:hidden;text-overflow:ellipsis">${esc(u)}</b><div style="display:grid;gap:5px">${lvs().map(v=>`<button class="igChip${a.g===v.k?' on':''}" data-ml="${v.k}" style="--gc:${v.color};text-align:left">${v.k}　${esc(v.name)}</button>`).join('')}<button class="igChip" data-ml="">－　未分級</button></div>
+      <div class="row" style="gap:5px;margin-top:8px"><button class="pill" data-mn>✏ 改等級名稱</button><button class="pill" data-mx>✕</button></div>`;
+    document.body.appendChild(m);const close=layer(m);
+    m.onclick=async e=>{const b=e.target.closest('[data-ml]');if(b){await post({a:'lv',u,g:b.dataset.ml},1);a.g=b.dataset.ml;close();return CUR?drawAcc(a.g):drawAccs()}
+      if(e.target.closest('[data-mn]')){close();const v=lvs();for(const z of v){const n=prompt(`${z.k} 級叫什麼？（例如 S＝家人朋友）`,z.name);if(n===null)break;if(n.trim()&&n.trim()!==z.name){await post({a:'lvname',k:z.k,name:n.trim()},1);z.name=n.trim()}}return CUR?drawAcc():drawAccs()}
+      if(e.target.closest('[data-mx]'))close()}}
+  let lp=null,lpXY=null;tb.addEventListener('pointerdown',e=>{const c=e.target.closest('[data-u]');if(!c)return;lpXY=[e.clientX,e.clientY];lp=setTimeout(()=>{lp='L';try{navigator.vibrate&&navigator.vibrate(30)}catch(_){}lvMenu(c.dataset.u,lpXY[0],lpXY[1])},550)});
+  tb.addEventListener('pointermove',e=>{if(lp&&lp!=='L'&&lpXY&&Math.hypot(e.clientX-lpXY[0],e.clientY-lpXY[1])>10){clearTimeout(lp);lp=null}});
+  ['pointerup','pointercancel'].forEach(t=>tb.addEventListener(t,()=>{if(lp&&lp!=='L'){clearTimeout(lp);lp=null}}));tb.addEventListener('contextmenu',e=>{if(e.target.closest('[data-u]'))e.preventDefault()});
+  tb.onclick=async e=>{const b=e.target.closest('[data-set],[data-dsave],[data-scan],[data-run],[data-stop],[data-undo],[data-lf],[data-kd],[data-u],[data-back],[data-fi],[data-setlv],[data-of]');if(!b)return;const D=b.dataset;
+    if(D.u!=null){if(lp==='L'){lp=null;return}return openAcc(D.u)}
+    if(D.set!=null){LS.set('igSet',$('#igSet').style.display==='none');return state()}
+    if(D.dsave!=null){const r=await post({a:'setup',dest:$('#igDest').value});if(r.ok){toast('✔ 存好了');accs(true);state()}return}
+    if(D.scan!=null){const cb=[...document.querySelectorAll('[data-root]')];if(cb.length)await post({a:'setup',dest:$('#igDest').value,roots:cb.filter(x=>x.checked).map(x=>x.dataset.root)},1);const r=await post({a:'scan'});if(r.ok){lastJ='';LS.set('igSet',false)}return state()}
+    if(D.run!=null){if(!confirm('開始整理：把上面這些檔直接移動到目的地（每個帳號一個資料夾、分年份、改檔名）。\n每一筆都有紀錄，可以按「↩ 復原上一次」全部搬回去。\n\n要開始嗎？'))return;await post({a:'run'});lastJ='';return state()}
+    if(D.stop!=null){await post({a:'stop'},1);return}
+    if(D.undo!=null){if(!confirm('把上一次整理的檔全部搬回原本的位置？'))return;await post({a:'undo'});lastJ='';return state()}
+    if(D.lf){LS.set('igLv',D.lf);return drawAccs()}
+    if(D.kd){const k=KD();k[D.kd]=!k[D.kd];if(!k.img&&!k.vid)k[D.kd==='img'?'vid':'img']=true;LS.set('igKd',k);return CUR?drawAcc():drawAccs()}
+    if(D.back!=null){CUR=null;LS.set('igCur','');return drawAccs()}
+    if(D.setlv!=null){await post({a:'lv',u:CUR,g:D.setlv},1);const a=(ACC||[]).find(x=>x.u===CUR);if(a)a.g=D.setlv;return drawAcc(D.setlv)}
+    if(D.of!=null)return post({a:'open',u:CUR})
+    if(D.fi)return big(D.fi)};
+  const run=await state();await accs();const c0=LS.get('igCur','');if(c0&&(ACC||[]).some(a=>a.u===c0))openAcc(c0);
+  const tick=async()=>{if(!$('#igTop'))return;const r=await state();T=setTimeout(tick,r?1500:4000)};T=setTimeout(tick,run?1500:4000)}
 async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 穩定搬檔：上面這一筆 → 下面傳送清單；每顆硬碟待傳／待收
   const N=n=>(+n||0).toLocaleString(),sec=s=>{s=Math.round(s||0);return s<60?s+' 秒':s<3600?Math.floor(s/60)+' 分 '+(s%60)+' 秒':rsT(s)};
   const fin=s=>{const d=new Date(Date.now()+s*1000);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
@@ -1639,7 +1751,7 @@ function toolUse(k){try{const U_=LS.get('toolUse',{})||{};const now=Date.now();c
 function topTools(n){const U_=LS.get('toolUse',{})||{},now=Date.now(),M={};TOOLS.forEach(g=>g[1].forEach(x=>M[x[0]]=x));
   return Object.entries(U_).filter(([k])=>M[k]).map(([k,o])=>[k,o.n*Math.pow(.5,(now-o.t)/(14*864e5))]).filter(x=>x[1]>.6).sort((a,b)=>b[1]-a[1]).slice(0,n).map(([k])=>M[k])}
 function viewTool(k){toolUse(k);V().innerHTML=`<div class="tlh"><button class="back" onclick="history.back()">‹</button><b>${toolName(k)}</b>${k==='ops'?'<a class="pill" href="/fc/?go=tool:ops" style="margin-left:auto;text-decoration:none">🧾 整理的操作紀錄 ›</a>':''}</div><div id="tb"></div>`;
-  const fn=({unplug:tUnplug,bmall:tBmAll,week:tWeek,spr:tSpr,upb:tUpB,upold:tUpOld,flow:tFlow,find:tFind,fprog:tFprog,chk:tChk,rule:tRule,report:tReport,cre:tCre,sched:tSched,csv:tCsv,space:tSpace,empty:tEmpty,mon:tMon,pcs:tPcs,learn:tLearn,hz:tHz,dupes:tDupes,sim:tSim,like:tLike,stats:tStats,health:tHealth,conv:tConv,ops:tOps,log:tLog,upd:tUpd,rsplit:tRsplit,bdcmp:tBdcmp,xfer:tXfer,ai:tAi,adv:tAdv,explore:tExplore})[k];if(fn)fn()}
+  const fn=({unplug:tUnplug,bmall:tBmAll,week:tWeek,spr:tSpr,upb:tUpB,upold:tUpOld,flow:tFlow,find:tFind,fprog:tFprog,chk:tChk,rule:tRule,report:tReport,cre:tCre,sched:tSched,csv:tCsv,space:tSpace,empty:tEmpty,mon:tMon,pcs:tPcs,learn:tLearn,hz:tHz,dupes:tDupes,sim:tSim,like:tLike,stats:tStats,health:tHealth,conv:tConv,ops:tOps,log:tLog,upd:tUpd,rsplit:tRsplit,bdcmp:tBdcmp,xfer:tXfer,ai:tAi,ig:tIg,adv:tAdv,explore:tExplore})[k];if(fn)fn()}
 let LG=[];
 function showGroups(G,sim,msg){LG=G;const el=$('#tres');if(!el)return;$('#lmsg')&&($('#lmsg').textContent=msg||'');
   el.innerHTML=G.length?`<div class="row" style="margin:8px 0"><button class="pill wa" onclick="keepBig()">🏷 每組只留最大的：其他標 F</button></div>`+G.map((g,gi)=>`<div class="panel"><div class="mu">第 ${gi+1} 組</div><div class="list">${g.map(x=>`<div class="it" onclick="openFile(${x.id})">

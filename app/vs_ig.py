@@ -1,0 +1,432 @@
+"""V0.7.40 📥 IG 整理：把散在各顆硬碟的 IG 下載檔（YTDown、RPOSTY…）依帳號收進一個資料夾，再依年份分，檔名改成看得懂的日期時間.
+
+目的地長這樣：  <目的地>\\<帳號>\\<年>\\2026-11-21 19.15.07 帳號 貼文代碼 06.jpg
+- 認得的檔名：
+  A YTDown：   帳號 貼文代碼 06.jpg          （貼文代碼＝64 進位的貼文編號）
+  B RPOSTY：   帳號_20260504_p_貼文編號_2_媒體編號.jpg
+  C 整理過的：  2026-11-21 19.15.07 帳號 貼文代碼 06.jpg（再掃一次不會重搬）
+- 貼文編號 → 發文時間：(編號 >> 23) + 1314220021721 毫秒（IG 的編號前段就是時間）
+- 東西不會不見：同一顆硬碟用改名（瞬間）；跨硬碟先複製、比對大小、再刪原檔。每一筆都寫進 <目的地>\\_IG整理紀錄\\*.csv，可以一鍵復原。
+  目的地已經有一模一樣（同名同大小）→ 原檔搬到 <目的地>\\_重複\\，不刪；同名不同大小 → 檔名後面加 (2)。
+只用 Python 內建模組（熱更新規則）.
+"""
+import csv
+import os
+import re
+import shutil
+import string
+import threading
+import time
+
+A64 = string.ascii_uppercase + string.ascii_lowercase + string.digits + '-_'
+EPOCH_MS = 1314220021721
+IMG = {'.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.gif'}
+VID = {'.mp4', '.mov', '.m4v', '.webm'}
+EXTS = IMG | VID
+LV = [('S', '家人朋友', '#ffc94d'), ('A', '保存', '#45d483'), ('B', '普通', '#2ec4b6'), ('E', '觀察', '#4dc9ff'), ('F', '不要了', '#ff4d6d')]
+SKIP = {'windows', 'program files', 'program files (x86)', 'programdata', '$recycle.bin', 'system volume information', 'appdata', '$windows.~bt', '$windows.~ws', 'recovery', 'node_modules', '.git'}
+LOGD, DUPD = '_IG整理紀錄', '_重複'
+
+R_A = re.compile(r'^([A-Za-z0-9._]{1,30}) ([A-Za-z0-9_-]{8,40}) (\d{1,3})(\.[A-Za-z0-9]+)$')
+R_B = re.compile(r'^([A-Za-z0-9._]{1,30}?)_(\d{8})_([a-z]{1,3})_(\d{12,21})(?:_(\d{1,3}))?(?:_(\d{12,21}))?(\.[A-Za-z0-9]+)$')
+R_C = re.compile(r'^(\d{4})-(\d{2})-(\d{2}) (\d{2})\.(\d{2})\.(\d{2}) ([A-Za-z0-9._]{1,30}) ([A-Za-z0-9_-]{8,40}) (\d{1,3})(?: \(\d+\))?(\.[A-Za-z0-9]+)$')
+
+_L = threading.Lock()
+JOB = {'run': False, 'stage': '', 'msg': '', 'done': 0, 'total': 0, 'found': 0, 'cur': '', 'stop': False, 'plan': None, 'res': None, 't0': 0}
+_CACHE = {'t': 0, 'dest': '', 'acc': None}
+
+
+def code2id(c):
+    n = 0
+    for ch in c: n = n * 64 + A64.index(ch)
+    return n
+
+
+def id2code(n):
+    s = ''
+    n = int(n)
+    while n: s = A64[n % 64] + s; n //= 64
+    return s or 'A'
+
+
+def id2ts(n):
+    return ((int(n) >> 23) + EPOCH_MS) / 1000.0
+
+
+def _sane(ts): return 1.30e9 < ts < time.time() + 86400 * 2
+
+
+def parse(name):
+    """檔名 → {u 帳號, code 貼文代碼, i 第幾張, ts 發文時間, ext, fmt}；不是 IG 的檔名 → None."""
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in EXTS: return None
+    m = R_C.match(name)
+    if m:
+        try: ts = time.mktime((int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5)), int(m.group(6)), 0, 0, -1))
+        except Exception: return None
+        return {'u': m.group(7), 'code': m.group(8), 'i': int(m.group(9)), 'ts': ts, 'ext': ext, 'fmt': 'C'}
+    m = R_B.match(name)
+    if m:
+        pid = int(m.group(4)); ts = id2ts(pid)
+        if not _sane(ts):
+            try: ts = time.mktime(time.strptime(m.group(2), '%Y%m%d'))
+            except Exception: return None
+        return {'u': m.group(1), 'code': id2code(pid), 'i': int(m.group(5) or 1), 'ts': ts, 'ext': ext, 'fmt': 'B'}
+    m = R_A.match(name)
+    if m:
+        try: ts = id2ts(code2id(m.group(2)))
+        except Exception: return None
+        if not _sane(ts): return None
+        return {'u': m.group(1), 'code': m.group(2), 'i': int(m.group(3)), 'ts': ts, 'ext': ext, 'fmt': 'A'}
+    return None
+
+
+def new_name(P):
+    return time.strftime('%Y-%m-%d %H.%M.%S', time.localtime(P['ts'])) + f" {P['u']} {P['code']} {P['i']:02d}" + ('.jpg' if P['ext'] == '.jpeg' else P['ext'])
+
+
+def target(dest, P):
+    return os.path.join(dest, P['u'], time.strftime('%Y', time.localtime(P['ts'])), new_name(P))
+
+
+# ---------------------------------------------------------------- 設定
+def _cfg(E):
+    c = dict(E.cfg.get('ig') or {})
+    c.setdefault('dest', ''); c.setdefault('roots', []); c.setdefault('lv', {}); c.setdefault('lvname', {}); c.setdefault('cover', {})
+    return c
+
+
+def _save(E, c): E.cfg.set('ig', c)
+
+
+def levels(E):
+    nm = _cfg(E)['lvname']
+    return [{'k': k, 'name': nm.get(k) or n, 'color': col} for k, n, col in LV]
+
+
+def drives(E):
+    out = []
+    if os.name == 'nt':
+        for X in 'CDEFGHIJKLMNOPQRSTUVWXYZ':
+            r = X + ':\\'
+            if not os.path.exists(r): continue
+            try: du = shutil.disk_usage(r)
+            except Exception: continue
+            lb = ''
+            try: lb = E.vol_label(r) or ''
+            except Exception: pass
+            out.append({'p': r, 'label': lb, 'free': du.free, 'total': du.total, 'note': '只掃使用者資料夾（下載、圖片、桌面、文件、影片）' if X == 'C' else ''})
+    else:
+        for r in [os.path.expanduser('~')] + [os.path.join('/mnt', x) for x in (os.listdir('/mnt') if os.path.isdir('/mnt') else [])]:
+            if os.path.isdir(r): out.append({'p': r, 'label': '', 'free': 0, 'total': 0, 'note': ''})
+    return out
+
+
+def setup(E, dest=None, roots=None):
+    c = _cfg(E)
+    if dest is not None:
+        dest = (dest or '').strip().strip('"')
+        if dest and not os.path.isabs(dest): return {'ok': False, 'message': '目的地要寫完整路徑，例如 N:\\IG'}
+        c['dest'] = dest
+    if roots is not None: c['roots'] = [r for r in roots if r]
+    _save(E, c); _CACHE['t'] = 0
+    return {'ok': True}
+
+
+def set_level(E, u, k):
+    c = _cfg(E)
+    if k: c['lv'][u] = k
+    else: c['lv'].pop(u, None)
+    _save(E, c); return {'ok': True}
+
+
+def set_level_name(E, k, name):
+    c = _cfg(E); c['lvname'][k] = (name or '').strip()[:12]; _save(E, c); return {'ok': True}
+
+
+def set_cover(E, u, rel):
+    c = _cfg(E); c['cover'][u] = rel; _save(E, c); _CACHE['t'] = 0; return {'ok': True}
+
+
+# ---------------------------------------------------------------- 掃描 → 計畫
+def _roots_of(r):
+    if os.name == 'nt' and len(r) <= 3 and r[:1].upper() == 'C':
+        h = os.path.expanduser('~')
+        return [os.path.join(h, x) for x in ('Downloads', 'Pictures', 'Desktop', 'Documents', 'Videos', 'OneDrive')] if os.path.isdir(h) else []
+    return [r]
+
+
+def _walk(top, dest_n, J):
+    st = [top]
+    while st:
+        if J['stop']: return
+        d = st.pop()
+        try: it = list(os.scandir(d))
+        except Exception: continue
+        for e in it:
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    if e.name.lower() in SKIP or e.name.startswith('$') or e.name in (LOGD, DUPD): continue
+                    p = os.path.normcase(os.path.abspath(e.path))
+                    if p == dest_n: continue
+                    st.append(e.path)
+                elif e.is_file(follow_symlinks=False):
+                    J['done'] += 1
+                    P = parse(e.name)
+                    if P:
+                        P['src'] = e.path
+                        try: P['size'] = e.stat().st_size
+                        except Exception: P['size'] = 0
+                        yield P
+            except Exception: continue
+        J['cur'] = d
+
+
+def _dest_n(dest): return os.path.normcase(os.path.abspath(dest))
+
+
+def scan(E):
+    c = _cfg(E)
+    if not c['dest']: return {'ok': False, 'message': '先選目的地資料夾'}
+    if not c['roots']: return {'ok': False, 'message': '先勾要掃哪幾顆硬碟／資料夾'}
+    with _L:
+        if JOB['run']: return {'ok': False, 'message': '正在跑'}
+        JOB.update(run=True, stage='scan', msg='掃描中…', done=0, total=0, found=0, cur='', stop=False, plan=None, res=None, t0=time.time())
+    threading.Thread(target=_scan_bg, args=(E, c), daemon=True).start()
+    return {'ok': True}
+
+
+def _scan_bg(E, c):
+    J = JOB; dest = c['dest']; dn = _dest_n(dest)
+    try:
+        L = []
+        tops = [t for r in c['roots'] for t in _roots_of(r)]
+        tops.append(dest)                                                   # 目的地本身也掃（以前整理過但放錯年份、或手動丟進來的）
+        seen = set()
+        for t in tops:
+            for P in _walk(t, dn if os.path.normcase(os.path.abspath(t)) != dn else '\0', J):
+                k = os.path.normcase(os.path.abspath(P['src']))
+                if k in seen: continue
+                seen.add(k); L.append(P); J['found'] = len(L)
+            if J['stop']: break
+        J['plan'] = _plan(dest, L)
+        J['msg'] = '已停止' if J['stop'] else '掃完了'
+    except Exception as ex:
+        J['msg'] = f'掃描失敗：{ex}'
+    finally:
+        J['run'] = False; J['stage'] = 'plan'
+
+
+def _plan(dest, L):
+    """每個檔要去哪：同一張（帳號＋貼文代碼＋第幾張）只留一份當主，其他算重複."""
+    best = {}
+    for P in L:
+        k = (P['u'].lower(), P['code'], P['i'], P['ext'] in VID)
+        P['dst'] = target(dest, P)
+        P['same'] = os.path.normcase(os.path.abspath(P['src'])) == os.path.normcase(os.path.abspath(P['dst']))
+        o = best.get(k)
+        if o is None or (P['same'] and not o['same']) or (P['size'] > o['size'] and not o['same']): best[k] = P
+    keep = set(id(P) for P in best.values())
+    mv, dup, stay = [], [], 0
+    for P in L:
+        if id(P) in keep:
+            if P['same']: stay += 1
+            else: mv.append(P)
+        else: dup.append(P)
+    acc = {}
+    for P in L:
+        if id(P) not in keep: continue
+        a = acc.setdefault(P['u'], {'u': P['u'], 'img': 0, 'vid': 0, 'b': 0, 'years': {}})
+        a['vid' if P['ext'] in VID else 'img'] += 1; a['b'] += P['size']
+        y = time.strftime('%Y', time.localtime(P['ts'])); a['years'][y] = a['years'].get(y, 0) + 1
+    srcd = {}
+    for P in mv + dup:
+        dk = os.path.splitdrive(P['src'])[0].upper() or os.path.dirname(P['src'])[:12]
+        srcd[dk] = srcd.get(dk, 0) + 1
+    return {'mv': [[P['src'], P['dst'], P['size']] for P in mv], 'dup': [[P['src'], os.path.join(dest, DUPD, P['u'], os.path.basename(P['src'])), P['size']] for P in dup],
+            'stay': stay, 'acc': sorted(acc.values(), key=lambda a: -(a['img'] + a['vid'])), 'srcd': srcd,
+            'n': len(L), 'b_mv': sum(P['size'] for P in mv), 'b_dup': sum(P['size'] for P in dup)}
+
+
+def plan_view(E, top=400):
+    p = JOB.get('plan')
+    if not p: return {'ok': True, 'plan': None}
+    return {'ok': True, 'plan': {k: v for k, v in p.items() if k not in ('mv', 'dup')} | {'n_mv': len(p['mv']), 'n_dup': len(p['dup']), 'acc': p['acc'][:top], 'n_acc': len(p['acc']),
+                                                                                       'sample': [[a, b] for a, b, _z in p['mv'][:8]]}}
+
+
+# ---------------------------------------------------------------- 搬
+def run(E):
+    c = _cfg(E); p = JOB.get('plan')
+    if not p or not (p['mv'] or p['dup']): return {'ok': False, 'message': '沒有要搬的（先按「掃描」）'}
+    with _L:
+        if JOB['run']: return {'ok': False, 'message': '正在跑'}
+        JOB.update(run=True, stage='move', msg='整理中…', done=0, total=len(p['mv']) + len(p['dup']), stop=False, res=None, t0=time.time())
+    threading.Thread(target=_move_bg, args=(E, c['dest'], p), daemon=True).start()
+    return {'ok': True}
+
+
+def _uniq(p):
+    if not os.path.exists(p): return p
+    b, e = os.path.splitext(p); n = 2
+    while os.path.exists(f'{b} ({n}){e}'): n += 1
+    return f'{b} ({n}){e}'
+
+
+def _mv1(a, b):
+    """搬一個檔，回傳實際的目的地；東西不會不見：跨硬碟先複製、比大小，對了才刪原檔."""
+    os.makedirs(os.path.dirname(b), exist_ok=True)
+    if os.path.exists(b):
+        if os.path.getsize(b) == os.path.getsize(a) and os.path.normcase(os.path.abspath(a)) != os.path.normcase(os.path.abspath(b)):
+            return None                                                     # 一模一樣已經在那裡 → 呼叫端改丟 _重複
+        b = _uniq(b)
+    try:
+        os.rename(a, b); return b
+    except OSError:
+        pass
+    tmp = b + '.igpart'
+    shutil.copy2(a, tmp)
+    if os.path.getsize(tmp) != os.path.getsize(a):
+        try: os.remove(tmp)
+        except Exception: pass
+        raise IOError('複製後大小不對')
+    os.replace(tmp, b); os.remove(a)
+    return b
+
+
+def _move_bg(E, dest, p):
+    J = JOB; ok = dup = bad = 0; errs = []
+    os.makedirs(os.path.join(dest, LOGD), exist_ok=True)
+    logp = os.path.join(dest, LOGD, time.strftime('%Y%m%d_%H%M%S') + '.csv')
+    try:
+        with open(logp, 'w', newline='', encoding='utf-8-sig') as f:
+            w = csv.writer(f); w.writerow(['原本的位置', '搬到哪', '大小', '類型'])
+            for kind, L in (('整理', p['mv']), ('重複', p['dup'])):
+                for a, b, z in L:
+                    if J['stop']: break
+                    J['cur'] = os.path.basename(a)
+                    try:
+                        if not os.path.isfile(a): continue
+                        r = _mv1(a, b)
+                        if r is None:                                       # 目的地已經有一樣的 → 丟 _重複
+                            kind_ = '重複'; r = _mv1(a, os.path.join(dest, DUPD, os.path.basename(os.path.dirname(os.path.dirname(b))), os.path.basename(a))) or _uniq(a)
+                        else: kind_ = kind
+                        if r and r != a:
+                            w.writerow([a, r, z, kind_]); f.flush()
+                            if kind_ == '重複': dup += 1
+                            else: ok += 1
+                    except Exception as ex:
+                        bad += 1
+                        if len(errs) < 30: errs.append(f'{os.path.basename(a)}：{ex}')
+                    J['done'] += 1
+        J['res'] = {'ok': ok, 'dup': dup, 'bad': bad, 'errs': errs, 'log': logp, 'sec': round(time.time() - J['t0'])}
+        J['msg'] = f'✔ 整理好 {ok:,} 個' + (f'、重複 {dup:,} 個放進 {DUPD}' if dup else '') + (f'、{bad} 個失敗' if bad else '')
+        try: E.log.w(f'📥 IG 整理：{J["msg"]}（紀錄 {logp}）')
+        except Exception: pass
+    except Exception as ex:
+        J['msg'] = f'整理失敗：{ex}'
+    finally:
+        J['plan'] = None; J['run'] = False; J['stage'] = 'done'; _CACHE['t'] = 0
+
+
+def undo(E):
+    """把最近一次的整理全部搬回原本的位置."""
+    c = _cfg(E); d = os.path.join(c['dest'] or '', LOGD)
+    L = sorted([x for x in os.listdir(d) if x.endswith('.csv')]) if c['dest'] and os.path.isdir(d) else []
+    if not L: return {'ok': False, 'message': '沒有可以復原的紀錄'}
+    with _L:
+        if JOB['run']: return {'ok': False, 'message': '正在跑'}
+        JOB.update(run=True, stage='undo', msg='復原中…', done=0, total=0, stop=False, t0=time.time())
+    threading.Thread(target=_undo_bg, args=(E, os.path.join(d, L[-1])), daemon=True).start()
+    return {'ok': True}
+
+
+def _undo_bg(E, logp):
+    J = JOB; ok = bad = 0
+    try:
+        with open(logp, newline='', encoding='utf-8-sig') as f: R = list(csv.reader(f))[1:]
+        J['total'] = len(R)
+        for row in reversed(R):
+            a, b = row[0], row[1]
+            try:
+                if os.path.isfile(b) and not os.path.exists(a): _mv1(b, a); ok += 1
+            except Exception: bad += 1
+            J['done'] += 1
+        os.replace(logp, logp[:-4] + '_已復原.txt')
+        J['msg'] = f'↩ 搬回去 {ok:,} 個' + (f'、{bad} 個失敗' if bad else '')
+    except Exception as ex:
+        J['msg'] = f'復原失敗：{ex}'
+    finally:
+        J['run'] = False; J['stage'] = 'done'; _CACHE['t'] = 0
+
+
+def stop(E):
+    JOB['stop'] = True; return {'ok': True}
+
+
+def state(E):
+    c = _cfg(E)
+    J = {k: JOB[k] for k in ('run', 'stage', 'msg', 'done', 'total', 'found', 'cur', 'res')}
+    d = os.path.join(c['dest'], LOGD) if c['dest'] else ''
+    J['can_undo'] = bool(d and os.path.isdir(d) and any(x.endswith('.csv') for x in os.listdir(d)))
+    return {'ok': True, 'dest': c['dest'], 'roots': c['roots'], 'job': J, 'levels': levels(E), 'has_plan': bool(JOB.get('plan'))}
+
+
+# ---------------------------------------------------------------- 瀏覽（小卡、年份、檔案）
+def accounts(E, force=False):
+    c = _cfg(E); dest = c['dest']
+    if not dest or not os.path.isdir(dest): return {'ok': True, 'rows': [], 'levels': levels(E)}
+    if not force and _CACHE['acc'] is not None and _CACHE['dest'] == dest and time.time() - _CACHE['t'] < 120: rows = _CACHE['acc']
+    else:
+        rows = []
+        for e in os.scandir(dest):
+            if not e.is_dir() or e.name in (LOGD, DUPD): continue
+            a = {'u': e.name, 'img': 0, 'vid': 0, 'b': 0, 'years': {}, 't0': 0, 't1': 0, 'cover': ''}
+            for y in os.scandir(e.path):
+                if not y.is_dir(): continue
+                for f in os.scandir(y.path):
+                    x = os.path.splitext(f.name)[1].lower()
+                    if x not in EXTS or not f.is_file(): continue
+                    try: z = f.stat().st_size
+                    except Exception: z = 0
+                    a['vid' if x in VID else 'img'] += 1; a['b'] += z; a['years'][y.name] = a['years'].get(y.name, 0) + 1
+                    if x in IMG and x not in ('.heic', '.heif') and (not a['cover'] or (hash(f.name) & 15) == 0): a['cover'] = e.name + '/' + y.name + '/' + f.name
+            if a['img'] + a['vid']: rows.append(a)
+        _CACHE.update(t=time.time(), dest=dest, acc=rows)
+    lv = c['lv']; cov = c['cover']
+    out = [dict(a, g=lv.get(a['u'], ''), cover=cov.get(a['u']) or a['cover']) for a in rows]
+    return {'ok': True, 'rows': out, 'levels': levels(E), 'dest': dest}
+
+
+def files(E, u):
+    c = _cfg(E); d = os.path.join(c['dest'], u)
+    if not c['dest'] or not os.path.isdir(d) or '..' in u or '/' in u or '\\' in u: return {'ok': False, 'message': '找不到'}
+    L = []
+    for y in os.scandir(d):
+        if not y.is_dir(): continue
+        for f in os.scandir(y.path):
+            x = os.path.splitext(f.name)[1].lower()
+            if x not in EXTS: continue
+            P = parse(f.name) or {}
+            try: z = f.stat().st_size
+            except Exception: z = 0
+            L.append({'r': u + '/' + y.name + '/' + f.name, 'n': f.name, 'y': y.name, 'v': x in VID, 'z': z, 'ts': P.get('ts') or 0, 'code': P.get('code', '')})
+    L.sort(key=lambda r: (-int(r['y']) if r['y'].isdigit() else 0, -r['ts'], r['n']))
+    return {'ok': True, 'u': u, 'rows': L, 'g': c['lv'].get(u, '')}
+
+
+def file_path(E, rel):
+    c = _cfg(E)
+    if not c['dest'] or not rel: return None
+    p = os.path.abspath(os.path.join(c['dest'], *rel.replace('\\', '/').split('/')))
+    if not os.path.normcase(p).startswith(os.path.normcase(os.path.abspath(c['dest'])) + os.sep) or not os.path.isfile(p): return None
+    return p
+
+
+def open_folder(E, u=''):
+    c = _cfg(E); p = os.path.join(c['dest'], u) if u else c['dest']
+    if not p or not os.path.isdir(p): return {'ok': False, 'message': '資料夾不在'}
+    try:
+        if os.name == 'nt': os.startfile(p)
+        return {'ok': True}
+    except Exception as ex: return {'ok': False, 'message': str(ex)}
