@@ -1234,14 +1234,22 @@ async function tAi(){const tb=$('#tb');let selMode=false,T=null,lastH='',R=null,
     const L=curRows();let k=Math.max(0,L.findIndex(r=>r.id===id));const d=document.createElement('div');
     d.style.cssText='position:fixed;inset:0;z-index:9000;background:#0008;display:flex;align-items:center;justify-content:center';
     d.innerHTML=`<div id="aiPv" style="position:relative;width:min(94vw,1300px);height:min(72vh,900px);background:#15171ccc;border:1px solid #fff2;border-radius:16px;box-shadow:0 10px 40px #000a;overflow:hidden;touch-action:pan-y">
-      <div id="aiPvS" style="position:absolute;inset:44px 0 56px 0"></div>
+      <div id="aiPvS" style="position:absolute;inset:44px 0 56px 0;overflow:hidden;background:radial-gradient(ellipse at 50% 60%,#1d2430,#07090d 75%)"></div>
       <div class="row" style="position:absolute;top:6px;left:8px;right:8px;gap:6px"><b id="aiPvT" class="grow" style="font-size:12px;word-break:break-all;color:#fff"></b><button class="pill" data-x>✕</button></div>
       <div class="row" style="position:absolute;bottom:8px;left:8px;right:8px;gap:6px;justify-content:center;flex-wrap:wrap"><button class="pill" data-nv="-1">◀</button><a class="pill" id="aiPvD" style="text-decoration:none">⬇ 下載</a><button class="pill acc" data-like>🖼 找像這張的</button><button class="pill" data-web>🌐 以圖搜圖</button><button class="pill" data-nv="1">▶</button></div></div>`;
     document.body.appendChild(d);const close=layer(d);
-    const img=(x,pos)=>{if(!x)return '';const c=pos===0;const tx=pos*58,sc=c?1:.62,op=c?1:.45,z=c?3:2;
-      return `<img src="${c?U('/api/ai',{a:'img',id:x.id}):th(x.id)}" data-pv="${pos}" style="position:absolute;left:50%;top:50%;max-width:${c?'78%':'40%'};max-height:${c?'100%':'70%'};transform:translate(-50%,-50%) translateX(${tx}%) scale(${sc});opacity:${op};z-index:${z};border-radius:10px;box-shadow:0 6px 24px #000c;transition:transform .25s,opacity .25s;object-fit:contain">`};
-    const draw=()=>{const x=L[k]||{};$('#aiPvS').innerHTML=img(L[k-1],-1)+img(L[k+1],1)+img(x,0);$('#aiPvT').textContent=`${k+1}／${L.length}　${(x.p||'').split(/[\\/]/).pop()}`;
-      const a=$('#aiPvD');a.href=U('/api/ai',{a:'img',id:x.id,orig:1});a.download=(x.p||'photo.jpg').split(/[\\/]/).pop()};
+    if(!$('#aiPcCss')){const c=document.createElement('style');c.id='aiPcCss';c.textContent=`.aiPc{position:absolute;top:2%;bottom:2%;left:21%;width:58%;transition:transform .26s cubic-bezier(.25,.9,.3,1),opacity .26s;will-change:transform;cursor:pointer}
+.aiPc img{width:100%;height:100%;object-fit:contain;pointer-events:none;border-radius:8px}.aiPc[data-o="0"]{z-index:5;transform:none;cursor:default}.aiPc[data-o="0"] img{filter:drop-shadow(0 10px 22px #000c)}
+.aiPc[data-o="1"]{z-index:4;transform:translateX(56%) scale(.7);opacity:.55}.aiPc[data-o="-1"]{z-index:4;transform:translateX(-56%) scale(.7);opacity:.55}
+.aiPc[data-o="2"]{z-index:3;transform:translateX(92%) scale(.5);opacity:.26}.aiPc[data-o="-2"]{z-index:3;transform:translateX(-92%) scale(.5);opacity:.26}
+.aiPc[data-o="3"]{z-index:2;transform:translateX(125%) scale(.4);opacity:0}.aiPc[data-o="-3"]{z-index:2;transform:translateX(-125%) scale(.4);opacity:0}`;document.head.appendChild(c)}   // V0.7.39 跟 JPG 分類一樣的 Cover Flow：中間一張（小圖也撐滿）、左右各兩張越來越淡
+    const draw=()=>{const x=L[k]||{},st=$('#aiPvS');if(!st)return;const have=new Map([...st.querySelectorAll('.aiPc')].map(e=>[+e.dataset.id,e])),show=new Set();
+      for(let o=-2;o<=2;o++){const y=L[k+o];if(!y)continue;show.add(y.id);let e=have.get(y.id);if(e&&e._rm){clearTimeout(e._rm);e._rm=0}
+        if(!e){e=document.createElement('div');e.className='aiPc';e.dataset.id=y.id;e.innerHTML=`<img src="${th(y.id)}" draggable="false" alt="">`;e.dataset.o=o>0?3:-3;st.appendChild(e);void e.offsetWidth}
+        e.dataset.o=o;e.dataset.pv=o;if(o===0&&!e._big){e._big=1;const im=new Image();im.onload=()=>{const t=e.querySelector('img');if(t)t.src=im.src};im.src=U('/api/ai',{a:'img',id:y.id})}}
+      for(const [id,e] of have)if(!show.has(id)){e.dataset.o=L.findIndex(r=>r.id===id)<k?-3:3;e.removeAttribute('data-pv');if(!e._rm)e._rm=setTimeout(()=>e.remove(),280)}
+      $('#aiPvT').textContent=`${k+1}／${L.length}　${(x.p||'').split(/[\\/]/).pop()}`;const a=$('#aiPvD');a.href=U('/api/ai',{a:'img',id:x.id,orig:1});a.download=(x.p||'photo.jpg').split(/[\\/]/).pop();
+      [L[k+1],L[k+2],L[k-1]].forEach(y=>{if(y){const im=new Image();im.src=U('/api/ai',{a:'img',id:y.id})}})};
     const go=n=>{if(L[k+n]){k+=n;draw()}};draw();
     let sx=null;const box=$('#aiPv');box.addEventListener('pointerdown',e=>{sx=e.clientX});box.addEventListener('pointerup',e=>{if(sx!=null&&Math.abs(e.clientX-sx)>50)go(e.clientX<sx?1:-1);sx=null});
     const kb=e=>{if(!document.body.contains(d))return document.removeEventListener('keydown',kb);if(e.key==='ArrowRight')go(1);else if(e.key==='ArrowLeft')go(-1);else if(e.key==='Escape')close()};document.addEventListener('keydown',kb);
