@@ -267,6 +267,27 @@ def main():
         while IG.JOB['run'] and time.time() - t0 < 20: pump(0.1)
         if not (d / 'src' / 'fantasy800818 DgAGYvKGuX8 06.jpg').exists(): raise RuntimeError('復原沒搬回去')
     step('📥 IG 整理', ig)
+    def portal():                                                               # V0.7.42 📱 其他手機入口：開一個、PIN 登入、只看得到那個資料夾
+        import vs_portal as PT, json as _j, urllib.request as _u
+        d = Path(tempfile.mkdtemp()); (d / '2026-05 實測').mkdir(); (d / '2026-05 實測' / 'a.txt').write_text('x'); (d / 'b.stl').write_text('x')
+        A.ENG.cfg.set('web_on', True)
+        r = PT.add(A.ENG, '工作', str(d), '5678')
+        if not r.get('ok'): raise RuntimeError('入口開不起來：' + str(r))
+        P = PT.view(A.ENG)['rows'][0]; port = P['port']; pump(0.5)
+        def call(path, body=None, tok=''):
+            rq = _u.Request(f'http://127.0.0.1:{port}{path}', data=_j.dumps(body).encode() if body is not None else None, headers={'Content-Type': 'application/json', 'X-PT-Token': tok})
+            try: return _j.loads(_u.urlopen(rq, timeout=5).read())
+            except Exception as ex: return _j.loads(ex.read()) if hasattr(ex, 'read') else {'err': str(ex)}
+        if call('/api/list').get('login') is not True: raise RuntimeError('沒登入也看得到')
+        if call('/api/login', {'pin': '0000'}).get('ok'): raise RuntimeError('PIN 錯也能登入')
+        t = call('/api/login', {'pin': '5678'}).get('token')
+        L = call('/api/list', tok=t)
+        if len(L.get('rows') or []) != 2: raise RuntimeError(f'入口的檔案數不對：{L}')
+        if call('/api/ai', tok=t).get('ok') is not False: raise RuntimeError('入口碰得到 SortCut 其他功能')
+        w._page(81); pump(0.5)
+        if w.stack.currentWidget() is not w.ptp: raise RuntimeError('其他手機入口頁沒打開')
+        shot(w, 'portal'); PT.remove(A.ENG, P['id']); PT.stop_all()
+    step('📱 其他手機入口', portal)
     def ubar():                                                                 # V0.7.32 更新說明很長也不能把主視窗撐寬
         w0 = w.width(); w.ubar_l.setText('☁ 雲端有新版：V0.7.31 → <b>V0.7.32</b>　' + '很長的更新說明；' * 120); w.ubar.show(); pump(0.4)
         if w.width() > w0 + 4: raise RuntimeError(f'更新列把視窗撐寬了：{w0} → {w.width()}')

@@ -1033,8 +1033,8 @@ const TOOLS=[['重複與相似',[['dupes','🔍','找重複的影片','大小一
   ['整理',[['rand','🎲','隨機抽一部沒看過的','不知道從哪部開始'],['stats','📊','整理成果統計','省了多少空間、每天分級幾部'],['health','🩺','影片庫健康檢查','壞掉、超短、沒畫面的']]],
   ['HotZone',[['hz','🔥','HotZone','搬檔佇列、熱區、索引、硬碟協調員']]],
   ['🆕 新功能',[['report','📈','分級報表','今天／7 天分級、剪輯、省下的空間、14 天長條圖'],['cre','👥','依作者／主播','從檔名猜作者：每個人幾部、分級了多少'],['sched','🕑','背景工作時段','轉檔、預覽圖…只在幾點到幾點做'],['csv','📤','清單匯出 CSV','檔案總管目前的資料夾＋篩選，存成 Excel 表格'],['space','💽','硬碟空間地圖','每顆硬碟 S／A／E／F／未分級 各佔多少、還剩多少'],['empty','🧹','空資料夾清理','找出一個檔都沒有的資料夾，勾選刪掉'],['week','📆','每週回顧','這 7 天分了幾部（跟前 7 天比）、上傳、剪輯、省下的空間'],['unplug','🔌','拔硬碟前看一下','每顆硬碟現在有沒有在讀寫，✅ 才拔'],['bmall','🔖','所有時間書籤','每部影片標的書籤一次列出，一按從那裡開始播'],['spr','⏱','分級衝刺','倒數 10～45 分鐘專心分級，看分了幾部、有沒有破紀錄'],['upb','📋','上傳看板','還沒傳 → 排隊中 → 今天傳好的，一按排進複製'],['upold','🧺','清理上傳資料夾','上傳資料夾裡放很久的複本丟到資源回收筒'],['mon','📅','依月份','每個月幾部、分級了多少，點一下只看那個月'],['pcs','🖥','硬碟在哪台電腦','每顆硬碟的紀錄最後是哪台電腦寫的'],['rule','⚡','規則分級','還沒分級的，用條件一次標好（可預覽、可復原）'],['flow','🚀','建議的新流程','怎麼把這些新功能串起來用（一步一步）'],['find','⌘','快速找','打幾個字找影片、資料夾、功能（跟電腦 Ctrl+K 一樣）'],['fprog','📂','各資料夾分級進度','哪個資料夾還有最多可以審的，點了直接去'],['chk','🩺','新功能自我檢查','資料庫、設定、上傳資料夾有沒有問題']]],
-  ['電腦',[['ai','🧠','AI 找照片','打「聖誕節」「狗狗」就找到照片、以圖搜圖、勾一勾一次分類（電腦自己跑，不上傳）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['bdcmp','🔁','兩邊比對（舊資料包 vs 硬碟）','左邊一包舊資料（例如百度網盘下載的）、右邊現在的硬碟：只比檔名＋大小，看幾 % 已經有了；右邊有的可以一鍵刪左邊'],['rsplit','🚚','多步搬硬碟（D⇄H）','照順序搬：A 選的 → C、A 剩下 → B、B 原本的 → A；看進度、暫停、搬的時候冷凍'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
-const ADV=['ai','ig','xfer','bdcmp','rsplit'];   // V0.7.17 🧩 進階功能：這幾個＋「🆕 新功能」整組收進一格
+  ['電腦',[['ai','🧠','AI 找照片','打「聖誕節」「狗狗」就找到照片、以圖搜圖、勾一勾一次分類（電腦自己跑，不上傳）'],['portal','📱','其他手機入口（工作／私人…）','再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['bdcmp','🔁','兩邊比對（舊資料包 vs 硬碟）','左邊一包舊資料（例如百度網盘下載的）、右邊現在的硬碟：只比檔名＋大小，看幾 % 已經有了；右邊有的可以一鍵刪左邊'],['rsplit','🚚','多步搬硬碟（D⇄H）','照順序搬：A 選的 → C、A 剩下 → B、B 原本的 → A；看進度、暫停、搬的時候冷凍'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
+const ADV=['ai','ig','portal','xfer','bdcmp','rsplit'];   // V0.7.17 🧩 進階功能：這幾個＋「🆕 新功能」整組收進一格
 function advKeys(){const K=[...ADV];TOOLS.forEach(([g,L])=>{if(g.startsWith('🆕'))L.forEach(x=>K.push(x[0]))});return K}
 const TLAB={unplug:'unplug_check',bmall:'bookmarks',week:'weekly',spr:'sprint',upb:'copy_to',upold:'copy_to',find:'cmdk',fprog:'folder_prog',rule:'rules',report:'report',cre:'creators',sched:'bg_sched',csv:'list_csv',space:'space_map',empty:'empty_dirs',mon:'months',pcs:'pc_overview'};   // V0.2.53 🆕 工具對應的實驗開關
 function labOn(k){return !!(S.state&&S.state.lab&&S.state.lab[k])}
@@ -1178,7 +1178,7 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
   draw()}
 async function tAdv(){const tb=$('#tb');const M={};TOOLS.forEach(g=>g[1].forEach(x=>M[x[0]]=x));   // V0.7.17 🧩 進階功能：一格一格的入口
   const card=k=>{const x=M[k];if(!x)return '';const off=TLAB[k]&&!labOn(TLAB[k]);return `<button class="wsCard" data-tl="${k}"${off?' data-off="1" style="opacity:.55"':''}><i>${x[1]}</i><b>${x[2]}</b><small>${x[3]}${off?'<br>（還沒打開・按一下打開）':''}</small></button>`};
-  const G=[['🧠 AI',['ai']],['📥 照片整理',['ig']],['🚛 搬檔與比對',ADV.filter(k=>k!=='ai'&&k!=='ig')],...TOOLS.filter(g=>g[0].startsWith('🆕')).map(([g,L])=>[g,L.map(x=>x[0])])];
+  const G=[['🧠 AI',['ai']],['📥 照片整理',['ig']],['📱 手機入口',['portal']],['🚛 搬檔與比對',ADV.filter(k=>!['ai','ig','portal'].includes(k))],...TOOLS.filter(g=>g[0].startsWith('🆕')).map(([g,L])=>[g,L.map(x=>x[0])])];
   tb.innerHTML=`<div class="mu" style="margin:2px 0 8px">比較少用、或是新加的功能都在這裡；點一格進去。</div>`+G.map(([g,L])=>`<div class="tgh">${g}</div><div class="wsGrid">${L.map(card).join('')}</div>`).join('');
   tb.onclick=async e=>{const b=e.target.closest('[data-tl]');if(!b)return;const k=b.dataset.tl;if(b.dataset.off){const r=await api('/api/settings',{k:'lab:'+TLAB[k],v:true});if(!r.ok)return toast(r.message||'沒打開');if(S.state&&S.state.lab)S.state.lab[TLAB[k]]=true;toast('🧪 已打開（設定 → 實驗功能 可以關）')}location.hash='tool/'+k};
   cardLive()}
@@ -1475,6 +1475,47 @@ async function tIg(){const tb=$('#tb');let T=null,ST=null,ACC=null,CUR=null,FL=n
     if(D.fi)return big(D.fi)};
   const run=await state();await accs();const c0=LS.get('igCur','');if(c0&&(ACC||[]).some(a=>a.u===c0))openAcc(c0);
   const tick=async()=>{if(!$('#igTop'))return;const r=await state();T=setTimeout(tick,r?1500:4000)};T=setTimeout(tick,run?1500:4000)}
+function dirSheet(start,title,onOk){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:9000;background:#0009;display:flex;align-items:flex-end;justify-content:center';   // V0.7.42 一層一層點電腦的資料夾（共用）
+  d.innerHTML=`<div style="background:var(--panel,#1b1f27);border:1px solid var(--line,#3a414d);border-radius:16px 16px 0 0;width:min(640px,100%);max-height:82vh;display:flex;flex-direction:column;padding:10px">
+    <div class="row" style="gap:6px"><b class="grow">📁 ${esc(title)}</b><button class="pill" data-x>✕</button></div><div id="dsP" class="mu" style="font-size:12px;margin:6px 0;word-break:break-all"></div>
+    <div id="dsL" style="overflow:auto;flex:1;min-height:120px"></div>
+    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill" data-up>⬆ 上一層</button><button class="pill" data-mk>＋ 新資料夾</button><span class="grow"></span><button class="pill acc" data-ok>✔ 就是這裡</button></div></div>`;
+  document.body.appendChild(d);const close=layer(d);let P='';
+  const go=async(p,first)=>{const r=await api(U('/api/ig',{a:'dirs',p}),undefined,{quiet:1}).catch(()=>null);if(!r||!r.ok){if(first&&p)return go('');toast((r&&r.message)||'讀不到');return}P=r.path;d._up=r.up;
+    $('#dsP',d).textContent=P||'選一顆硬碟';$('[data-ok]',d).disabled=!P;$('[data-mk]',d).disabled=!P;$('[data-up]',d).disabled=r.up==null;
+    $('#dsL',d).innerHTML=(r.dirs||[]).map(x=>`<button class="pill" data-dp="${esc(x.p)}" style="display:block;width:100%;text-align:left;margin:3px 0;font-weight:500">📁 ${esc(x.n)}</button>`).join('')||'<div class="mu" style="padding:10px">（這裡沒有子資料夾）</div>'};
+  d.onclick=async e=>{if(e.target===d||e.target.closest('[data-x]'))return close();const b=e.target.closest('[data-dp]');if(b)return go(b.dataset.dp);
+    if(e.target.closest('[data-up]'))return go(d._up||'');
+    if(e.target.closest('[data-mk]')){const n=prompt('新資料夾叫什麼？','工作');if(!n)return;const r=await api('/api/ig',{a:'mkdir',p:P,name:n});if(r.ok)go(r.path);else toast(r.message||'建不了');return}
+    if(e.target.closest('[data-ok]')){close();onOk(P)}};
+  go(start||'',true)}
+async function tPortal(){const tb=$('#tb');let T=null;   // V0.7.42 📱 其他手機入口（工作／私人／出去玩…）：每個一個乾淨的網址＋PIN，只看得到一個資料夾
+  const post=async x=>{const r=await api('/api/portal',x);if(r&&r.message)toast(r.message);return r};const COL=['#45d483','#4dc9ff','#ffc94d','#ff7eb6','#b48cff','#ff8a3d'];
+  tb.innerHTML=`<div class="mu" style="font-size:12.5px;margin:4px 0 8px">每個入口是一個<b>乾淨的手機網頁</b>：自己的網址、名字、PIN，只看得到你指定的那一個資料夾（照片、影片、Word、txt、3D…照月份排），SortCut 其他功能和私人的東西都看不到。資料夾所在的硬碟拔掉，手機就顯示「資料夾不在」。電腦睡著一樣有 ⏰ 喚醒。</div>
+    <div id="ptL"></div><div style="border:1px dashed var(--vline);border-radius:12px;padding:10px;margin-top:10px"><b>＋ 新增一個入口</b>
+      <div class="row" style="gap:6px;margin-top:6px"><input id="ptN" class="ssearch grow" placeholder="名字（例如：工作）" style="min-width:0"><input id="ptP" class="ssearch" type="password" placeholder="PIN（4～20 個字）" style="width:150px"></div>
+      <div class="row" style="gap:6px;margin-top:6px"><input id="ptF" class="ssearch grow" placeholder="哪個資料夾（按右邊選）" style="min-width:0"><button class="pill" data-pf>📁 選</button></div>
+      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${COL.map((c,i)=>`<button class="pill${i?'':' acc'}" data-pc="${c}" style="border-color:${c};color:${c}">●</button>`).join('')}<span class="grow"></span><button class="pill acc" data-add>＋ 開這個入口</button></div></div>`;
+  let col=COL[0];
+  async function draw(){const r=await api('/api/portal',undefined,{quiet:1}).catch(()=>null);if(!r||!$('#ptL'))return;
+    $('#ptL').innerHTML=(r.rows||[]).map(p=>`<div style="border:2px solid ${esc(p.color)};border-radius:12px;padding:10px;margin:6px 0">
+      <div class="row" style="gap:6px;flex-wrap:wrap"><b style="font-size:16px;color:${esc(p.color)}">${esc(p.name)}</b><small class="mu">${p.on?(p.running?'● 開著':'⚠ 沒開起來'+(p.err?'：'+esc(p.err):'')):'○ 關著'}</small><span class="grow"></span>
+        <button class="pill" data-on="${p.id}" data-v="${p.on?0:1}">${p.on?'⏸ 關掉':'▶ 打開'}</button><button class="pill" data-ed="${p.id}">✏</button><button class="pill" data-rm="${p.id}">🗑</button></div>
+      <div class="mu" style="font-size:12px;margin-top:4px;word-break:break-all">📁 ${esc(p.folder)} ${p.here?'':'<b style="color:var(--red,#ff6b6b)">（現在不在：硬碟拔掉了？）</b>'}　・本機埠 ${p.port}・手機用 Tailscale 的 :${p.https}</div>
+      <button class="pill acc" data-ts="${p.id}" style="margin-top:6px">📱 打開手機網址（設定 Tailscale＋複製網址）</button></div>`).join('')||'<div class="mu">還沒有入口</div>'}
+  tb.onclick=async e=>{const b=e.target.closest('[data-pf],[data-pc],[data-add],[data-on],[data-ed],[data-rm],[data-ts]');if(!b)return;const D=b.dataset;
+    if(D.pf!=null)return dirSheet($('#ptF').value.trim(),'這個入口只看得到哪個資料夾',p=>{$('#ptF').value=p});
+    if(D.pc){col=D.pc;tb.querySelectorAll('[data-pc]').forEach(x=>x.classList.toggle('acc',x===b));return}
+    if(D.add!=null){const r=await post({a:'add',name:$('#ptN').value,folder:$('#ptF').value,pin:$('#ptP').value,color:col});if(r.ok){$('#ptN').value='';$('#ptP').value='';$('#ptF').value=''}return draw()}
+    if(D.on){await post({a:'edit',id:D.on,on:D.v==='1'});return draw()}
+    if(D.rm){if(!confirm('關掉並刪除這個入口？（資料夾裡的東西不會動）'))return;await post({a:'rm',id:D.rm});return draw()}
+    if(D.ed){const r=await api('/api/portal',undefined,{quiet:1});const p=(r.rows||[]).find(x=>x.id===D.ed);if(!p)return;const nm=prompt('名字',p.name);if(nm===null)return;
+      const pin=prompt('新的 PIN（空白＝不換；換了每支手機都要重新登入）','');if(pin===null)return;
+      const ch=confirm('要換資料夾嗎？（按「確定」去選）');if(ch)return dirSheet(p.folder,'改成哪個資料夾',async f=>{await post({a:'edit',id:p.id,name:nm,pin:pin||null,folder:f});draw()});
+      await post({a:'edit',id:p.id,name:nm,pin:pin||null});return draw()}
+    if(D.ts){toast('設定 Tailscale 中…（第一次可能要 10～30 秒）',30000);const r=await api('/api/portal',{a:'ts',id:D.ts});
+      if(r.ok&&r.url){try{await navigator.clipboard.writeText(r.url)}catch(_){}toast('✔ 網址已複製：'+r.url,6000);if(confirm('網址：'+r.url+'\n\n現在用這支手機打開？（打開後可以「加到主畫面」變成一個 App）'))location.href=r.url}else toast('✖ Tailscale 沒設定成功：'+(r.message||''),8000);return}};
+  draw();const tick=()=>{if(!$('#ptL'))return;draw();T=setTimeout(tick,5000)};T=setTimeout(tick,5000)}
 async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 穩定搬檔：上面這一筆 → 下面傳送清單；每顆硬碟待傳／待收
   const N=n=>(+n||0).toLocaleString(),sec=s=>{s=Math.round(s||0);return s<60?s+' 秒':s<3600?Math.floor(s/60)+' 分 '+(s%60)+' 秒':rsT(s)};
   const fin=s=>{const d=new Date(Date.now()+s*1000);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
@@ -1804,7 +1845,7 @@ function toolUse(k){try{const U_=LS.get('toolUse',{})||{};const now=Date.now();c
 function topTools(n){const U_=LS.get('toolUse',{})||{},now=Date.now(),M={};TOOLS.forEach(g=>g[1].forEach(x=>M[x[0]]=x));
   return Object.entries(U_).filter(([k])=>M[k]).map(([k,o])=>[k,o.n*Math.pow(.5,(now-o.t)/(14*864e5))]).filter(x=>x[1]>.6).sort((a,b)=>b[1]-a[1]).slice(0,n).map(([k])=>M[k])}
 function viewTool(k){toolUse(k);V().innerHTML=`<div class="tlh"><button class="back" onclick="history.back()">‹</button><b>${toolName(k)}</b>${k==='ops'?'<a class="pill" href="/fc/?go=tool:ops" style="margin-left:auto;text-decoration:none">🧾 整理的操作紀錄 ›</a>':''}</div><div id="tb"></div>`;
-  const fn=({unplug:tUnplug,bmall:tBmAll,week:tWeek,spr:tSpr,upb:tUpB,upold:tUpOld,flow:tFlow,find:tFind,fprog:tFprog,chk:tChk,rule:tRule,report:tReport,cre:tCre,sched:tSched,csv:tCsv,space:tSpace,empty:tEmpty,mon:tMon,pcs:tPcs,learn:tLearn,hz:tHz,dupes:tDupes,sim:tSim,like:tLike,stats:tStats,health:tHealth,conv:tConv,ops:tOps,log:tLog,upd:tUpd,rsplit:tRsplit,bdcmp:tBdcmp,xfer:tXfer,ai:tAi,ig:tIg,adv:tAdv,explore:tExplore})[k];if(fn)fn()}
+  const fn=({unplug:tUnplug,bmall:tBmAll,week:tWeek,spr:tSpr,upb:tUpB,upold:tUpOld,flow:tFlow,find:tFind,fprog:tFprog,chk:tChk,rule:tRule,report:tReport,cre:tCre,sched:tSched,csv:tCsv,space:tSpace,empty:tEmpty,mon:tMon,pcs:tPcs,learn:tLearn,hz:tHz,dupes:tDupes,sim:tSim,like:tLike,stats:tStats,health:tHealth,conv:tConv,ops:tOps,log:tLog,upd:tUpd,rsplit:tRsplit,bdcmp:tBdcmp,xfer:tXfer,ai:tAi,ig:tIg,portal:tPortal,adv:tAdv,explore:tExplore})[k];if(fn)fn()}
 let LG=[];
 function showGroups(G,sim,msg){LG=G;const el=$('#tres');if(!el)return;$('#lmsg')&&($('#lmsg').textContent=msg||'');
   el.innerHTML=G.length?`<div class="row" style="margin:8px 0"><button class="pill wa" onclick="keepBig()">🏷 每組只留最大的：其他標 F</button></div>`+G.map((g,gi)=>`<div class="panel"><div class="mu">第 ${gi+1} 組</div><div class="list">${g.map(x=>`<div class="it" onclick="openFile(${x.id})">

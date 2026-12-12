@@ -119,11 +119,17 @@ GEN = W.rand_hex(4)
 
 
 # ---------------------------------------------------------------- 檔案
-def _when(name, mt):
-    m = R_DATE.search(name)
-    if m:
-        try: return time.mktime((int(m.group(1)), int(m.group(2)), int(m.group(3)), 12, 0, 0, 0, 0, -1))
-        except Exception: pass
+R_YM = re.compile(r'(?<!\d)(20\d{2})(?:[-_. ]?(0[1-9]|1[0-2])(?!\d)|年 ?(1[0-2]|0?[1-9])月)')
+
+
+def _when(rel, mt):
+    """日期：檔名裡的日期 → 資料夾名稱裡的日期 → 資料夾名稱裡的年月（例如「2026-05 實測」）→ 檔案修改時間."""
+    name = rel.rsplit('/', 1)[-1]
+    for s_, rx in ((name, R_DATE), (rel, R_DATE), (rel, R_YM)):
+        m = rx.search(s_)
+        if m:
+            try: return time.mktime((int(m.group(1)), int(m.group(2) or m.group(3)), int(m.group(3)) if rx is R_DATE else 15, 12, 0, 0, 0, 0, -1))
+            except Exception: pass
     return mt
 
 
@@ -144,7 +150,7 @@ def index(E, p, force=False):
                 kd = EXT2K.get(os.path.splitext(e.name)[1].lower())
                 if not kd: continue
                 s_ = e.stat(); rel = os.path.relpath(e.path, root).replace('\\', '/')
-                rows.append({'r': rel, 'n': e.name, 'k': kd, 'z': s_.st_size, 't': _when(e.name, s_.st_mtime), 'd': os.path.dirname(rel)})
+                rows.append({'r': rel, 'n': e.name, 'k': kd, 'z': s_.st_size, 't': _when(rel, s_.st_mtime), 'd': os.path.dirname(rel)})
             except Exception: continue
     rows.sort(key=lambda x: -x['t'])
     _IDX[k] = {'t': time.time(), 'rows': rows}
@@ -250,7 +256,11 @@ class PortalServer(W.WebServer):
             return W.jresp({'ok': True, 'rows': rows, 'name': p.get('name')})
         if path == '/api/th':
             b = thumb(self.E(), p, req.q('r', ''))
-            return W.Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else W.Resp(404, b'', 'text/plain')
+            if b: return W.Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'})
+            f = safe_path(p, req.q('r', ''))                                   # 做不出縮圖：一般的照片就直接給原檔
+            if f and os.path.splitext(f)[1].lower() in ('.jpg', '.jpeg', '.png', '.webp', '.gif') and os.path.getsize(f) < 15e6:
+                return W.Resp(200, b'', {'.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif'}.get(Path(f).suffix.lower(), 'image/jpeg'), {'Cache-Control': 'private, max-age=86400'}, file=(f, 0, os.path.getsize(f) - 1, os.path.getsize(f)))
+            return W.Resp(404, b'', 'text/plain')
         if path == '/api/f':
             f = safe_path(p, req.q('r', ''))
             if not f: return W.Resp(404, b'', 'text/plain')

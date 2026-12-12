@@ -4,7 +4,7 @@ PAGE = r"""<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta
 <style>
 :root{--bg:#0e1116;--panel:#171c24;--line:#2a323d;--text:#e8ecf2;--mu:#8a96a8;--acc:__COLOR__}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;-webkit-tap-highlight-color:transparent}
-button,input{font:inherit;color:inherit}.pill{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:7px 12px;font-weight:700;font-size:13.5px;white-space:nowrap;cursor:pointer}
+button,input{font:inherit;color:inherit}a.pill{color:var(--text)}.pill{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:7px 12px;font-weight:700;font-size:13.5px;white-space:nowrap;cursor:pointer}
 .pill.on{background:var(--acc);border-color:var(--acc);color:#111}.mu{color:var(--mu)}input{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
 header{position:sticky;top:0;z-index:20;background:var(--bg);padding:max(10px,env(safe-area-inset-top)) 12px 8px;border-bottom:3px solid var(--acc)}
 .row{display:flex;gap:6px;align-items:center}.grow{flex:1;min-width:0}h1{margin:0;font-size:19px}

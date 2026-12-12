@@ -682,6 +682,18 @@ class WebServer:
         if a == 'ctl': return jresp(XF.ctl(E, d.get('id'), d.get('op')))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
 
+    def api_portal(self, req):
+        """V0.7.42 📱 其他手機入口：GET 清單；POST add|edit|rm|ts."""
+        import vs_portal as PT
+        E = self.E()
+        if req.method == 'GET': return jresp(PT.view(E))
+        d = req.json() or {}; a = d.get('a')
+        if a == 'add': return jresp(PT.add(E, d.get('name'), d.get('folder'), d.get('pin'), d.get('color') or '#45d483'))
+        if a == 'edit': return jresp(PT.edit(E, d.get('id') or '', name=d.get('name'), folder=d.get('folder'), pin=d.get('pin'), color=d.get('color'), on=d.get('on')))
+        if a == 'rm': return jresp(PT.remove(E, d.get('id') or ''))
+        if a == 'ts': return jresp(PT.tailscale_on(E, d.get('id') or ''))
+        return jresp({'ok': False, 'message': '不懂'})
+
     def api_ig(self, req):
         """V0.7.40 📥 IG 整理：GET state|drives|plan|acc|files|f（看檔，支援 Range）；POST setup|scan|run|undo|stop|lv|lvname|cover|open."""
         import vs_ig as IG

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.42'
+APP_VERSION = '0.7.43'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -8793,6 +8793,7 @@ class NavList(QListWidget):
               ('設定與說明', '#9aa5b3', [(3, '設定：SortCut', '⚙'), (62, '設定：整理（FileCompare）', '🔧'), (33, '設定：HotZone', '🔥'), (5, '版本與更新', '⟳'),
                                      (8, '使用說明', '📖'), (64, '說明：整理', '📖'), (35, '說明：HotZone', '❓'), (4, 'LOG', '📜'), (63, 'LOG：整理', '📜'), (34, 'LOG：HotZone', '📜')])]
     ADV = [('🧠 AI', [(79, 'AI 找照片', '🧠', '打「聖誕節」「狗狗」就找到照片、以圖搜圖、一次分類（自己電腦跑，不上傳）')]),
+           ('📱 手機入口', [(81, '其他手機入口（工作／私人…）', '📱', '再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）')]),
            ('📥 照片整理', [(80, 'IG 整理', '📥', '各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級')]),
            ('🚛 搬檔與比對', [(77, '穩定搬檔', '🚛', '排隊、不卡硬碟：一筆一筆排，同一顆硬碟一次一筆、不同硬碟同時傳'), (76, '兩邊比對', '🔁', '舊資料包 vs 硬碟：幾 % 已經有了、抽查內容、比影片長度'),
                               (73, '多步搬硬碟（D⇄H）', '🚚', '照順序搬：選的 → C、剩下 → B、B 原本的 → A'), (15, '整顆搬到另一顆', '📦', '整顆硬碟搬到另一顆，預覽圖、紀錄跟著走')]),
@@ -9388,6 +9389,10 @@ class Main(QMainWindow):
             import vs_igpage as IGP; self.igp = IGP.IgPage(self, ENG)
         except Exception: ENG.log.err('📥 IG 整理頁'); self.igp = QLabel('📥 IG 整理載入失敗（LOG 有原因）')
         self.stack.addWidget(self.igp)                                                    # 第 26 個：📥 IG 整理（V0.7.40）
+        try:
+            import vs_portalui as PTU; self.ptp = PTU.PortalPage(self, ENG)
+        except Exception: ENG.log.err('📱 其他手機入口頁'); self.ptp = QLabel('📱 其他手機入口載入失敗（LOG 有原因）')
+        self.stack.addWidget(self.ptp)                                                    # 第 27 個：📱 其他手機入口（V0.7.42）
         self.stack.setMinimumWidth(420); self.stat.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.nav.setCurrentRow(0)
         self.b_bg.clicked.connect(lambda: self.nav.setCurrentRow(2)); self.b_hide.clicked.connect(self.to_tray); self.b_perf.toggled.connect(self.perf)
@@ -10318,6 +10323,14 @@ class Main(QMainWindow):
         if i in NavList.ADV_PAGES and self.nav.currentRow() != i:
             try: it_ = self.nav._items.get(78); self.nav.blockSignals(True); QListWidget.setCurrentItem(self.nav, it_); self.nav.blockSignals(False); self.nav._page = i
             except Exception: pass
+        if i == 81 and hasattr(self, 'ptp'):                                     # V0.7.42 📱 其他手機入口
+            self.stack.setCurrentIndex(self.stack.indexOf(self.ptp))
+            if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
+            if self._cover_ready: ENG.cfg.set('last_page', int(i))
+            try: self.ptitle.setText('📱 其他手機入口')
+            except Exception: pass
+            if hasattr(self.ptp, 'refresh'): self.ptp.refresh(True)
+            return
         if i == 80 and hasattr(self, 'igp'):                                     # V0.7.40 📥 IG 整理
             self.stack.setCurrentIndex(self.stack.indexOf(self.igp))
             if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
@@ -10797,10 +10810,18 @@ def web_apply():
         on = bool(ENG.cfg.get('web_on')); port = int(ENG.cfg.get('web_port') or 8461); lan = bool(ENG.cfg.get('web_lan'))
         s = web_server(create=on)
         if s is None: return
-        if not on: s.close(); return
-        if s.running and s.port == port and s.bind == ('0.0.0.0' if lan else '127.0.0.1'): return
-        s.start(port, lan)
+        if not on: s.close(); portals_apply(); return
+        if not (s.running and s.port == port and s.bind == ('0.0.0.0' if lan else '127.0.0.1')): s.start(port, lan)
+        portals_apply()
     except Exception: ENG.log.err('手機網頁 開／關')
+
+
+def portals_apply():
+    """V0.7.42 📱 其他手機入口（工作／私人…）：照設定開／關（手機網頁關掉的話全部關）."""
+    try:
+        import vs_portal
+        vs_portal.apply(ENG, lambda: QApplication.instance()._vs_eng)
+    except Exception: ENG.log.err('📱 其他手機入口')
 
 
 def web_restart_new():
