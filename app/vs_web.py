@@ -700,8 +700,9 @@ class WebServer:
         E = self.E()
         if req.method == 'GET':
             a = req.q('a')
-            if a == 'f':
-                p = IG.file_path(E, req.q('r', ''))
+            if a == 'dups': return jresp(IG.dup_list(E, int(req.q('off', '0') or 0)))
+            if a in ('f', 'df'):
+                p = IG.file_path(E, req.q('r', '')) if a == 'f' else IG.dup_file(E, req.q('i', '-1'), req.q('w', 'dup'))
                 if not p: return Resp(404, b'', 'text/plain')
                 total = os.path.getsize(p); a_, b_ = 0, total - 1; code = 200
                 m = re.match(r'bytes=(\d*)-(\d*)', req.headers.get('range') or '')

@@ -1383,11 +1383,11 @@ async function tIg(){const tb=$('#tb');let T=null,ST=null,ACC=null,CUR=null,FL=n
     $('#igDr').innerHTML=(r.rows||[]).map(d=>`<label class="pill" style="display:inline-flex;gap:4px;align-items:center;cursor:pointer" title="${esc(d.note||'')}"><input type="checkbox" data-root="${esc(d.p)}"${on.has(d.p)?' checked':''}>${esc(d.p)}${d.label?' '+esc(d.label):''}${d.total?` <small class="mu">${fmtB(d.total-d.free)}</small>`:''}</label>`).join('')||'<span class="mu">沒有硬碟</span>'}
   async function plan(){const r=await api(U('/api/ig',{a:'plan'}),undefined,{quiet:1}).catch(()=>null);const p=r&&r.plan;if(!p||!$('#igPlan'))return;
     $('#igPlan').innerHTML=`<div style="border:2px solid #45d483;border-radius:12px;padding:8px;margin:6px 0"><b>🔍 掃完了：${N(p.n_acc)} 個帳號</b>
-      <div style="margin:4px 0">要整理 <b>${N(p.n_mv)}</b> 個檔（${fmtB(p.b_mv)}）・一模一樣的重複 <b>${N(p.n_dup)}</b> 個（放進 _重複，不刪）・已經放好 ${N(p.stay)} 個</div>
+      <div style="margin:4px 0">要整理 <b>${N(p.n_mv)}</b> 個檔（${fmtB(p.b_mv)}）・重複 <b>${N(p.n_dup)}</b> 個（同一篇同一張、大小一樣；放進 _重複，不刪）・已經放好 ${N(p.stay)} 個</div>
       <div class="mu" style="font-size:12px">從哪裡來：${Object.entries(p.srcd||{}).map(([k,v])=>`${esc(k)} ${N(v)} 個`).join('・')}</div>
       <div style="max-height:30vh;overflow:auto;margin:6px 0;font-size:13px">${p.acc.map(a=>`<div class="row" style="gap:6px;padding:2px 0;border-bottom:1px solid #8883"><b class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis">📁 ${esc(a.u)}</b><small class="mu">${Object.keys(a.years).sort().reverse().map(y=>y+'（'+a.years[y]+'）').join(' ')}</small><small>🖼 ${N(a.img)}${a.vid?' 🎞 '+N(a.vid):''}</small></div>`).join('')}${p.n_acc>p.acc.length?`<div class="mu">…還有 ${N(p.n_acc-p.acc.length)} 個帳號</div>`:''}</div>
       ${p.sample&&p.sample.length?`<details><summary class="mu" style="font-size:12px">看幾個例子（原本 → 之後）</summary>${p.sample.map(([a,b])=>`<div style="font-size:11.5px;word-break:break-all;margin:3px 0">${esc(a)}<br>→ <b>${esc(b)}</b></div>`).join('')}</details>`:''}
-      <div class="row" style="gap:6px;margin-top:6px"><button class="pill acc" data-run ${p.n_mv+p.n_dup?'':'disabled'}>📥 開始整理（直接移動）</button><button class="pill" data-scan>🔄 重新掃</button></div></div>`}
+      <div class="row" style="gap:6px;margin-top:6px">${p.n_dup?'<button class="pill" data-dups>🔍 看重複的（左右對比）</button>':''}<button class="pill acc" data-run ${p.n_mv+p.n_dup?'':'disabled'}>📥 開始整理（直接移動）</button><button class="pill" data-scan>🔄 重新掃</button></div></div>`}
   async function accs(force){const r=await api(U('/api/ig',force?{a:'acc',force:1}:{a:'acc'}),undefined,{quiet:1}).catch(()=>null);if(!r||!$('#igBody'))return;ACC=r.rows||[];if(r.levels)ST.levels=r.levels;if(!CUR)drawAccs()}
   function drawAccs(){const f=LVF(),q=(LS.get('igQ','')||'').toLowerCase(),k=KD();const C={};ACC.forEach(a=>C[a.g||'']=(C[a.g||'']||0)+1);
     let L=ACC.filter(a=>(f==='all'||(a.g||'none')===f)&&(!q||a.u.toLowerCase().includes(q))&&((k.img&&a.img)||(k.vid&&a.vid)));
@@ -1441,6 +1441,25 @@ async function tIg(){const tb=$('#tb');let T=null,ST=null,ACC=null,CUR=null,FL=n
     m.onclick=async e=>{const b=e.target.closest('[data-ml]');if(b){await post({a:'lv',u,g:b.dataset.ml},1);a.g=b.dataset.ml;close();return CUR?drawAcc(a.g):drawAccs()}
       if(e.target.closest('[data-mn]')){close();const v=lvs();for(const z of v){const n=prompt(`${z.k} 級叫什麼？（例如 S＝家人朋友）`,z.name);if(n===null)break;if(n.trim()&&n.trim()!==z.name){await post({a:'lvname',k:z.k,name:n.trim()},1);z.name=n.trim()}}return CUR?drawAcc():drawAccs()}
       if(e.target.closest('[data-mx]'))close()}}
+  async function dups(){let k=0,n=0,R={};const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:9000;background:#0009;display:flex;align-items:center;justify-content:center';   // V0.7.44 重複的：左＝留下、右＝放進 _重複，看路徑就知道是不是自己複製的備份
+    d.innerHTML=`<div style="position:relative;width:min(96vw,1300px);height:min(86vh,980px);background:#15171cf2;border:1px solid #fff2;border-radius:16px;box-shadow:0 10px 40px #000a;display:flex;flex-direction:column;padding:10px">
+      <div class="row" style="gap:6px"><b id="dcT" class="grow"></b><button class="pill" data-x>✕</button></div>
+      <div id="dcB" style="flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"></div>
+      <div class="mu" style="font-size:12px;margin-top:6px">左邊會留下、搬進帳號資料夾；右邊放進「_重複」（不刪）。搬之前還會再比一次內容，真的不一樣就兩個都留。</div>
+      <div class="row" style="gap:6px;justify-content:center;margin-top:6px"><button class="pill" data-dn="-10">⏪</button><button class="pill" data-dn="-1">◀ 上一組</button><button class="pill" data-dn="1">下一組 ▶</button><button class="pill" data-dn="10">⏩</button></div></div>`;
+    document.body.appendChild(d);const close=layer(d);
+    const side=(x,w,lab,col)=>{const src=U('/api/ig',{a:'df',i:x.i,w});const pth=w==='dup'?x.dup:x.keep,z=w==='dup'?x.z:x.kz;
+      return `<div style="display:flex;flex-direction:column;min-height:0;border:2px solid ${col};border-radius:12px;overflow:hidden"><div style="padding:5px 8px;background:${col};color:#111;font-weight:700;font-size:13px">${lab}</div>
+        <div style="flex:1;min-height:0;background:#07090d;display:flex;align-items:center;justify-content:center">${x.v?`<video controls playsinline preload="metadata" src="${src}" style="max-width:100%;max-height:100%"></video>`:`<img src="${src}" style="max-width:100%;max-height:100%;object-fit:contain" alt="">`}</div>
+        <div style="padding:6px 8px;font-size:12px;word-break:break-all">${esc(pth||'（找不到）')}<br><span class="mu">${fmtB(z)}</span></div></div>`};
+    const load=async off=>{const r=await api(U('/api/ig',{a:'dups',off}),undefined,{quiet:1}).catch(()=>null);if(!r||!r.ok){toast((r&&r.message)||'讀不到');return}n=r.n;(r.rows||[]).forEach(x=>R[x.i]=x)};
+    const draw=async()=>{if(!R[k])await load(Math.floor(k/60)*60);const x=R[k];if(!x)return;
+      const dirA=(x.keep||'').replace(/[\\/][^\\/]*$/,''),dirB=x.dup.replace(/[\\/][^\\/]*$/,'');
+      $('#dcT',d).innerHTML=`重複 ${N(k+1)}／${N(n)}　<small class="mu">${dirA===dirB?'同一個資料夾':'不同資料夾'}・${x.z===x.kz?'大小一樣':'大小不同'}</small>`;
+      $('#dcB',d).innerHTML=side(x,'keep','✔ 留下（搬進帳號資料夾）','#45d483')+side(x,'dup','↪ 放進 _重複','#ffc94d')};
+    d.onclick=e=>{if(e.target===d||e.target.closest('[data-x]'))return close();const b=e.target.closest('[data-dn]');if(b){k=Math.max(0,Math.min(n-1,k+(+b.dataset.dn)));draw()}};
+    const kb=e=>{if(!document.body.contains(d))return document.removeEventListener('keydown',kb);if(e.key==='ArrowRight'){k=Math.min(n-1,k+1);draw()}else if(e.key==='ArrowLeft'){k=Math.max(0,k-1);draw()}else if(e.key==='Escape')close()};document.addEventListener('keydown',kb);
+    await load(0);draw()}
   async function dpick(){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:9000;background:#0009;display:flex;align-items:flex-end;justify-content:center';   // V0.7.42 一層一層點電腦的資料夾
     d.innerHTML=`<div style="background:var(--panel,#1b1f27);border:1px solid var(--line,#3a414d);border-radius:16px 16px 0 0;width:min(640px,100%);max-height:82vh;display:flex;flex-direction:column;padding:10px">
       <div class="row" style="gap:6px"><b class="grow">📁 收到哪個資料夾</b><button class="pill" data-x>✕</button></div><div id="dpP" class="mu" style="font-size:12px;margin:6px 0;word-break:break-all"></div>
@@ -1458,10 +1477,11 @@ async function tIg(){const tb=$('#tb');let T=null,ST=null,ACC=null,CUR=null,FL=n
   let lp=null,lpXY=null;tb.addEventListener('pointerdown',e=>{const c=e.target.closest('[data-u]');if(!c)return;lpXY=[e.clientX,e.clientY];lp=setTimeout(()=>{lp='L';try{navigator.vibrate&&navigator.vibrate(30)}catch(_){}lvMenu(c.dataset.u,lpXY[0],lpXY[1])},550)});
   tb.addEventListener('pointermove',e=>{if(lp&&lp!=='L'&&lpXY&&Math.hypot(e.clientX-lpXY[0],e.clientY-lpXY[1])>10){clearTimeout(lp);lp=null}});
   ['pointerup','pointercancel'].forEach(t=>tb.addEventListener(t,()=>{if(lp&&lp!=='L'){clearTimeout(lp);lp=null}}));tb.addEventListener('contextmenu',e=>{if(e.target.closest('[data-u]'))e.preventDefault()});
-  tb.onclick=async e=>{const b=e.target.closest('[data-set],[data-dpick],[data-dsave],[data-scan],[data-run],[data-stop],[data-undo],[data-lf],[data-kd],[data-u],[data-back],[data-fi],[data-setlv],[data-of]');if(!b)return;const D=b.dataset;
+  tb.onclick=async e=>{const b=e.target.closest('[data-set],[data-dups],[data-dpick],[data-dsave],[data-scan],[data-run],[data-stop],[data-undo],[data-lf],[data-kd],[data-u],[data-back],[data-fi],[data-setlv],[data-of]');if(!b)return;const D=b.dataset;
     if(D.u!=null){if(lp==='L'){lp=null;return}return openAcc(D.u)}
     if(D.set!=null){LS.set('igSet',$('#igSet').style.display==='none');return state()}
     if(D.dpick!=null)return dpick();
+    if(D.dups!=null)return dups();
     if(D.dsave!=null){const r=await post({a:'setup',dest:$('#igDest').value});if(r.ok){toast('✔ 存好了');accs(true);state()}return}
     if(D.scan!=null){const cb=[...document.querySelectorAll('[data-root]')];if(cb.length)await post({a:'setup',dest:$('#igDest').value,roots:cb.filter(x=>x.checked).map(x=>x.dataset.root)},1);const r=await post({a:'scan'});if(r.ok){lastJ='';LS.set('igSet',false)}return state()}
     if(D.run!=null){if(!confirm('開始整理：把上面這些檔直接移動到目的地（每個帳號一個資料夾、分年份、改檔名）。\n每一筆都有紀錄，可以按「↩ 復原上一次」全部搬回去。\n\n要開始嗎？'))return;await post({a:'run'});lastJ='';return state()}

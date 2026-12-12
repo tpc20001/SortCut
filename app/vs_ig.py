@@ -242,10 +242,10 @@ def _scan_bg(E, c):
 
 
 def _plan(dest, L):
-    """每個檔要去哪：同一張（帳號＋貼文代碼＋第幾張）只留一份當主，其他算重複."""
+    """每個檔要去哪：同一張（帳號＋貼文代碼＋第幾張）而且大小一模一樣，才算重複（V0.7.44；搬的時候還會再比內容）；大小不同就兩個都留."""
     best = {}
     for P in L:
-        k = (P['u'].lower(), P['code'], P['i'], P['ext'] in VID)
+        k = (P['u'].lower(), P['code'], P['i'], P['ext'] in VID, P['size'])
         P['dst'] = target(dest, P)
         P['same'] = os.path.normcase(os.path.abspath(P['src'])) == os.path.normcase(os.path.abspath(P['dst']))
         o = best.get(k)
@@ -267,16 +267,39 @@ def _plan(dest, L):
     for P in mv + dup:
         dk = os.path.splitdrive(P['src'])[0].upper() or os.path.dirname(P['src'])[:12]
         srcd[dk] = srcd.get(dk, 0) + 1
-    return {'mv': [[P['src'], P['dst'], P['size']] for P in mv], 'dup': [[P['src'], os.path.join(dest, DUPD, P['u'], os.path.basename(P['src'])), P['size']] for P in dup],
+    kb = {id(P): best[(P['u'].lower(), P['code'], P['i'], P['ext'] in VID, P['size'])] for P in dup}
+    kd = {i: o['dst'] for i, o in kb.items()}
+    return {'mv': [[P['src'], P['dst'], P['size']] for P in mv], 'dup': [[P['src'], os.path.join(dest, DUPD, P['u'], os.path.basename(P['src'])), P['size'], kd[id(P)], kb[id(P)]['src']] for P in dup],
             'stay': stay, 'acc': sorted(acc.values(), key=lambda a: -(a['img'] + a['vid'])), 'srcd': srcd,
             'n': len(L), 'b_mv': sum(P['size'] for P in mv), 'b_dup': sum(P['size'] for P in dup)}
+
+
+def dup_list(E, off=0, lim=60):
+    """V0.7.44 看重複：每一組＝留下的那個（左）和要放進 _重複 的（右）."""
+    p = JOB.get('plan')
+    if not p: return {'ok': False, 'message': '先掃描'}
+    D = p['dup']; out = []
+    for i in range(off, min(len(D), off + lim)):
+        r = D[i]; keep = r[4] if len(r) > 4 else ''
+        try: kz = os.path.getsize(keep) if keep else 0
+        except Exception: kz = 0
+        out.append({'i': i, 'dup': r[0], 'keep': keep, 'z': r[2], 'kz': kz, 'v': os.path.splitext(r[0])[1].lower() in VID})
+    return {'ok': True, 'n': len(D), 'rows': out}
+
+
+def dup_file(E, i, which):
+    p = JOB.get('plan')
+    try: r = p['dup'][int(i)]
+    except Exception: return None
+    f = r[0] if which == 'dup' else (r[4] if len(r) > 4 else '')
+    return f if f and os.path.isfile(f) else None
 
 
 def plan_view(E, top=400):
     p = JOB.get('plan')
     if not p: return {'ok': True, 'plan': None}
     return {'ok': True, 'plan': {k: v for k, v in p.items() if k not in ('mv', 'dup')} | {'n_mv': len(p['mv']), 'n_dup': len(p['dup']), 'acc': p['acc'][:top], 'n_acc': len(p['acc']),
-                                                                                       'sample': [[a, b] for a, b, _z in p['mv'][:8]]}}
+                                                                                       'sample': [[a, b] for a, b, _z in p['mv'][:8]], 'dsample': [[x[0], x[3]] for x in p['dup'][:8]]}}
 
 
 # ---------------------------------------------------------------- 搬
@@ -318,6 +341,20 @@ def _mv1(a, b):
     return b
 
 
+def _same_bytes(a, b, n=1 << 16):
+    """前後各 64KB 一樣、大小一樣 → 當作同一個檔."""
+    try:
+        if os.path.getsize(a) != os.path.getsize(b): return False
+        with open(a, 'rb') as f, open(b, 'rb') as g:
+            if f.read(n) != g.read(n): return False
+            z = os.path.getsize(a)
+            if z > 2 * n:
+                f.seek(-n, 2); g.seek(-n, 2)
+                if f.read(n) != g.read(n): return False
+        return True
+    except Exception: return False
+
+
 def _move_bg(E, dest, p):
     J = JOB; ok = dup = bad = 0; errs = []
     os.makedirs(os.path.join(dest, LOGD), exist_ok=True)
@@ -326,7 +363,10 @@ def _move_bg(E, dest, p):
         with open(logp, 'w', newline='', encoding='utf-8-sig') as f:
             w = csv.writer(f); w.writerow(['原本的位置', '搬到哪', '大小', '類型'])
             for kind, L in (('整理', p['mv']), ('重複', p['dup'])):
-                for a, b, z in L:
+                for row in L:
+                    a, b, z = row[0], row[1], row[2]
+                    if kind == '重複' and len(row) > 3 and not _same_bytes(a, row[3]): b = row[3]; kind_c = '整理'   # 內容其實不一樣 → 當一般的檔，兩個都留（加 (2)）
+                    else: kind_c = kind
                     if J['stop']: break
                     J['cur'] = os.path.basename(a)
                     try:
@@ -334,7 +374,7 @@ def _move_bg(E, dest, p):
                         r = _mv1(a, b)
                         if r is None:                                       # 目的地已經有一樣的 → 丟 _重複
                             kind_ = '重複'; r = _mv1(a, os.path.join(dest, DUPD, os.path.basename(os.path.dirname(os.path.dirname(b))), os.path.basename(a))) or _uniq(a)
-                        else: kind_ = kind
+                        else: kind_ = kind_c
                         if r and r != a:
                             w.writerow([a, r, z, kind_]); f.flush()
                             if kind_ == '重複': dup += 1

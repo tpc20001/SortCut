@@ -4,7 +4,7 @@ import threading
 
 from PySide6.QtCore import Qt, QTimer, QSize, Signal, QUrl
 from PySide6.QtGui import QPixmap, QIcon, QImage, QDesktopServices, QColor, QPainter, QFont
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QCheckBox, QMenu,
+from PySide6.QtWidgets import (QDialog, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QCheckBox, QMenu,
                                QFrame, QListView, QMessageBox, QInputDialog, QProgressBar, QComboBox, QAbstractItemView)
 
 import vs_ig as IG
@@ -35,6 +35,7 @@ class IgPage(QWidget):
         self.drv = QHBoxLayout(); self.drv.addWidget(QLabel('② 要掃哪幾顆：')); self.cbs = []; sv.addLayout(self.drv)
         r = QHBoxLayout(); self.b_scan = QPushButton('🔍 ③ 掃描（先看會怎麼搬，還不會動）'); self.b_scan.clicked.connect(self._scan); r.addWidget(self.b_scan)
         self.b_run = QPushButton('📥 開始整理（直接移動）'); self.b_run.clicked.connect(self._run); self.b_run.setEnabled(False); r.addWidget(self.b_run)
+        self.b_dup = QPushButton('🔍 看重複的（左右對比）'); self.b_dup.clicked.connect(self._dups); self.b_dup.setEnabled(False); r.addWidget(self.b_dup)
         self.b_undo = QPushButton('↩ 復原上一次'); self.b_undo.clicked.connect(self._undo); r.addWidget(self.b_undo)
         self.b_stop = QPushButton('⏹ 停'); self.b_stop.clicked.connect(lambda: IG.stop(self.E)); r.addWidget(self.b_stop); r.addStretch(1); sv.addLayout(r)
         self.pg = QProgressBar(); self.pg.setVisible(False); sv.addWidget(self.pg)
@@ -90,6 +91,31 @@ class IgPage(QWidget):
         r = IG.undo(self.E)
         if not r.get('ok'): QMessageBox.information(self, 'IG 整理', r.get('message', ''))
 
+    def _dups(self):
+        """V0.7.44 左＝留下、右＝放進 _重複；看路徑就知道是不是自己複製的備份."""
+        n = IG.dup_list(self.E, 0, 1).get('n', 0)
+        if not n: return QMessageBox.information(self, 'IG 整理', '沒有重複的')
+        d = QDialog(self); d.setWindowTitle('重複的：左邊留下、右邊放進 _重複'); d.resize(1200, 760); v = QVBoxLayout(d)
+        t = QLabel(); t.setStyleSheet('font-weight:700'); v.addWidget(t); h = QHBoxLayout(); v.addLayout(h, 1); P = []
+        for lab, col in (('✔ 留下（搬進帳號資料夾）', '#45d483'), ('↪ 放進 _重複', '#ffc94d')):
+            w = QVBoxLayout(); a = QLabel(lab); a.setStyleSheet(f'background:{col};color:#111;font-weight:700;padding:4px 8px'); w.addWidget(a)
+            im = QLabel(); im.setAlignment(Qt.AlignCenter); im.setMinimumSize(300, 300); im.setStyleSheet('background:#07090d'); w.addWidget(im, 1)
+            pt = QLabel(); pt.setWordWrap(True); pt.setTextInteractionFlags(Qt.TextSelectableByMouse); w.addWidget(pt); h.addLayout(w, 1); P.append((im, pt))
+        v.addWidget(QLabel('搬之前還會再比一次內容，真的不一樣就兩個都留。'))
+        r = QHBoxLayout(); r.addStretch(1); st = {'k': 0}
+        def show():
+            x = (IG.dup_list(self.E, st['k'], 1).get('rows') or [None])[0]
+            if not x: return
+            da, db = os.path.dirname(x['keep'] or ''), os.path.dirname(x['dup'])
+            t.setText(f"重複 {st['k'] + 1:,}／{n:,}　{'同一個資料夾' if da == db else '不同資料夾'}・{'大小一樣' if x['z'] == x['kz'] else '大小不同'}")
+            for (im, pt), f, z in ((P[0], x['keep'], x['kz']), (P[1], x['dup'], x['z'])):
+                pm = QPixmap(f) if f and not x['v'] else QPixmap()
+                im.setPixmap(pm.scaled(im.width(), im.height(), Qt.KeepAspectRatio, Qt.SmoothTransformation) if not pm.isNull() else QPixmap()); im.setText('' if not pm.isNull() else ('🎞 影片' if x['v'] else '（看不到）'))
+                pt.setText(f"{f or '（找不到）'}\n{_fb(z)}")
+        for txt, dn in (('⏪', -10), ('◀ 上一組', -1), ('下一組 ▶', 1), ('⏩', 10)):
+            b = QPushButton(txt); b.clicked.connect(lambda _=False, dn=dn: (st.__setitem__('k', max(0, min(n - 1, st['k'] + dn))), show())); r.addWidget(b)
+        r.addStretch(1); v.addLayout(r); d.show(); QTimer.singleShot(50, show)
+
     # ---------------------------------------------------------------- 狀態
     def refresh(self, force=False):
         if not self.isVisible() and not force: return
@@ -104,12 +130,12 @@ class IgPage(QWidget):
             self.msg.setText(f"🔍 掃描中：看過 {J['done']:,} 個檔、找到 {J['found']:,} 個 IG 檔　{J['cur']}" if J['stage'] == 'scan' else f"{'↩ 復原中' if J['stage'] == 'undo' else '📥 整理中'} {J['done']:,}／{J['total']:,}　{J['cur']}")
         elif S['has_plan']:
             p = IG.plan_view(self.E)['plan']
-            self.msg.setText(f"🔍 掃完了：{p['n_acc']:,} 個帳號・要整理 {p['n_mv']:,} 個檔（{_fb(p['b_mv'])}）・一模一樣的重複 {p['n_dup']:,} 個（放進 _重複，不刪）・已經放好 {p['stay']:,} 個\n"
+            self.msg.setText(f"🔍 掃完了：{p['n_acc']:,} 個帳號・要整理 {p['n_mv']:,} 個檔（{_fb(p['b_mv'])}）・重複 {p['n_dup']:,} 個（同一篇同一張、大小一樣；放進 _重複，不刪）・已經放好 {p['stay']:,} 個\n"
                              + '從哪裡來：' + '・'.join(f'{k} {v:,} 個' for k, v in p['srcd'].items()) + '\n'
                              + '\n'.join(f'{a}\n　→ {b}' for a, b in p['sample'][:3]))
         else:
             self.msg.setText(J['msg'] + ('\n' + '\n'.join(J['res']['errs'][:5]) if J.get('res') and J['res'].get('errs') else ''))
-        self.b_run.setEnabled(S['has_plan'] and not J['run'])
+        self.b_run.setEnabled(S['has_plan'] and not J['run']); self.b_dup.setEnabled(S['has_plan'] and not J['run'])
         if was is not None and not J['run'] and J['stage'] == 'done': self._load(True)
         elif force: self._load(False)
 
