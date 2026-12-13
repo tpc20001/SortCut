@@ -101,6 +101,12 @@ class DancePage(QWidget):
         if I['run'] or (I['msg'] and not S['installed']): m.append('🤖 ' + (I['msg'] or ''))
         if J['run']: m.append(f"💃 {J['done']:,}／{J['total']:,}　{J['cur']}　{J['msg']}" + ('・⏸ 讓電腦喘口氣' if J['paused'] else ''))
         elif J['msg']: m.append(J['msg'])
+        sp = lambda x: f"{x['x']}× 倍速・{x['mb']} MB/s" if x else '還在量'                         # V0.7.61 速度＋大概什麼時候看完
+        H = [h for h in S['helpers'] if h['on'] and h.get('spd')]
+        if S.get('spd') or H:
+            mb = ((S['spd'] or {}).get('mb', 0) if S['cfg'].get('local') is not False else 0) + sum(h['spd'].get('mb', 0) for h in H)
+            tz = sum(r['z'] for r in S['rows'] if r['st'] == 'todo'); eta = tz / 1e6 / mb if mb else 0
+            m.append(f"⚡ 本機：{sp(S.get('spd'))}" + ''.join(f"｜{h['name']}：{sp(h['spd'])}" for h in H) + (f"　⏳ 大約 {eta / 3600:.1f} 小時看完" if eta else ''))
         if Sm['n']: m.append(f"共 {Sm['n']:,} 支（{_fb(Sm['z'])}）・看過 {Sm['done']:,}・有跳舞 {Sm['dance']:,}・精華共 {_fb(Sm['oz'])}")
         self.msg.setText('\n'.join(m))
         self.l_key.setText(f"這台是主電腦：在幫手電腦填「主電腦網址」＝這台 SortCut 的手機網址（Tailscale，例如 https://…ts.net:9461），配對碼＝ <b>{S['key']}</b>")

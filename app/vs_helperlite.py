@@ -36,6 +36,7 @@ class LiteWin(QWidget):
         self.l_dl = QLabel('📥 傳輸：—'); v.addWidget(self.l_dl); self.p_dl = QProgressBar(); self.p_dl.setTextVisible(False); v.addWidget(self.p_dl)
         self.l_sc = QLabel('🧠 辨識：—'); v.addWidget(self.l_sc); self.p_sc = QProgressBar(); self.p_sc.setTextVisible(False); v.addWidget(self.p_sc)
         self.l_msg = QLabel(''); self.l_msg.setObjectName('m'); self.l_msg.setWordWrap(True); v.addWidget(self.l_msg)
+        self.l_spd = QLabel(''); self.l_spd.setToolTip('×＝每秒看幾秒影片（倍速）；MB/s＝每秒處理多少檔案'); v.addWidget(self.l_spd)
         r = QHBoxLayout(); r.addWidget(QLabel('📁 暫存')); self.l_tmp = QLabel(''); self.l_tmp.setObjectName('m'); r.addWidget(self.l_tmp, 1)
         b = QPushButton('選'); b.clicked.connect(self._tmp); r.addWidget(b); v.addLayout(r)
         r = QHBoxLayout(); r.addWidget(QLabel('⚡ 效能')); self.cap = QSlider(Qt.Horizontal); self.cap.setRange(1, 10); self.cap.setValue(int(DN._cfg(eng)['cap']) // 10)
@@ -85,6 +86,8 @@ class LiteWin(QWidget):
         self.p_sc.setValue(int(c['pct'] or 0) if c['on'] else 0)
         self.l_msg.setText(f"已算完 {L['done']} 支" + (f"・等著算 {L['wait']} 支" if L['wait'] else '') + (f"・{L['msg']}" if L['msg'] and not L['msg'].startswith('✔') else ''))
         self.l_tmp.setText(L['tmp'])
+        sp = lambda x: f"{x['x']}×・{x['mb']} MB/s" if x else '還在量'                                  # V0.7.61 兩邊速度對照
+        self.l_spd.setText(f"⚡ 這台：{sp(L.get('spd'))}　｜　主電腦：{sp(L.get('mspd'))}")
         r = getattr(self.E, 'cloud_upd', None) or {}; I2 = r.get('info') or {}
         newer = bool(r.get('ok') and r.get('newer') and I2.get('version') != self.ver)
         if not self.l_up.text().endswith('…'): self.l_up.setText(f"☁ V{self.ver}・" + ('有新版' if newer else '已是最新'))

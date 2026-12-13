@@ -313,6 +313,20 @@ HL = S.setdefault('helpers', {})                                                
 FIN = S.setdefault('fin', threading.Lock())
 
 
+SPD = S.setdefault('spd', [])                                                 # V0.7.61 這台最近 10 支的速度：[(影片秒數, 檔案大小, 花了幾秒)]
+
+
+def spd_add(dur, z, wall):
+    if wall > 0.5: SPD.append((float(dur or 0), float(z or 0), float(wall))); del SPD[:-10]
+
+
+def spd_view():
+    """回 {'x': 每秒處理幾秒影片（倍速）, 'mb': 每秒幾 MB, 'n': 幾支算的}；還沒有資料回 None."""
+    if not SPD: return None
+    w = sum(x[2] for x in SPD)
+    return {'x': round(sum(x[0] for x in SPD) / w, 2), 'mb': round(sum(x[1] for x in SPD) / w / 1e6, 2), 'n': len(SPD)}
+
+
 def _has_res(E, p):
     rp = _res_path(E, p); return bool(rp and rp.exists())
 
@@ -360,7 +374,8 @@ def _job_bg(E):
             p = claim(E, '本機')
             if not p: break
             J['cur'] = os.path.basename(p); J['pct'] = 0
-            try: R = _scan(E, p, J); R['_by'] = '本機'
+            try:
+                t0_ = time.time(); R = _scan(E, p, J); R['_by'] = '本機'; spd_add(R.get('dur'), os.path.getsize(p), time.time() - t0_)
             except SystemExit: release(p); break
             except Exception as ex: R = {'_err': str(ex)[:300]}
             if J['stop']: release(p); break
@@ -384,8 +399,8 @@ def helper_api(E, req_json, who, a):
     now = time.time(); h = HL.setdefault(who, {'done': 0})
     h['seen'] = now
     if a == 'hello':
-        for k in ('cap', 'dev', 'ver', 'msg'): h[k] = req_json.get(k, h.get(k))
-        return {'ok': True}
+        for k in ('cap', 'dev', 'ver', 'msg', 'spd'): h[k] = req_json.get(k, h.get(k))
+        return {'ok': True, 'spd': spd_view()}                                  # 順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
     if a == 'take':
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
         p = claim(E, who)
@@ -414,7 +429,7 @@ def helper_file(E, p, who):
 def helpers_view():
     now = time.time()
     return [{'name': k, 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
-             'ver': v.get('ver', ''), 'msg': v.get('msg', '')} for k, v in sorted(HL.items())]
+             'ver': v.get('ver', ''), 'msg': v.get('msg', ''), 'spd': v.get('spd')} for k, v in sorted(HL.items())]
 
 
 # ---------------------------------------------------------------- 幫手電腦這邊（例如 4080）：去主電腦拿影片 → 自己算 → 只把結果文字傳回去 → 刪掉暫存
@@ -492,7 +507,7 @@ def _helper_bg(E):
                 ver = ''
                 try: ver = str(E.version)
                 except Exception: pass
-                _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg']})
+                hr = _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view()}); HS['mspd'] = hr.get('spd')
                 t = _hcall(E, 'take')
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
@@ -546,7 +561,7 @@ def _helper_bg(E):
                     if k == 'pct': HS['sc']['pct'] = v; HS['pct'] = v
                     elif k in ('msg', 'paused'): HS[k] = v
             try:
-                J = _J(stop=False); R = _scan(E, str(f), J); R.pop('src', None)
+                J = _J(stop=False); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_)
                 rr = _hcall(E, 'done', {'p': p, 'r': R}, 300)
                 if not rr.get('ok'): raise RuntimeError(rr.get('message') or '主電腦沒收')
                 HS['done'] += 1; HS['msg'] = '✔ 算完一支（結果已傳回主電腦）'
@@ -574,7 +589,7 @@ def lite_state(E):
     h = _hcfg(E); dl = HS.get('dl') or {}; sc = HS.get('sc') or {}
     return {'on': h['on'], 'run': HS['run'], 'msg': HS['msg'], 'done': HS['done'], 'wait': HS.get('wait', 0), 'paused': HS.get('paused', False),
             'dl': {'on': bool(dl.get('on')), 'z': dl.get('z', 0), 'got': dl.get('got', 0)}, 'sc': {'on': bool(sc.get('on')), 'z': sc.get('z', 0), 'pct': sc.get('pct', 0)},
-            'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')}}
+            'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')}}
 
 
 _RC = S.setdefault('rc', {})                                                    # V0.7.54 結果摘要快取（結果檔沒變就不重讀；AI 的結果檔很大，手機一直問會讓整個程式變慢）
@@ -628,7 +643,7 @@ def state(E):
     c = _cfg(E); I = S['inst']; J = S['job']
     R = results(E) if c['src'] else []
     c = dict(c); c.pop('key', None)
-    return {'ok': True, 'cfg': c, 'lv': c.get('lv') or {}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
+    return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': c.get('lv') or {}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
