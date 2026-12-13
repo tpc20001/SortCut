@@ -11,12 +11,14 @@
 只用 Python 內建模組（熱更新規則）.
 """
 import csv
+import json
 import os
 import re
 import shutil
 import string
 import sys
 import threading
+from pathlib import Path
 import time
 
 A64 = string.ascii_uppercase + string.ascii_lowercase + string.digits + '-_'
@@ -214,33 +216,70 @@ def _roots_of(r):
     return [r]
 
 
-def _walk(top, dest_n, J):
+class _WCache:
+    """V0.7.57 掃描清單記起來（Data\\ig_walk.sqlite3）：資料夾的修改時間沒變（裡面沒有新增／刪除／改名）就直接用上次讀到的清單，不用再去硬碟讀一次.
+    只記照片、影片的檔名＋大小＋時間；共用給下一次掃描（IG、螢幕錄影、截圖都一樣）."""
+    def __init__(self, E):
+        import sqlite3
+        self.db = sqlite3.connect(str(Path(E.data) / 'ig_walk.sqlite3'), timeout=30, check_same_thread=False)
+        self.db.execute('CREATE TABLE IF NOT EXISTS w(p TEXT PRIMARY KEY, mt REAL, d TEXT)'); self.pend = []; self.hit = self.miss = 0
+
+    def get(self, d, mt):
+        r = self.db.execute('SELECT mt, d FROM w WHERE p=?', (d,)).fetchone()
+        if r and abs(r[0] - mt) < 1e-6:
+            self.hit += 1; return json.loads(r[1])
+        self.miss += 1; return None
+
+    def put(self, d, mt, v):
+        self.pend.append((d, mt, json.dumps(v, ensure_ascii=False)))
+        if len(self.pend) >= 300: self.flush()
+
+    def flush(self):
+        if self.pend:
+            with self.db: self.db.executemany('INSERT OR REPLACE INTO w(p, mt, d) VALUES(?,?,?)', self.pend)
+            self.pend = []
+
+    def close(self):
+        try: self.flush(); self.db.close()
+        except Exception: pass
+
+
+def _walk(top, dest_n, J, WC=None):
     st = [top]
     while st:
         if J['stop']: return
         d = st.pop()
-        try: it = list(os.scandir(d))
+        V = None
+        try: mt = os.stat(d).st_mtime
         except Exception: continue
-        for e in it:
-            try:
-                if e.is_dir(follow_symlinks=False):
-                    if e.name.lower() in SKIP or e.name.startswith('$') or e.name in (LOGD, DUPD): continue
-                    p = os.path.normcase(os.path.abspath(e.path))
-                    if p == dest_n: continue
-                    st.append(e.path)
-                elif e.is_file(follow_symlinks=False):
-                    J['done'] += 1
-                    P = parse(e.name) if J.get('ig', True) else None
-                    if not P and J.get('scr'):
-                        try: P = parse_screen(e.name, e.stat().st_mtime)
-                        except Exception: P = None
-                        if P and P['scr'] not in J['scr']: P = None
-                    if P:
-                        P['src'] = e.path
-                        try: P['size'] = e.stat().st_size
-                        except Exception: P['size'] = 0
-                        yield P
+        if WC is not None: V = WC.get(d, mt)
+        if V is None:                                                             # 沒記過或資料夾變了：真的去讀
+            try: it = list(os.scandir(d))
             except Exception: continue
+            V = {'d': [], 'f': [], 'n': 0}
+            for e in it:
+                try:
+                    if e.is_dir(follow_symlinks=False): V['d'].append(e.name)
+                    elif e.is_file(follow_symlinks=False):
+                        V['n'] += 1
+                        if os.path.splitext(e.name)[1].lower() in EXTS:
+                            sx = e.stat(); V['f'].append([e.name, sx.st_size, sx.st_mtime])
+                except Exception: continue
+            if WC is not None: WC.put(d, mt, V)
+        for n in V['d']:
+            if n.lower() in SKIP or n.startswith('$') or n in (LOGD, DUPD): continue
+            p = os.path.join(d, n)
+            if os.path.normcase(os.path.abspath(p)) == dest_n: continue
+            st.append(p)
+        J['done'] += V['n']
+        for n, z, fm in V['f']:
+            P = parse(n) if J.get('ig', True) else None
+            if not P and J.get('scr'):
+                P = parse_screen(n, fm)
+                if P and P['scr'] not in J['scr']: P = None
+            if P:
+                P['src'] = os.path.join(d, n); P['size'] = z
+                yield P
         J['cur'] = d
 
 
@@ -266,13 +305,17 @@ def _scan_bg(E, c):
         tops = [t for r in c['roots'] for t in _roots_of(r)]
         if not c.get('skip_done', True): tops.append(dest)                 # V0.7.56 預設不掃已經分類好的（目的地）；取消「排除已分類」才再掃一次
         seen = set()
+        try: WC = _WCache(E)
+        except Exception: WC = None
         for t in tops:
-            for P in _walk(t, dn if os.path.normcase(os.path.abspath(t)) != dn else '\0', J):
+            for P in _walk(t, dn if os.path.normcase(os.path.abspath(t)) != dn else '\0', J, WC):
                 k = os.path.normcase(os.path.abspath(P['src']))
                 if k in seen: continue
                 seen.add(k); L.append(P); J['found'] = len(L)
             if J['stop']: break
-        J['plan'] = _plan(dest, L)
+        if WC is not None:
+            J['cache'] = f'記住的資料夾 {WC.hit:,} 個、這次重讀 {WC.miss:,} 個'; WC.close()
+        J['plan'] = _plan(dest, L); J['plan']['cache'] = J.get('cache', '')
         J['msg'] = '已停止' if J['stop'] else '掃完了'
     except Exception as ex:
         J['msg'] = f'掃描失敗：{ex}'
