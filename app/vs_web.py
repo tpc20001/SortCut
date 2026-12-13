@@ -702,6 +702,20 @@ class WebServer:
         d = req.json() or {}
         return jresp(DN.helper_api(E, d, who, d.get('a')))
 
+    def api_yt(self, req):
+        """V0.7.62 ▶ YouTube 官方介面：GET 狀態；POST setup|login|logout|scan|unlist|stop."""
+        import vs_yt as YT
+        E = self.E()
+        if req.method == 'GET': return jresp(YT.state(E))
+        d = req.json() or {}; a = d.get('a')
+        if a == 'setup': return jresp(YT.setup(E, d.get('cid'), d.get('sec')))
+        if a == 'login': return jresp(YT.login(E))
+        if a == 'logout': return jresp(YT.logout(E))
+        if a == 'scan': return jresp(YT.scan(E))
+        if a == 'unlist': return jresp(YT.unlist(E, d.get('n') or 5))
+        if a == 'stop': return jresp(YT.stop(E))
+        return jresp({'ok': False, 'message': '不懂'})
+
     def api_dance(self, req):
         """V0.7.47 💃 跳舞精華：GET state|f（播影片，支援 Range）；POST setup|install|start|stop."""
         import vs_dance as DN

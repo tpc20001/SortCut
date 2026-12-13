@@ -1033,8 +1033,8 @@ const TOOLS=[['重複與相似',[['dupes','🔍','找重複的影片','大小一
   ['整理',[['rand','🎲','隨機抽一部沒看過的','不知道從哪部開始'],['stats','📊','整理成果統計','省了多少空間、每天分級幾部'],['health','🩺','影片庫健康檢查','壞掉、超短、沒畫面的']]],
   ['HotZone',[['hz','🔥','HotZone','搬檔佇列、熱區、索引、硬碟協調員']]],
   ['🆕 新功能',[['report','📈','分級報表','今天／7 天分級、剪輯、省下的空間、14 天長條圖'],['cre','👥','依作者／主播','從檔名猜作者：每個人幾部、分級了多少'],['sched','🕑','背景工作時段','轉檔、預覽圖…只在幾點到幾點做'],['csv','📤','清單匯出 CSV','檔案總管目前的資料夾＋篩選，存成 Excel 表格'],['space','💽','硬碟空間地圖','每顆硬碟 S／A／E／F／未分級 各佔多少、還剩多少'],['empty','🧹','空資料夾清理','找出一個檔都沒有的資料夾，勾選刪掉'],['week','📆','每週回顧','這 7 天分了幾部（跟前 7 天比）、上傳、剪輯、省下的空間'],['unplug','🔌','拔硬碟前看一下','每顆硬碟現在有沒有在讀寫，✅ 才拔'],['bmall','🔖','所有時間書籤','每部影片標的書籤一次列出，一按從那裡開始播'],['spr','⏱','分級衝刺','倒數 10～45 分鐘專心分級，看分了幾部、有沒有破紀錄'],['upb','📋','上傳看板','還沒傳 → 排隊中 → 今天傳好的，一按排進複製'],['upold','🧺','清理上傳資料夾','上傳資料夾裡放很久的複本丟到資源回收筒'],['mon','📅','依月份','每個月幾部、分級了多少，點一下只看那個月'],['pcs','🖥','硬碟在哪台電腦','每顆硬碟的紀錄最後是哪台電腦寫的'],['rule','⚡','規則分級','還沒分級的，用條件一次標好（可預覽、可復原）'],['flow','🚀','建議的新流程','怎麼把這些新功能串起來用（一步一步）'],['find','⌘','快速找','打幾個字找影片、資料夾、功能（跟電腦 Ctrl+K 一樣）'],['fprog','📂','各資料夾分級進度','哪個資料夾還有最多可以審的，點了直接去'],['chk','🩺','新功能自我檢查','資料庫、設定、上傳資料夾有沒有問題']]],
-  ['電腦',[['ai','🧠','AI 找照片','打「聖誕節」「狗狗」就找到照片、以圖搜圖、勾一勾一次分類（電腦自己跑，不上傳）'],['dance','💃','跳舞精華','螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）'],['portal','📱','其他手機入口（工作／私人…）','再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['bdcmp','🔁','兩邊比對（舊資料包 vs 硬碟）','左邊一包舊資料（例如百度網盘下載的）、右邊現在的硬碟：只比檔名＋大小，看幾 % 已經有了；右邊有的可以一鍵刪左邊'],['rsplit','🚚','多步搬硬碟（D⇄H）','照順序搬：A 選的 → C、A 剩下 → B、B 原本的 → A；看進度、暫停、搬的時候冷凍'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
-const ADV=['ai','ig','dance','portal','xfer','bdcmp','rsplit'];   // V0.7.17 🧩 進階功能：這幾個＋「🆕 新功能」整組收進一格
+  ['電腦',[['ai','🧠','AI 找照片','打「聖誕節」「狗狗」就找到照片、以圖搜圖、勾一勾一次分類（電腦自己跑，不上傳）'],['yt','▶','YouTube（官方介面）','登入自己的頻道：讀出全部影片、把私人改成不公開（之後 App 裡播精華用）'],['dance','💃','跳舞精華','螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）'],['portal','📱','其他手機入口（工作／私人…）','再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['bdcmp','🔁','兩邊比對（舊資料包 vs 硬碟）','左邊一包舊資料（例如百度網盘下載的）、右邊現在的硬碟：只比檔名＋大小，看幾 % 已經有了；右邊有的可以一鍵刪左邊'],['rsplit','🚚','多步搬硬碟（D⇄H）','照順序搬：A 選的 → C、A 剩下 → B、B 原本的 → A；看進度、暫停、搬的時候冷凍'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
+const ADV=['ai','ig','dance','yt','portal','xfer','bdcmp','rsplit'];   // V0.7.17 🧩 進階功能：這幾個＋「🆕 新功能」整組收進一格
 function advKeys(){const K=[...ADV];TOOLS.forEach(([g,L])=>{if(g.startsWith('🆕'))L.forEach(x=>K.push(x[0]))});return K}
 const TLAB={unplug:'unplug_check',bmall:'bookmarks',week:'weekly',spr:'sprint',upb:'copy_to',upold:'copy_to',find:'cmdk',fprog:'folder_prog',rule:'rules',report:'report',cre:'creators',sched:'bg_sched',csv:'list_csv',space:'space_map',empty:'empty_dirs',mon:'months',pcs:'pc_overview'};   // V0.2.53 🆕 工具對應的實驗開關
 function labOn(k){return !!(S.state&&S.state.lab&&S.state.lab[k])}
@@ -1178,7 +1178,7 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
   draw()}
 async function tAdv(){const tb=$('#tb');const M={};TOOLS.forEach(g=>g[1].forEach(x=>M[x[0]]=x));   // V0.7.17 🧩 進階功能：一格一格的入口
   const card=k=>{const x=M[k];if(!x)return '';const off=TLAB[k]&&!labOn(TLAB[k]);return `<button class="wsCard" data-tl="${k}"${off?' data-off="1" style="opacity:.55"':''}><i>${x[1]}</i><b>${x[2]}</b><small>${x[3]}${off?'<br>（還沒打開・按一下打開）':''}</small></button>`};
-  const G=[['🧠 AI',['ai']],['📥 照片整理',['ig','dance']],['📱 手機入口',['portal']],['🚛 搬檔與比對',ADV.filter(k=>!['ai','ig','portal'].includes(k))],...TOOLS.filter(g=>g[0].startsWith('🆕')).map(([g,L])=>[g,L.map(x=>x[0])])];
+  const G=[['🧠 AI',['ai']],['📥 照片整理',['ig','dance','yt']],['📱 手機入口',['portal']],['🚛 搬檔與比對',ADV.filter(k=>!['ai','ig','portal'].includes(k))],...TOOLS.filter(g=>g[0].startsWith('🆕')).map(([g,L])=>[g,L.map(x=>x[0])])];
   tb.innerHTML=`<div class="mu" style="margin:2px 0 8px">比較少用、或是新加的功能都在這裡；點一格進去。</div>`+G.map(([g,L])=>`<div class="tgh">${g}</div><div class="wsGrid">${L.map(card).join('')}</div>`).join('');
   tb.onclick=async e=>{const b=e.target.closest('[data-tl]');if(!b)return;const k=b.dataset.tl;if(b.dataset.off){const r=await api('/api/settings',{k:'lab:'+TLAB[k],v:true});if(!r.ok)return toast(r.message||'沒打開');if(S.state&&S.state.lab)S.state.lab[TLAB[k]]=true;toast('🧪 已打開（設定 → 實驗功能 可以關）')}location.hash='tool/'+k};
   cardLive()}
@@ -1693,6 +1693,30 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
     if(D.rv!=null)return roster();
     if(D.po!=null)return play(ST.rows[+D.po],false)};
   const r0=await draw();const tick=async()=>{if(!$('#dnTop'))return;const r=await draw();T=setTimeout(tick,r?2000:6000)};T=setTimeout(tick,r0?2000:6000)}
+async function tYt(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLocaleString();   // V0.7.62 ▶ YouTube（官方介面）：登入 → 讀清單 → 私人／草稿改成不公開
+  const post=async x=>{const r=await api('/api/yt',x);if(r&&r.message)toast(r.message,5000);return r};const PV={private:'🔒 私人',unlisted:'🔗 不公開',public:'🌐 公開','':'？'};
+  tb.innerHTML=`<div id="ytTop"></div><div id="ytJob"></div><div id="ytRes"></div>`;
+  async function draw(){const S=await api('/api/yt',undefined,{quiet:1}).catch(()=>null);if(!S||!$('#ytTop'))return false;const J=S.job,L=S.login;
+    const s1=JSON.stringify([S.cid,S.sec_set,S.logged,L.run]);if(s1!==sig){sig=s1;
+      $('#ytTop').innerHTML=`<div class="mu" style="font-size:12.5px;margin:4px 0">用 YouTube <b>官方介面</b>管理你自己的頻道（不操作畫面）：讀出全部影片、把私人改成「不公開」（之後 App 裡才播得了精華）。官方每天額度大約只能改 <b>190 支</b>，會自己分天。</div>
+      <details ${S.cid&&S.sec_set?'':'open'} style="border:1px solid var(--vline);border-radius:12px;padding:8px;margin:6px 0"><summary><b>① 鑰匙</b> ${S.cid&&S.sec_set?'✔ 已填':'（第一次要建，約 10 分鐘）'}</summary>
+        <div class="mu" style="font-size:12px;margin:6px 0;line-height:1.7">到 <b>console.cloud.google.com</b>（用有影片的那個 Google 帳號）：建一個專案 → 「API 和服務」啟用 <b>YouTube Data API v3</b> → 「OAuth 同意畫面」選外部、把自己加成測試使用者 → 「憑證」建立 OAuth 用戶端 ID，類型選 <b>電腦版應用程式</b> → 把「用戶端 ID」和「用戶端密鑰」貼到下面。（只存在這台電腦，不會上傳）</div>
+        <input id="ytC" class="ssearch" placeholder="用戶端 ID（…apps.googleusercontent.com）" value="${esc(S.cid||'')}" style="width:100%;margin:3px 0"><div class="row" style="gap:6px"><input id="ytS" class="ssearch grow" type="password" placeholder="${S.sec_set?'用戶端密鑰（已存，要換再填）':'用戶端密鑰'}" style="min-width:0"><button class="pill acc" data-ys>存</button></div></details>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0"><b>② 登入</b>${S.logged?'<span>✔ 已登入</span><button class="pill" data-yo>登出</button>':`<button class="pill acc" data-yl ${L.run?'disabled':''}>🔑 登入 YouTube</button><span class="mu" style="font-size:12px">（會在 3060 這台電腦的瀏覽器開登入頁，密碼你自己輸入）</span>`}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0"><b>③</b><button class="pill" data-yc ${S.logged?'':'disabled'}>📋 讀清單</button><button class="pill acc" data-yu="5" ${S.logged?'':'disabled'}>🧪 先試改 5 支成不公開</button><button class="pill" data-yu="190" ${S.logged?'':'disabled'}>🔗 改今天的額度（190 支）</button><button class="pill" data-yx>⏹ 停</button></div>`}
+    $('#ytJob').innerHTML=`${L.msg?`<div class="mu" style="margin:4px 0">🔑 ${esc(L.msg)}</div>`:''}${S.n?`<div style="margin:4px 0">${esc(S.ch||'')}：共 ${N(S.n)} 支・${Object.entries(S.counts).map(([k,v])=>`${PV[k]||k} ${N(v)}`).join('・')}</div>`:''}
+      ${J.msg?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;padding:8px;margin:4px 0">${esc(J.msg)}${J.run&&J.total?`<div class="pg" style="margin-top:5px"><i style="width:${Math.round(100*J.done/Math.max(1,J.total))}%"></i></div>`:''}</div>`:''}
+      <div class="mu" style="font-size:11.5px">今天用掉的額度大約 ${N(S.units)}／10,000（每改一支 50）</div>`;
+    $('#ytRes').innerHTML=(S.res||[]).slice().reverse().map(r=>`<div style="font-size:12.5px;padding:3px 0;border-bottom:1px solid #8882">${r.ok?'✔':'✖'} ${esc(r.t||r.id)}　<span class="mu">${esc(r.msg)}</span></div>`).join('');
+    return J.run||L.run}
+  tb.onclick=async e=>{const b=e.target.closest('[data-ys],[data-yl],[data-yo],[data-yc],[data-yu],[data-yx]');if(!b)return;const D=b.dataset;
+    if(D.ys!=null){await post({a:'setup',cid:$('#ytC').value,sec:$('#ytS').value});toast('✔ 存好了');sig='';return draw()}
+    if(D.yl!=null){await post({a:'login'});return draw()}
+    if(D.yo!=null){if(!confirm('登出 YouTube？'))return;await post({a:'logout'});sig='';return draw()}
+    if(D.yc!=null){await post({a:'scan'});return draw()}
+    if(D.yu){if(!confirm(`把 ${D.yu} 支「私人」影片改成「不公開」（有連結的人才看得到，搜尋不到）？`))return;await post({a:'unlist',n:+D.yu});return draw()}
+    if(D.yx!=null){await post({a:'stop'});return draw()}};
+  const r0=await draw();const tick=async()=>{if(!$('#ytTop'))return;const r=await draw();T=setTimeout(tick,r?1500:5000)};T=setTimeout(tick,r0?1500:5000)}
 async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 穩定搬檔：上面這一筆 → 下面傳送清單；每顆硬碟待傳／待收
   const N=n=>(+n||0).toLocaleString(),sec=s=>{s=Math.round(s||0);return s<60?s+' 秒':s<3600?Math.floor(s/60)+' 分 '+(s%60)+' 秒':rsT(s)};
   const fin=s=>{const d=new Date(Date.now()+s*1000);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
@@ -2022,7 +2046,7 @@ function toolUse(k){try{const U_=LS.get('toolUse',{})||{};const now=Date.now();c
 function topTools(n){const U_=LS.get('toolUse',{})||{},now=Date.now(),M={};TOOLS.forEach(g=>g[1].forEach(x=>M[x[0]]=x));
   return Object.entries(U_).filter(([k])=>M[k]).map(([k,o])=>[k,o.n*Math.pow(.5,(now-o.t)/(14*864e5))]).filter(x=>x[1]>.6).sort((a,b)=>b[1]-a[1]).slice(0,n).map(([k])=>M[k])}
 function viewTool(k){toolUse(k);V().innerHTML=`<div class="tlh"><button class="back" onclick="history.back()">‹</button><b>${toolName(k)}</b>${k==='ops'?'<a class="pill" href="/fc/?go=tool:ops" style="margin-left:auto;text-decoration:none">🧾 整理的操作紀錄 ›</a>':''}</div><div id="tb"></div>`;
-  const fn=({unplug:tUnplug,bmall:tBmAll,week:tWeek,spr:tSpr,upb:tUpB,upold:tUpOld,flow:tFlow,find:tFind,fprog:tFprog,chk:tChk,rule:tRule,report:tReport,cre:tCre,sched:tSched,csv:tCsv,space:tSpace,empty:tEmpty,mon:tMon,pcs:tPcs,learn:tLearn,hz:tHz,dupes:tDupes,sim:tSim,like:tLike,stats:tStats,health:tHealth,conv:tConv,ops:tOps,log:tLog,upd:tUpd,rsplit:tRsplit,bdcmp:tBdcmp,xfer:tXfer,ai:tAi,ig:tIg,dance:tDance,portal:tPortal,adv:tAdv,explore:tExplore})[k];if(fn)fn()}
+  const fn=({unplug:tUnplug,bmall:tBmAll,week:tWeek,spr:tSpr,upb:tUpB,upold:tUpOld,flow:tFlow,find:tFind,fprog:tFprog,chk:tChk,rule:tRule,report:tReport,cre:tCre,sched:tSched,csv:tCsv,space:tSpace,empty:tEmpty,mon:tMon,pcs:tPcs,learn:tLearn,hz:tHz,dupes:tDupes,sim:tSim,like:tLike,stats:tStats,health:tHealth,conv:tConv,ops:tOps,log:tLog,upd:tUpd,rsplit:tRsplit,bdcmp:tBdcmp,xfer:tXfer,ai:tAi,ig:tIg,dance:tDance,yt:tYt,portal:tPortal,adv:tAdv,explore:tExplore})[k];if(fn)fn()}
 let LG=[];
 function showGroups(G,sim,msg){LG=G;const el=$('#tres');if(!el)return;$('#lmsg')&&($('#lmsg').textContent=msg||'');
   el.innerHTML=G.length?`<div class="row" style="margin:8px 0"><button class="pill wa" onclick="keepBig()">🏷 每組只留最大的：其他標 F</button></div>`+G.map((g,gi)=>`<div class="panel"><div class="mu">第 ${gi+1} 組</div><div class="list">${g.map(x=>`<div class="it" onclick="openFile(${x.id})">
