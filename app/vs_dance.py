@@ -594,7 +594,7 @@ def _summary(rp):
     if c and c[0] == mt: return c[1]
     try: R = json.loads(rp.read_text(encoding='utf-8'))
     except Exception: return None
-    sm = {k: R.get(k) for k in ('_segs', '_out', '_err', '_cut_err', 'dur', '_by')}
+    sm = {k: R.get(k) for k in ('_segs', '_out', '_err', '_cut_err', 'dur', '_by', '_like', '_fav')}
     _RC[str(rp)] = (mt, sm); return sm
 
 
@@ -610,7 +610,7 @@ def results(E):
         o = (R or {}).get('_out') or ''
         out.append({'p': p, 'n': os.path.basename(p), 'z': z, 'st': 'todo' if R is None else ('err' if R.get('_err') or R.get('_cut_err') else ('dance' if sg else 'none')),
                     'err': (R or {}).get('_err') or (R or {}).get('_cut_err') or '', 'dur': (R or {}).get('dur') or 0, 'segs': sg, 'dl': round(sum(b - a for a, b, _ in sg), 1),
-                    'out': o if o and os.path.exists(o) else '', 'oz': os.path.getsize(o) if o and os.path.exists(o) else 0})
+                    'out': o if o and os.path.exists(o) else '', 'oz': os.path.getsize(o) if o and os.path.exists(o) else 0, 'like': bool((R or {}).get('_like')), 'fav': bool((R or {}).get('_fav'))})
     return out
 
 
@@ -630,6 +630,45 @@ def kick(E):
     if not c.get('auto') or not c['src'] or not c['out'] or S['job']['run'] or S['inst']['run']: return
     if not exe(E): install(E, True); return
     if any(not (_res_path(E, p) or Path('/nonexist')).exists() for p in list_src(E)): start(E)
+
+
+def _edit_res(E, p, fn):
+    rp = _res_path(E, p)
+    if not rp or not rp.exists(): return None
+    with FIN:
+        R = json.loads(rp.read_text(encoding='utf-8')); fn(R); rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
+    return R
+
+
+def mark(E, p, like=None, fav=None):
+    """V0.7.59 👍 讚、⭐ 最愛（記在這支的結果裡）."""
+    if not file_ok(E, p): return {'ok': False, 'message': '找不到這支'}
+    def f(R):
+        if like is not None: R['_like'] = bool(like)
+        if fav is not None: R['_fav'] = bool(fav)
+    return {'ok': bool(_edit_res(E, p, f))}
+
+
+def trash(E, p, what='hl'):
+    """V0.7.59 🗑：不直接刪，搬到「精華放哪」裡的 _待刪除（自己確認後再刪）. what＝hl 精華／orig 原片／both."""
+    c = _cfg(E); p = file_ok(E, p)
+    if not p or not c['out']: return {'ok': False, 'message': '找不到這支'}
+    rp = _res_path(E, p); R = json.loads(rp.read_text(encoding='utf-8')) if rp and rp.exists() else {}
+    td = os.path.join(c['out'], '_待刪除'); os.makedirs(td, exist_ok=True); moved = []
+    def mv(f):
+        if f and os.path.isfile(f):
+            d = os.path.join(td, os.path.basename(f)); b, e = os.path.splitext(d); n = 2
+            while os.path.exists(d): d = f'{b} ({n}){e}'; n += 1
+            shutil.move(f, d); moved.append(os.path.basename(f))
+    try:
+        if what in ('hl', 'both'): mv(R.get('_out'))
+        if what in ('orig', 'both'):
+            if rp and rp.exists():                                              # 原片搬走前，結果也跟著換 key（不然會被當成新影片再看一次）
+                with FIN: R['_trashed'] = True; rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
+            mv(p)
+    except Exception as ex: return {'ok': False, 'message': f'搬不動：{ex}'}
+    _LC['t'] = 0
+    return {'ok': True, 'message': f'已移到「_待刪除」：{len(moved)} 個（確認沒問題再自己刪）'}
 
 
 def file_ok(E, p):
