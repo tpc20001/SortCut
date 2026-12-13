@@ -45,7 +45,7 @@ class LiteWin(QWidget):
         r = QHBoxLayout(); self.l_up = QLabel(''); self.l_up.setObjectName('m'); r.addWidget(self.l_up, 1)
         self.b_ck = QPushButton('檢查'); self.b_ck.clicked.connect(self._check); r.addWidget(self.b_ck)
         self.b_up = QPushButton('⬇ 更新'); self.b_up.clicked.connect(self._update); r.addWidget(self.b_up); v.addLayout(r)
-        r = QHBoxLayout(); b = QPushButton('完整版'); b.setToolTip('關掉幫手精簡模式，打開完整的 SortCut'); b.clicked.connect(self._full); r.addWidget(b); r.addStretch(1)
+        r = QHBoxLayout(); b = QPushButton('完整版'); b.setToolTip('暫時打開完整的 SortCut；關掉後點右下角一樣是這個小視窗'); b.clicked.connect(self._full); r.addWidget(b); r.addStretch(1)
         self.b_on = QPushButton(''); self.b_on.clicked.connect(self._toggle); r.addWidget(self.b_on); v.addLayout(r)
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1000); self.refresh()
 
@@ -70,7 +70,8 @@ class LiteWin(QWidget):
         self.l_up.setText('更新中…（好了會自己換新版）')
 
     def _full(self):
-        DN.helper_setup(self.E, lite=False); self.hide()
+        """V0.7.63 只是暫時打開完整版；關掉大視窗後，點右下角一樣開小視窗（精簡模式不會被關掉）."""
+        self.hide()
         try: self.win.from_tray()
         except Exception: pass
 
