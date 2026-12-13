@@ -570,14 +570,33 @@ def lite_state(E):
             'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')}}
 
 
+_RC = S.setdefault('rc', {})                                                    # V0.7.54 結果摘要快取（結果檔沒變就不重讀；AI 的結果檔很大，手機一直問會讓整個程式變慢）
+_LC = S.setdefault('lc', {'t': 0, 'k': None, 'L': []})
+
+
+def _list_cached(E):
+    c = _cfg(E); k = (c['src'], c['out'])
+    if _LC['k'] == k and time.time() - _LC['t'] < 20: return _LC['L']
+    L = list_src(E); _LC.update(t=time.time(), k=k, L=L); return L
+
+
+def _summary(rp):
+    try: mt = rp.stat().st_mtime
+    except Exception: return None
+    c = _RC.get(str(rp))
+    if c and c[0] == mt: return c[1]
+    try: R = json.loads(rp.read_text(encoding='utf-8'))
+    except Exception: return None
+    sm = {k: R.get(k) for k in ('_segs', '_out', '_err', '_cut_err', 'dur', '_by')}
+    _RC[str(rp)] = (mt, sm); return sm
+
+
 def results(E):
     """每支影片：看了沒、幾段跳舞、多長、精華檔在哪."""
     out = []
-    for p in list_src(E):
+    for p in _list_cached(E):
         rp = _res_path(E, p); R = None
-        if rp and rp.exists():
-            try: R = json.loads(rp.read_text(encoding='utf-8'))
-            except Exception: R = None
+        if rp and rp.exists(): R = _summary(rp)
         sg = (R or {}).get('_segs') or []
         try: z = os.path.getsize(p)
         except Exception: z = 0
