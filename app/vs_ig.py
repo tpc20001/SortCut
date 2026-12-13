@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import string
+import sys
 import threading
 import time
 
@@ -31,8 +32,8 @@ R_A = re.compile(r'^([A-Za-z0-9._]{1,30}) ([A-Za-z0-9_-]{8,40}) (\d{1,3})(\.[A-Z
 R_B = re.compile(r'^([A-Za-z0-9._]{1,30}?)_(\d{8})_([a-z]{1,3})_(\d{12,21})(?:_(\d{1,3}))?(?:_(\d{12,21}))?(\.[A-Za-z0-9]+)$')
 R_C = re.compile(r'^(\d{4})-(\d{2})-(\d{2}) (\d{2})\.(\d{2})\.(\d{2}) ([A-Za-z0-9._]{1,30}) ([A-Za-z0-9_-]{8,40}) (\d{1,3})(?: \(\d+\))?(\.[A-Za-z0-9]+)$')
 
-_L = threading.Lock()
-JOB = {'run': False, 'stage': '', 'msg': '', 'done': 0, 'total': 0, 'found': 0, 'cur': '', 'stop': False, 'plan': None, 'res': None, 't0': 0}
+_L = sys.__dict__.setdefault('_sortcut_iglock', threading.Lock())   # V0.7.46 熱更新後還接得上正在跑的整理
+JOB = sys.__dict__.setdefault('_sortcut_igjob', {'run': False, 'stage': '', 'msg': '', 'done': 0, 'total': 0, 'found': 0, 'cur': '', 'stop': False, 'plan': None, 'res': None, 't0': 0})
 _CACHE = {'t': 0, 'dest': '', 'acc': None}
 
 

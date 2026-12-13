@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.45'
+APP_VERSION = '0.7.46'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -8435,7 +8435,7 @@ class UpdPage(QWidget):
         self.cb_cloud = QCheckBox('自動檢查'); self.cb_cloud.setChecked(ENG.cfg.get('cloud_upd') is not False)
         self.cb_cloud.toggled.connect(lambda on: ENG.cfg.set('cloud_upd', bool(on)))
         self.cb_cauto = QCheckBox('有新版自動熱更新'); self.cb_cauto.setChecked(ENG.cfg.get('cloud_auto') is True)       # V0.6.29
-        self.cb_cauto.setToolTip('每 30 分鐘看一次；有新版、而且你 5 分鐘沒碰電腦，就自己下載＋熱更新（不用按、不換外殼）')
+        self.cb_cauto.setToolTip('每 3 分鐘看一次；有新版、而且你 1 分鐘沒碰電腦，就自己下載＋熱更新（不用按、不換外殼）')
         self.cb_cauto.toggled.connect(lambda on: ENG.cfg.set('cloud_auto', bool(on)))
         for w in (b4, self.cb_cloud, self.cb_cauto, b1, self.b_go, b3, b2): r.addWidget(w)
         b4.clicked.connect(lambda: self.win._cloud_check(True))
@@ -9455,7 +9455,8 @@ class Main(QMainWindow):
         self._cloud = None; self._cloud_busy = False                              # V0.6.01 ☁ GitHub 雲端更新：開程式 1 分鐘後看一次，之後每 6 小時
         QTimer.singleShot(60000, lambda: self._cloud_check(False))
         self.cut_ = QTimer(self); self.cut_.timeout.connect(lambda: self._cloud_check(False)); self.cut_.start(6 * 3600 * 1000)
-        self.cauto_ = QTimer(self); self.cauto_.timeout.connect(lambda: ENG.cfg.get('cloud_auto') is True and self._cloud_check(False)); self.cauto_.start(30 * 60 * 1000)   # V0.6.29 自動熱更新：30 分鐘看一次
+        if not ENG.cfg.get('cloud_auto_746'): ENG.cfg.set('cloud_auto_746', True); ENG.cfg.set('cloud_auto', True)   # V0.7.46 使用者要的：從這版起自動熱更新預設打開（可以在更新頁關掉）
+        self.cauto_ = QTimer(self); self.cauto_.timeout.connect(lambda: ENG.cfg.get('cloud_auto') is True and self._cloud_check(False)); self.cauto_.start(3 * 60 * 1000)   # V0.7.46 自動熱更新：3 分鐘看一次（原本 30 分鐘）
         self.cover = CoverPage(self); self.outer.addWidget(self.cover); self.outer.addWidget(self.mainw)
         sc = QShortcut(QKeySequence('Ctrl+L'), self); sc.setContext(Qt.ApplicationShortcut); sc.activated.connect(self.show_cover)
         sck = QShortcut(QKeySequence('Ctrl+K'), self); sck.setContext(Qt.ApplicationShortcut); sck.activated.connect(self.cmd_palette)        # V0.2.30
@@ -9570,9 +9571,9 @@ class Main(QMainWindow):
                 try:
                     import app_handshake as HS_; idle_ = HS_.idle_seconds()
                 except Exception: idle_ = None
-                if idle_ is None or idle_ >= 300:
+                if idle_ is None or idle_ >= 60:
                     upd_log(f'雲端有新版 V{v}：自動熱更新（cloud_auto）'); ENG.log.w(f'☁ 自動熱更新 V{v}'); self._cloud_go(); return
-                upd_log(f'雲端有新版 V{v}：你正在用電腦，等沒在用再自動更新'); QTimer.singleShot(5 * 60 * 1000, lambda: self._cloud_check(False))
+                upd_log(f'雲端有新版 V{v}：你正在用電腦，等 1 分鐘沒碰再自動更新'); return
             if not manual and ENG.cfg.get('cloud_skip') == (f'L{I.get("launcher")}' if I.get('shell_only') else v): return
             if self.ubar.isVisible() and self._ubar_path != 'cloud': return
             notes = list(I.get('notes') or [])[:3]
