@@ -27,7 +27,7 @@ S = sys.__dict__.setdefault('_sortcut_dance', {'inst': {'run': False, 'msg': '',
 
 def _cfg(E):
     c = dict(E.cfg.get('dance') or {})
-    c.setdefault('src', ''); c.setdefault('out', ''); c.setdefault('cap', 50); c.setdefault('sens', 1.0); c.setdefault('min', 6); c.setdefault('auto', True)
+    c.setdefault('src', ''); c.setdefault('out', ''); c.setdefault('cap', 50); c.setdefault('sens', 1.0); c.setdefault('min', 6); c.setdefault('auto', True); c.setdefault('local', True); c.setdefault('helpers', True)
     return c
 
 
@@ -39,6 +39,8 @@ def setup(E, **kw):
     if kw.get('sens') is not None: c['sens'] = max(0.3, min(3.0, float(kw['sens'])))
     if kw.get('min') is not None: c['min'] = max(2, min(120, int(kw['min'])))
     if kw.get('auto') is not None: c['auto'] = bool(kw['auto'])
+    for k in ('local', 'helpers'):
+        if kw.get(k) is not None: c[k] = bool(kw[k])
     E.cfg.set('dance', c)
     return {'ok': True}
 
@@ -264,42 +266,217 @@ def _cut(E, p, segs, dst):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- V0.7.48 排隊：本機和幫手電腦一起從同一條隊伍拿（有空就拿下一支，快的自然拿得多）
+LEASE = 15 * 60
+Q = S.setdefault('q', {})                                                       # {影片路徑: {'who': 誰, 't': 上次有消息的時間}}
+HL = S.setdefault('helpers', {})                                                # {幫手名字: {'seen', 'cur', 'pct', 'done', 'cap', 'dev', 'ver', 'msg'}}
+FIN = S.setdefault('fin', threading.Lock())
+
+
+def _has_res(E, p):
+    rp = _res_path(E, p); return bool(rp and rp.exists())
+
+
+def claim(E, who):
+    """拿下一支還沒看、也沒人在看的."""
+    now = time.time()
+    with S['lock']:
+        for p in list_src(E):
+            q = Q.get(p)
+            if q and now - q['t'] < LEASE: continue                                # 有人在看／剛看完正在剪
+            if _has_res(E, p): continue
+            Q[p] = {'who': who, 't': now}; return p
+    return None
+
+
+def release(p):
+    with S['lock']: Q.pop(p, None)
+
+
+def finish(E, p, R, J=None):
+    """看完（本機或幫手傳回來的）→ 找段落 → 剪 → 存結果. 一次剪一支（不要好幾個 ffmpeg 一起搶硬碟）."""
+    with FIN:
+        c = _cfg(E); rp = _res_path(E, p)
+        if not rp: return
+        R['_src'] = p; R.setdefault('_t', time.time())
+        if not R.get('_err'):
+            sg = segments(R, c['sens'], c['min']); R['_segs'] = sg
+            dst = _out_path(E, p); R['_out'] = dst if sg else ''
+            if sg and not os.path.exists(dst):
+                if J is not None: J['msg'] = f'剪 {len(sg)} 段'
+                try: _cut(E, p, sg, dst)
+                except Exception as ex: R['_cut_err'] = str(ex)[:300]; R['_out'] = ''
+        try: rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
+        except Exception: pass
+    release(p)
+
+
 def _job_bg(E):
-    J = S['job']; c = _cfg(E)
+    J = S['job']
     try:
-        L = list_src(E); J['total'] = len(L)
-        for p in L:
-            if J['stop']: break
+        J['total'] = sum(1 for p in list_src(E) if not _has_res(E, p))
+        while not J['stop']:
+            if _cfg(E).get('local') is False: J['msg'] = '本機不算（只給幫手電腦算）'; break
+            p = claim(E, '本機')
+            if not p: break
             J['cur'] = os.path.basename(p); J['pct'] = 0
-            rp = _res_path(E, p)
-            if not rp: J['done'] += 1; continue
-            R = None
-            if rp.exists():
-                try: R = json.loads(rp.read_text(encoding='utf-8'))
-                except Exception: R = None
-            if R is None:
-                try:
-                    R = _scan(E, p, J); R['_src'] = p; R['_t'] = time.time()
-                except SystemExit: break
-                except Exception as ex:
-                    R = {'_src': p, '_err': str(ex)[:300], '_t': time.time()}
-                if J['stop']: break
-            c = _cfg(E)
-            if not R.get('_err'):
-                sg = segments(R, c['sens'], c['min']); R['_segs'] = sg
-                dst = _out_path(E, p); R['_out'] = dst if sg else ''
-                if sg and not os.path.exists(dst):
-                    J['msg'] = f'剪 {len(sg)} 段'
-                    try: _cut(E, p, sg, dst)
-                    except Exception as ex: R['_cut_err'] = str(ex)[:300]; R['_out'] = ''
-            try: rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
-            except Exception: pass
-            J['done'] += 1
-        J['msg'] = '已停止' if J['stop'] else f"✔ 看完 {J['done']} 支"
+            try: R = _scan(E, p, J); R['_by'] = '本機'
+            except SystemExit: release(p); break
+            except Exception as ex: R = {'_err': str(ex)[:300]}
+            if J['stop']: release(p); break
+            finish(E, p, R, J); J['done'] += 1
+        J['msg'] = '已停止' if J['stop'] else (J['msg'] if J['msg'].startswith('本機不算') else f"✔ 這輪看完 {J['done']} 支")
     except Exception as ex:
         J['msg'] = f'出錯：{ex}'[:200]
     finally:
         J['run'] = False; J['cur'] = ''; J['paused'] = False
+
+
+# ---------------------------------------------------------------- 主電腦這邊：給幫手電腦用的 API（用配對碼，不用 PIN）
+def key(E):
+    c = _cfg(E)
+    if not c.get('key'):
+        c['key'] = os.urandom(5).hex(); E.cfg.set('dance', c)
+    return c['key']
+
+
+def helper_api(E, req_json, who, a):
+    now = time.time(); h = HL.setdefault(who, {'done': 0})
+    h['seen'] = now
+    if a == 'hello':
+        for k in ('cap', 'dev', 'ver', 'msg'): h[k] = req_json.get(k, h.get(k))
+        return {'ok': True}
+    if a == 'take':
+        if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
+        p = claim(E, who)
+        if not p: h['cur'] = ''; return {'ok': True, 'none': True}
+        h['cur'] = os.path.basename(p); h['pct'] = 0
+        return {'ok': True, 'id': hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16], 'p': p, 'n': os.path.basename(p), 'z': os.path.getsize(p)}
+    p = req_json.get('p') or ''
+    q = Q.get(p)
+    if not q or q['who'] != who: return {'ok': False, 'message': '這支不是給你的（可能超時被收回了）'}
+    q['t'] = now
+    if a == 'prog': h['pct'] = req_json.get('pct', 0); h['msg'] = req_json.get('msg', ''); return {'ok': True}
+    if a == 'fail': h['cur'] = ''; release(p); return {'ok': True}
+    if a == 'done':
+        R = req_json.get('r') or {}; R['_by'] = who; h['done'] = h.get('done', 0) + 1; h['cur'] = ''
+        threading.Thread(target=finish, args=(E, p, R), daemon=True).start()
+        return {'ok': True}
+    return {'ok': False, 'message': '不懂'}
+
+
+def helper_file(E, p, who):
+    q = Q.get(p or '')
+    if not q or q['who'] != who or not os.path.isfile(p): return None
+    q['t'] = time.time(); return p
+
+
+def helpers_view():
+    now = time.time()
+    return [{'name': k, 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
+             'ver': v.get('ver', ''), 'msg': v.get('msg', '')} for k, v in sorted(HL.items())]
+
+
+# ---------------------------------------------------------------- 幫手電腦這邊（例如 4080）：去主電腦拿影片 → 自己算 → 只把結果文字傳回去 → 刪掉暫存
+HS = S.setdefault('hs', {'run': False, 'msg': '', 'cur': '', 'pct': 0, 'done': 0, 'stop': False, 'paused': False})
+
+
+def _hcfg(E):
+    h = dict((_cfg(E).get('helper') or {}))
+    h.setdefault('on', False); h.setdefault('master', ''); h.setdefault('key', ''); h.setdefault('name', os.environ.get('COMPUTERNAME') or 'helper')
+    return h
+
+
+def helper_setup(E, **kw):
+    c = _cfg(E); h = _hcfg(E)
+    for k in ('on', 'master', 'key', 'name'):
+        if kw.get(k) is not None: h[k] = kw[k] if k == 'on' else str(kw[k]).strip()
+    c['helper'] = h; E.cfg.set('dance', c)
+    if h['on']: helper_start(E)
+    else: HS['stop'] = True
+    return {'ok': True}
+
+
+def _hcall(E, a, body=None, timeout=60):
+    import urllib.request
+    h = _hcfg(E); u = h['master'].rstrip('/') + '/api/dhelp'
+    b = dict(body or {}); b['a'] = a
+    rq = urllib.request.Request(u, data=json.dumps(b).encode('utf-8'), headers={'Content-Type': 'application/json', 'X-DH-Key': h['key'], 'X-DH-Who': h['name']})
+    with urllib.request.urlopen(rq, timeout=timeout) as r: return json.loads(r.read().decode('utf-8'))
+
+
+def helper_start(E):
+    if HS['run']: return
+    HS.update(run=True, stop=False, msg='連主電腦…')
+    threading.Thread(target=_helper_bg, args=(E,), daemon=True).start()
+
+
+def _helper_bg(E):
+    import urllib.request
+    d = Path(E.data) / 'dance_h'; d.mkdir(parents=True, exist_ok=True)
+    for x in d.iterdir():                                                        # 上次沒刪乾淨的暫存
+        try: x.unlink()
+        except Exception: pass
+    try:
+        while not HS['stop'] and _hcfg(E)['on']:
+            if not exe(E):
+                if not S['inst']['run']: install(E, True)
+                HS['msg'] = '先裝 AI…'; time.sleep(20); continue
+            try:
+                ver = ''
+                try: ver = str(E.version)
+                except Exception: pass
+                _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'dev': (S.get('dev') or ''), 'msg': HS['msg']})
+                t = _hcall(E, 'take')
+            except Exception as ex:
+                HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
+            if not t.get('ok'): HS['msg'] = t.get('message') or '主電腦不給'; time.sleep(30); continue
+            if t.get('none'): HS['msg'] = '主電腦沒有要算的，等等再問'; HS['cur'] = ''; time.sleep(30); continue
+            p = t['p']; HS['cur'] = t['n']; HS['pct'] = 0; f = d / (t['id'] + os.path.splitext(t['n'])[1])
+            try:
+                got = f.stat().st_size if f.exists() else 0                    # 接著下載（斷線不用重來）
+                while got < t['z']:
+                    if HS['stop']: break
+                    h = _hcfg(E)
+                    rq = urllib.request.Request(h['master'].rstrip('/') + '/api/dhelp?' + __import__('urllib.parse').parse.urlencode({'a': 'get', 'p': p}),
+                                                headers={'X-DH-Key': h['key'], 'X-DH-Who': h['name'], 'Range': f'bytes={got}-'})
+                    with urllib.request.urlopen(rq, timeout=120) as r, open(f, 'ab') as o:
+                        while True:
+                            b = r.read(1 << 20)
+                            if not b: break
+                            o.write(b); got += len(b); HS['msg'] = f'下載 {got * 100 // max(1, t["z"])}%'
+                    try: _hcall(E, 'prog', {'p': p, 'pct': 0, 'msg': HS['msg']})
+                    except Exception: pass
+                if HS['stop']: break
+                if f.stat().st_size != t['z']: raise RuntimeError('下載不完整')
+                stop_t = {'t': 0}
+
+                class _J(dict):                                                 # 讓 _scan 回報進度時順便告訴主電腦（10 秒一次）
+                    def __getitem__(s_, k): return HS['stop'] if k == 'stop' else dict.__getitem__(s_, k)
+                    def __setitem__(s_, k, v):
+                        HS[k] = v; dict.__setitem__(s_, k, v)
+                        if k == 'pct' and time.time() - stop_t['t'] > 10:
+                            stop_t['t'] = time.time()
+                            try: _hcall(E, 'prog', {'p': p, 'pct': v, 'msg': HS.get('msg', '')}, 20)
+                            except Exception: pass
+                J = _J(stop=False); J['stop'] = HS['stop']
+                R = _scan(E, str(f), J); R.pop('src', None)
+                rr = _hcall(E, 'done', {'p': p, 'r': R}, 300)
+                if not rr.get('ok'): raise RuntimeError(rr.get('message') or '主電腦沒收')
+                HS['done'] += 1; HS['msg'] = f"✔ 算完 {t['n']}（結果已傳回主電腦）"
+            except SystemExit:
+                break
+            except Exception as ex:
+                HS['msg'] = f'這支沒算成：{ex}'[:200]
+                try: _hcall(E, 'fail', {'p': p, 'err': str(ex)[:200]})
+                except Exception: pass
+                time.sleep(10)
+            finally:
+                try: f.unlink()                                                 # 幫手這邊不留檔（不占空間）
+                except Exception: pass
+                HS['cur'] = ''
+    finally:
+        HS['run'] = False
 
 
 def results(E):
@@ -323,13 +500,16 @@ def results(E):
 def state(E):
     c = _cfg(E); I = S['inst']; J = S['job']
     R = results(E) if c['src'] else []
-    return {'ok': True, 'cfg': c, 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
+    c = dict(c); c.pop('key', None)
+    return {'ok': True, 'cfg': c, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
+            'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
 
 def kick(E):
     """程式開著每幾分鐘叫一次：設定好了、AI 裝好了、有還沒看的 → 自己開始（使用者要的：全自動）."""
     c = _cfg(E)
+    if _hcfg(E)['on'] and not HS['run']: helper_start(E)                       # 這台是幫手電腦
     if not c.get('auto') or not c['src'] or not c['out'] or S['job']['run'] or S['inst']['run']: return
     if not exe(E): install(E, True); return
     if any(not (_res_path(E, p) or Path('/nonexist')).exists() for p in list_src(E)): start(E)

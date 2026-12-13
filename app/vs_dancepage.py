@@ -3,7 +3,7 @@ import os
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QSlider, QCheckBox, QTableWidget, QTableWidgetItem,
+from PySide6.QtWidgets import (QLineEdit, QGroupBox, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QSlider, QCheckBox, QTableWidget, QTableWidgetItem,
                                QHeaderView, QAbstractItemView, QProgressBar, QDoubleSpinBox, QSpinBox)
 
 import vs_dance as DN
@@ -41,11 +41,25 @@ class DancePage(QWidget):
         self.b_ins = QPushButton('⬇ 安裝 AI（約 400 MB）'); self.b_ins.clicked.connect(lambda: self._say(DN.install(self.E))); r.addWidget(self.b_ins)
         b = QPushButton('▶ 開始看'); b.clicked.connect(lambda: self._say(DN.start(self.E))); r.addWidget(b)
         b = QPushButton('⏹ 停'); b.clicked.connect(lambda: DN.stop(self.E)); r.addWidget(b); v.addLayout(r)
+        g = QGroupBox('🤝 幫手電腦（4080、第三台…一起算；有空就來拿下一支，快的自然拿得多）'); gv = QVBoxLayout(g)
+        self.l_key = QLabel(''); self.l_key.setTextInteractionFlags(Qt.TextSelectableByMouse); self.l_key.setWordWrap(True); gv.addWidget(self.l_key)
+        r = QHBoxLayout(); self.c_loc = QCheckBox('這台自己也算'); self.c_loc.setChecked(c.get('local', True) is not False); self.c_loc.toggled.connect(lambda x: DN.setup(self.E, local=x)); r.addWidget(self.c_loc)
+        self.c_hlp = QCheckBox('讓幫手電腦來拿'); self.c_hlp.setChecked(c.get('helpers', True) is not False); self.c_hlp.toggled.connect(lambda x: DN.setup(self.E, helpers=x)); r.addWidget(self.c_hlp); r.addStretch(1); gv.addLayout(r)
+        self.l_hl = QLabel(''); self.l_hl.setWordWrap(True); gv.addWidget(self.l_hl)
+        hc = DN._hcfg(eng); r = QHBoxLayout(); self.c_hon = QCheckBox('這台當幫手'); self.c_hon.setChecked(bool(hc['on'])); r.addWidget(self.c_hon)
+        self.e_m = QLineEdit(hc['master']); self.e_m.setPlaceholderText('主電腦網址（https://…ts.net:9461）'); r.addWidget(self.e_m, 2)
+        self.e_k = QLineEdit(); self.e_k.setPlaceholderText('配對碼' + ('（已存，要換再填）' if hc['key'] else '')); r.addWidget(self.e_k, 1)
+        self.e_n = QLineEdit(hc['name']); self.e_n.setPlaceholderText('這台的名字'); r.addWidget(self.e_n, 1)
+        b = QPushButton('存'); b.clicked.connect(self._hsave); r.addWidget(b); gv.addLayout(r)
+        self.l_hs = QLabel(''); self.l_hs.setStyleSheet('color:#8a96a8'); gv.addWidget(self.l_hs); v.addWidget(g)
         self.msg = QLabel(''); self.msg.setWordWrap(True); v.addWidget(self.msg); self.pg = QProgressBar(); self.pg.setVisible(False); v.addWidget(self.pg)
         self.tb = QTableWidget(0, 4); self.tb.setHorizontalHeaderLabels(['影片', '結果', '大小', '']); self.tb.verticalHeader().setVisible(False)
         self.tb.setEditTriggers(QAbstractItemView.NoEditTriggers); self.tb.setSelectionBehavior(QAbstractItemView.SelectRows); self.tb.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.tb.cellDoubleClicked.connect(self._open); self.tb.setToolTip('雙擊：有精華就播精華，沒有就播原片'); v.addWidget(self.tb, 1)
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(2000); self.refresh(True)
+
+    def _hsave(self):
+        DN.helper_setup(self.E, on=self.c_hon.isChecked(), master=self.e_m.text().strip(), key=self.e_k.text().strip() or None, name=self.e_n.text().strip()); self.e_k.clear(); self.win.msg('✔ 幫手設定存好了')
 
     def _say(self, r):
         if r.get('message'): self.win.msg(r['message'])
@@ -69,6 +83,13 @@ class DancePage(QWidget):
         elif J['msg']: m.append(J['msg'])
         if Sm['n']: m.append(f"共 {Sm['n']:,} 支（{_fb(Sm['z'])}）・看過 {Sm['done']:,}・有跳舞 {Sm['dance']:,}・精華共 {_fb(Sm['oz'])}")
         self.msg.setText('\n'.join(m))
+        self.l_key.setText(f"這台是主電腦：在幫手電腦填「主電腦網址」＝這台 SortCut 的手機網址（Tailscale，例如 https://…ts.net:9461），配對碼＝ <b>{S['key']}</b>")
+        L = []
+        for h in S['helpers']:
+            now = f"算 {h['cur']} {round(h['pct'] or 0)}%" if h['cur'] else ('等下一支' if h['on'] else f"{h['ago']} 秒前")
+            L.append(f"{'🟢' if h['on'] else '⚪'} {h['name']}　{now}・算完 {h['done']} 支" + (f"・效能 {h['cap']}%" if h['cap'] else ''))
+        self.l_hl.setText('\n'.join(L) or '還沒有幫手電腦連上來')
+        hs = S['hs']; self.l_hs.setText((f"{'🟢' if hs['run'] else '⚪'} " + (f"正在算 {hs['cur']} {round(hs['pct'] or 0)}%・" if hs['cur'] else '') + f"{hs['msg'] or ''}・算完 {hs['done']} 支") if self.c_hon.isChecked() else '')
         self.pg.setVisible(bool(I['run'] or J['run'])); self.pg.setValue(int(I['pct'] if I['run'] else J['pct'] or 0))
         sig = str([(r['p'], r['st'], r['oz']) for r in S['rows']])
         if sig == self._sig and not force: return

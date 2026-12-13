@@ -1537,10 +1537,10 @@ async function tPortal(){const tb=$('#tb');let T=null;   // V0.7.42 📱 其他�
     if(D.ts){toast('設定 Tailscale 中…（第一次可能要 10～30 秒）',30000);const r=await api('/api/portal',{a:'ts',id:D.ts});
       if(r.ok&&r.url){try{await navigator.clipboard.writeText(r.url)}catch(_){}toast('✔ 網址已複製：'+r.url,6000);if(confirm('網址：'+r.url+'\n\n現在用這支手機打開？（打開後可以「加到主畫面」變成一個 App）'))location.href=r.url}else toast('✖ Tailscale 沒設定成功：'+(r.message||''),8000);return}};
   draw();const tick=()=>{if(!$('#ptL'))return;draw();T=setTimeout(tick,5000)};T=setTimeout(tick,5000)}
-async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';   // V0.7.47 💃 跳舞精華：螢幕錄影 → AI 找跳舞 → 剪成只剩跳舞
+async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(+n||0).toLocaleString();   // V0.7.47 💃 跳舞精華：螢幕錄影 → AI 找跳舞 → 剪成只剩跳舞
   const post=async x=>{const r=await api('/api/dance',x);if(r&&r.message)toast(r.message);return r};const F=p=>U('/api/dance',{a:'f',p});
   const sec=s=>{s=Math.round(+s||0);return s>=3600?`${Math.floor(s/3600)}:${String(Math.floor(s%3600/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`:`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
-  tb.innerHTML=`<div id="dnTop"></div><div id="dnJob"></div><div id="dnL"></div>`;
+  tb.innerHTML=`<div id="dnTop"></div><div id="dnJob"></div><div id="dnHelp"></div><div id="dnL"></div>`;let hsig='';
   async function draw(){ST=await api('/api/dance',undefined,{quiet:1}).catch(()=>null);if(!ST||!$('#dnTop'))return false;const c=ST.cfg,I=ST.inst,J=ST.job,Sm=ST.sum;
     const s1=JSON.stringify([c,ST.installed,I.run]);if(s1!==sig){sig=s1;
       $('#dnTop').innerHTML=`<div class="mu" style="font-size:12.5px;margin:4px 0">把影片（例如 IG 整理收好的「螢幕錄影」）交給 AI 看：找出<b>跳舞的段落</b>，剪下來接成一支「…_跳舞精華.mp4」。AI 跟 TikLive 用同一套（自己電腦跑、不上傳）。原檔不動。</div>
@@ -1558,6 +1558,18 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';   // V0.7.4
     $('#dnJob').innerHTML=(I.run||I.msg&&!ST.installed?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;margin:4px 0;padding:8px">🤖 ${esc(I.msg||'')}${I.run&&I.pct?`<div class="pg" style="margin-top:5px"><i style="width:${I.pct}%"></i></div>`:''}</div>`:'')
       +(J.run?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;margin:4px 0;padding:8px">💃 ${N(J.done)}／${N(J.total)}　${esc(J.cur||'')}<div class="mu" style="font-size:12px">${esc(J.msg||'')}${J.paused?'・⏸ 讓電腦喘口氣（效能上限）':''}</div><div class="pg" style="margin-top:5px"><i style="width:${Math.round(+J.pct||0)}%"></i></div></div>`:(J.msg?`<div class="mu" style="margin:4px 0">${esc(J.msg)}</div>`:''))
       +(Sm.n?`<div class="mu" style="font-size:12.5px;margin:6px 0">共 ${N(Sm.n)} 支（${fmtB(Sm.z)}）・看過 ${N(Sm.done)}・有跳舞 ${N(Sm.dance)}・精華共 ${fmtB(Sm.oz)}</div>`:'');
+    const H=ST.helpers||[],hc=ST.hcfg||{},hs=ST.hs||{};const h2=JSON.stringify([ST.key,ST.murl,c.local,c.helpers,hc]);   // V0.7.48 🤝 幫手電腦
+    if(h2!==hsig){hsig=h2;$('#dnHelp').innerHTML=`<details style="border:1px solid var(--vline);border-radius:12px;padding:8px;margin:6px 0"${H.length||hc.on?' open':''}><summary><b>🤝 幫手電腦</b> <span class="mu" style="font-size:12px">（4080、第三台、第四台…一起算，有空就來拿下一支）</span></summary>
+      <div style="margin-top:8px"><b>這台是主電腦（影片在這台）</b><div class="mu" style="font-size:12px;margin:4px 0">在幫手電腦的 SortCut → 💃 跳舞精華 → 「這台當幫手」填：<br>主電腦網址 <b style="user-select:all">${esc(ST.murl||'（先在設定打開手機網頁＋Tailscale）')}</b><br>配對碼 <b style="user-select:all;font-size:15px">${esc(ST.key)}</b></div>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="dnLoc"${c.local!==false?' checked':''}>這台自己也算</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="dnHlp"${c.helpers!==false?' checked':''}>讓幫手電腦來拿</label>
+        <div id="dnHL" style="margin-top:6px"></div></div>
+      <div style="margin-top:10px;border-top:1px solid #8883;padding-top:8px"><b>這台當幫手</b>（例如這台是 4080）<div class="mu" style="font-size:12px;margin:2px 0">去主電腦拿影片 → 自己算 → 只把結果（文字）傳回去 → 暫存檔馬上刪。效能用上面的 ⚡ 效能上限。</div>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="hOn"${hc.on?' checked':''}>打開幫手模式</label>
+        <input id="hM" class="ssearch" placeholder="主電腦網址（https://…ts.net:9461）" value="${esc(hc.master||'')}" style="width:100%;margin:4px 0"><div class="row" style="gap:6px"><input id="hK" class="ssearch grow" placeholder="${hc.key_set?'配對碼（已存，要換再填）':'配對碼'}" style="min-width:0"><input id="hN" class="ssearch" placeholder="這台的名字" value="${esc(hc.name||'')}" style="width:130px"><button class="pill acc" data-hsave>存</button></div>
+        <div id="hSt" class="mu" style="font-size:12px;margin-top:4px"></div><div id="hUp" style="margin-top:6px"></div></div></details>`;
+      $('#dnLoc').onchange=e=>post({a:'local',on:e.target.checked});$('#dnHlp').onchange=e=>post({a:'helpers',on:e.target.checked});$('#hOn').onchange=e=>post({a:'hsetup',on:e.target.checked});upd()}
+    $('#dnHL').innerHTML=H.length?H.map(h=>`<div style="font-size:12.5px;padding:3px 0;border-bottom:1px solid #8882">${h.on?'🟢':'⚪'} <b>${esc(h.name)}</b>　${h.cur?`算 ${esc(h.cur)} ${Math.round(h.pct||0)}%`:(h.on?'等下一支':`${sec(h.ago)} 前`)}・算完 ${N(h.done)} 支${h.cap?`・效能 ${h.cap}%`:''}${h.ver?`・V${esc(h.ver)}`:''}</div>`).join(''):'<div class="mu" style="font-size:12px">還沒有幫手電腦連上來</div>';
+    if($('#hSt'))$('#hSt').textContent=hc.on?`${hs.run?'🟢':'⚪'} ${hs.cur?'正在算 '+hs.cur+' '+Math.round(hs.pct||0)+'%・':''}${hs.msg||''}・算完 ${hs.done||0} 支`:'';
     const ic={todo:'⏳ 還沒看',none:'😶 沒找到跳舞',err:'⚠ 出錯',dance:'💃'};
     $('#dnL').innerHTML=(ST.rows||[]).map((r,i)=>`<div style="border-bottom:1px solid #8883;padding:7px 2px"><div class="row" style="gap:6px"><b class="grow" style="min-width:0;word-break:break-all;font-size:13px">${esc(r.n)}</b>${r.out?`<button class="pill acc" data-pl="${i}">▶ 精華</button>`:''}<button class="pill" data-po="${i}">原片</button></div>
       <div class="mu" style="font-size:12px">${r.st==='dance'?`💃 ${r.segs.length} 段、共 ${sec(r.dl)}／原本 ${sec(r.dur)}・${fmtB(r.z)} → ${fmtB(r.oz)}`:ic[r.st]}${r.err?'：'+esc(r.err):''}</div></div>`).join('')||(ST.cfg.src?'<div class="mu">這個資料夾沒有影片</div>':'');
@@ -1568,7 +1580,12 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';   // V0.7.4
       ${!hl&&r.segs.length?`<div class="row" style="gap:5px;flex-wrap:wrap"><span class="mu" style="font-size:12px">跳舞段落：</span>${r.segs.map(([a,b])=>`<button class="pill" data-sk="${a}">${sec(a)}–${sec(b)}</button>`).join('')}</div>`:''}
       ${hl?'<div class="mu" style="font-size:11.5px">精華＝把跳舞的段落接在一起</div>':''}</div>`;
     document.body.appendChild(d);const close=layer(d);d.onclick=e=>{if(e.target===d||e.target.closest('[data-x]'))return close();const b=e.target.closest('[data-sk]');if(b){const v=$('#dnV');v.currentTime=+b.dataset.sk;v.play()}}}
-  tb.onclick=async e=>{const b=e.target.closest('[data-pk],[data-ins],[data-go],[data-stop],[data-pl],[data-po]');if(!b)return;const D=b.dataset;
+  async function upd(){const r=await api('/api/cloud_upd',undefined,{quiet:1}).catch(()=>null);const e=$('#hUp');if(!r||!e)return;const n=r.r&&r.r.newer;   // 幫手電腦也看得到有沒有新版（簡單就好）
+    e.innerHTML=`<span class="mu" style="font-size:12px">☁ V${esc(r.cur)}・${n?'<b style="color:#ffc94d">有新版</b>':'已是最新'}</span> <button class="pill" data-uck>檢查</button>${n?' <button class="pill acc" data-ugo>⬇ 更新</button>':''}`}
+  tb.onclick=async e=>{const b=e.target.closest('[data-pk],[data-ins],[data-go],[data-stop],[data-pl],[data-po],[data-hsave],[data-uck],[data-ugo]');if(!b)return;const D=b.dataset;
+    if(D.hsave!=null){const k=$('#hK').value.trim();await post({a:'hsetup',master:$('#hM').value.trim(),name:$('#hN').value.trim(),key:k||null,on:$('#hOn').checked});toast('✔ 存好了');hsig='';return draw()}
+    if(D.uck!=null){const r=await api('/api/cloud_upd',{a:'check'});toast(r.newer?'有新版':'已是最新');return upd()}
+    if(D.ugo!=null){const r=await api('/api/cloud_upd',{a:'go'});toast(r.message||'');return}
     if(D.pk)return dirSheet(ST.cfg[D.pk],D.pk==='src'?'影片在哪（例如 IG 整理的「螢幕錄影」）':'跳舞精華放哪',async p=>{await post({a:'setup',[D.pk]:p});sig='';draw()});
     if(D.ins!=null){await post({a:'install'});return draw()}
     if(D.go!=null){await post({a:'start'});return draw()}

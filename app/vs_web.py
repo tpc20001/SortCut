@@ -581,6 +581,7 @@ class WebServer:
         if p == '/api/hello': return jresp({'ok': True, 'ver': self.version, 'authed': self.authed(req), 'ro': self.is_ro(req), 'pin_set': bool(self.E().cfg.get('web_pin_hash'))})
         if p == '/api/login' and req.method == 'POST': return self.login(req)
         if not p.startswith('/api/'): return Resp(404, b'not found', 'text/plain')
+        if p == '/api/dhelp': return self.dhelp(req)                              # V0.7.48 💃 幫手電腦（用配對碼，不用 PIN）
         if not self.authed(req): return jresp({'ok': False, 'message': '要先輸入 PIN', 'login': True}, 401)
         self.tok_seen(req)
         if req.method != 'GET' and self.is_ro(req): return jresp({'ok': False, 'message': '👀 這支手機是唯讀登入：只能看，不能改（要改請用一般 PIN 登入）'}, 403)   # V0.4.30
@@ -682,6 +683,25 @@ class WebServer:
         if a == 'ctl': return jresp(XF.ctl(E, d.get('id'), d.get('op')))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
 
+    def dhelp(self, req):
+        """V0.7.48 💃 幫手電腦來拿影片、回報、交結果. 用配對碼（X-DH-Key）認；錯太多次一樣會鎖."""
+        import vs_dance as DN
+        E = self.E(); cl = req.client(); n, t0 = self.fails.get('dh' + cl, (0, 0))
+        if n >= 8 and time.time() - t0 < 300: return jresp({'ok': False, 'message': '配對碼錯太多次，5 分鐘後再試'}, 429)
+        if not same(req.headers.get('x-dh-key') or '', DN.key(E)):
+            self.fails['dh' + cl] = (n + 1, time.time()); return jresp({'ok': False, 'message': '配對碼不對'}, 401)
+        who = (req.headers.get('x-dh-who') or 'helper')[:40]
+        if req.method == 'GET' and req.q('a') == 'get':
+            p = DN.helper_file(E, req.q('p', ''), who)
+            if not p: return Resp(404, b'', 'text/plain')
+            total = os.path.getsize(p); a_ = 0
+            m = re.match(r'bytes=(\d+)-', req.headers.get('range') or '')
+            if m: a_ = min(int(m.group(1)), total)
+            if a_ >= total: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
+            return Resp(206 if m else 200, b'', 'application/octet-stream', {}, file=(p, a_, total - 1, total))
+        d = req.json() or {}
+        return jresp(DN.helper_api(E, d, who, d.get('a')))
+
     def api_dance(self, req):
         """V0.7.47 💃 跳舞精華：GET state|f（播影片，支援 Range）；POST setup|install|start|stop."""
         import vs_dance as DN
@@ -699,12 +719,20 @@ class WebServer:
                     if a_ > b_: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
                     code = 206
                 return Resp(code, b'', CT.get(Path(p).suffix.lower()) or 'video/mp4', {'Cache-Control': 'private, max-age=3600'}, file=(p, a_, b_, total))
-            return jresp(DN.state(E))
+            st = DN.state(E); c_ = self.__dict__.setdefault('_murl', {'t': 0, 'u': ''})
+            if time.time() - c_['t'] > 120:
+                c_['t'] = time.time()
+                try: c_['u'] = tailscale_info(int(E.cfg.get('web_port') or 8461)).get('url') or ''
+                except Exception: c_['u'] = ''
+            st['murl'] = c_['u']; return jresp(st)
         d = req.json() or {}; a = d.get('a')
         if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto')))
         if a == 'install': return jresp(DN.install(E))
         if a == 'start': return jresp(DN.start(E))
         if a == 'stop': return jresp(DN.stop(E))
+        if a == 'local': return jresp(DN.setup(E, local=d.get('on')))
+        if a == 'helpers': return jresp(DN.setup(E, helpers=d.get('on')))
+        if a == 'hsetup': return jresp(DN.helper_setup(E, on=d.get('on'), master=d.get('master'), key=d.get('key'), name=d.get('name')))
         return jresp({'ok': False, 'message': '不懂'})
 
     def api_portal(self, req):
