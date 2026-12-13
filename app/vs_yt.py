@@ -16,7 +16,6 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 SCOPE = 'https://www.googleapis.com/auth/youtube'
@@ -68,24 +67,33 @@ def login(E):
 def _login_bg(E, c):
     L = S['login']; got = {}
     try:
-        s = socket.socket(); s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]; s.close()
+        srv = socket.socket(); srv.bind(('127.0.0.1', 0)); srv.listen(5); srv.settimeout(1); port = srv.getsockname()[1]   # V0.7.68 舊 EXE 沒有 http.server：自己收一次回呼
         ver = secrets.token_urlsafe(48); chal = base64.urlsafe_b64encode(hashlib.sha256(ver.encode()).digest()).rstrip(b'=').decode(); st = secrets.token_hex(8)
         red = f'http://127.0.0.1:{port}/'
 
-        class H(BaseHTTPRequestHandler):
-            def do_GET(self):
-                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        def one():
+            try: cn, _ = srv.accept()
+            except socket.timeout: return
+            try:
+                cn.settimeout(10); b = b''
+                while b'\r\n' not in b and len(b) < 65536:
+                    x = cn.recv(4096)
+                    if not x: break
+                    b += x
+                pth = (b.split(b'\r\n', 1)[0].decode('latin-1').split(' ') + ['', ''])[1]
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(pth).query)
                 if q.get('state', [''])[0] == st: got['code'] = q.get('code', [''])[0]; got['err'] = q.get('error', [''])[0]
-                self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8'); self.end_headers()
-                self.wfile.write('<h2>SortCut：好了，可以關掉這頁</h2>'.encode('utf-8'))
-
-            def log_message(self, *a): pass
-        srv = HTTPServer(('127.0.0.1', port), H); srv.timeout = 1
+                h = '<meta charset="utf-8"><h2>SortCut：好了，可以關掉這頁</h2>'.encode('utf-8')
+                cn.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ' + str(len(h)).encode() + b'\r\nConnection: close\r\n\r\n' + h)
+            except Exception: pass
+            finally:
+                try: cn.close()
+                except Exception: pass
         url = 'https://accounts.google.com/o/oauth2/v2/auth?' + urllib.parse.urlencode({'client_id': c['cid'], 'redirect_uri': red, 'response_type': 'code', 'scope': SCOPE, 'access_type': 'offline',
                                                                                        'prompt': 'consent', 'code_challenge': chal, 'code_challenge_method': 'S256', 'state': st})
         _open_url(url); L['msg'] = '等你在瀏覽器登入、按允許（5 分鐘內）…'; t0 = time.time()
-        while 'code' not in got and time.time() - t0 < 300: srv.handle_request()
-        srv.server_close()
+        while 'code' not in got and time.time() - t0 < 300: one()
+        srv.close()
         if not got.get('code'): raise RuntimeError(got.get('err') or '沒有登入（超過 5 分鐘）')
         t = _post('https://oauth2.googleapis.com/token', {'code': got['code'], 'client_id': c['cid'], 'client_secret': c['sec'], 'redirect_uri': red, 'grant_type': 'authorization_code', 'code_verifier': ver})
         t['exp'] = time.time() + int(t.get('expires_in', 3600)) - 60; t['at'] = time.time(); _save_tok(E, t)   # V0.7.65 記登入時間：測試版 7 天過期要提醒

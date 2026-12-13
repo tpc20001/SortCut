@@ -7,6 +7,7 @@ KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # 舊 EXE 裡確定有的（build/_deps.py ＋ 這些模組間接帶進來的、以前就在用的）
 KNOWN = set('''__future__ argparse array binascii calendar faulthandler fnmatch hmac mimetypes mmap msvcrt ntpath pickle platform
 secrets socket stat types encodings codecs locale select selectors signal copy enum inspect operator abc contextlib numbers'''.split())
+MISSING = {'http.server', 'socketserver', 'webbrowser', 'html'}                   # V0.7.68 確定舊 EXE 沒有（子模組也要擋：http 有、http.server 沒有）
 OPTIONAL = {'PIL', 'cv2', 'numpy', 'onnxruntime', 'insightface', 'imageio_ffmpeg'}      # 有 try／沒有也能動的
 
 
@@ -21,7 +22,7 @@ def main():
         if os.path.basename(p) == 'vs_ai_worker.py': continue                    # V0.7.18 用 Data\ai\py 那份獨立的 Python 跑，不是 EXE
         for n in ast.walk(ast.parse(open(p, encoding='utf-8').read())):
             ms = [a.name for a in n.names] if isinstance(n, ast.Import) else ([n.module] if isinstance(n, ast.ImportFrom) and n.module and n.level == 0 else [])
-            bad += [f'{os.path.basename(p)}:{n.lineno} import {m}' for m in ms if m.split('.')[0] not in ok]
+            bad += [f'{os.path.basename(p)}:{n.lineno} import {m}' for m in ms if m.split('.')[0] not in ok or ((m in MISSING or m.split('.')[0] in MISSING) and not os.path.basename(p).startswith('hz_'))]
     if bad:
         print('✖ 舊 EXE 裡沒有這些模組（熱更新會失敗）：'); print('\n'.join(bad)); sys.exit(1)
     print('IMPORTS OK')
