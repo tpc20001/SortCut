@@ -19,6 +19,8 @@ def _fb(b):
 
 class IgPage(QWidget):
     thumb = Signal(str, object)
+    accs = Signal(object)
+    drvs = Signal(object)
 
     def __init__(self, win, eng):
         super().__init__(); self.win = win; self.E = eng; self._sig = None; self._asig = None; self.rows = []; self.pix = {}; self._cur = None
@@ -55,16 +57,21 @@ class IgPage(QWidget):
         self.lst.setIconSize(QSize(150, 200)); self.lst.setGridSize(QSize(170, 270)); self.lst.setWordWrap(True); self.lst.setSpacing(6); self.lst.setSelectionMode(QAbstractItemView.SingleSelection)
         self.lst.setContextMenuPolicy(Qt.CustomContextMenu); self.lst.customContextMenuRequested.connect(self._menu); self.lst.itemDoubleClicked.connect(self._open)
         self.lst.setToolTip('雙擊：打開這個帳號的資料夾；右鍵：分級（S、A…）'); v.addWidget(self.lst, 1)
-        self.thumb.connect(self._got)
+        self.thumb.connect(self._got); self.accs.connect(self._load_got); self.drvs.connect(self._drives_got)
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1200)
         self._drives(); self.refresh(True)
 
     # ---------------------------------------------------------------- 設定
     def _drives(self):
-        S = IG.state(self.E); on = set(S['roots']); self.dest.setText(S['dest'] or '')
+        """V0.7.51 讀硬碟清單在背景做（睡著的硬碟、網路磁碟會卡）."""
+        S = IG.state(self.E); self.dest.setText(S['dest'] or '')
+        threading.Thread(target=lambda: self.drvs.emit(IG.drives(self.E)), daemon=True).start()
+
+    def _drives_got(self, L):
+        on = set(IG.state(self.E)['roots'])
         for c in self.cbs: c.setParent(None)
         self.cbs = []
-        for d in IG.drives(self.E):
+        for d in L:
             c = QCheckBox(d['p'] + (' ' + d['label'] if d['label'] else '')); c.setProperty('p', d['p']); c.setChecked(d['p'] in on)
             if d['note']: c.setToolTip(d['note'])
             self.drv.addWidget(c); self.cbs.append(c)
@@ -145,7 +152,19 @@ class IgPage(QWidget):
 
     # ---------------------------------------------------------------- 小卡
     def _load(self, force):
-        R = IG.accounts(self.E, force); self.rows = R['rows']; self.lv = R['levels']
+        """V0.7.51 讀帳號（要掃整個目的地資料夾）在背景做，不卡畫面."""
+        if getattr(self, '_ld', False): return
+        self._ld = True
+        def job():
+            try: R = IG.accounts(self.E, force)
+            except Exception: R = None
+            self.accs.emit(R)
+        threading.Thread(target=job, daemon=True).start()
+
+    def _load_got(self, R):
+        self._ld = False
+        if not R: return
+        self.rows = R['rows']; self.lv = R['levels']
         cur = self.lvf.currentData(); self.lvf.blockSignals(True); self.lvf.clear(); self.lvf.addItem('全部', 'all')
         for x in self.lv: self.lvf.addItem(f"{x['k']} {x['name']}", x['k'])
         self.lvf.addItem('未分級', 'none'); i = self.lvf.findData(cur); self.lvf.setCurrentIndex(max(0, i)); self.lvf.blockSignals(False)

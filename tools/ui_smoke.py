@@ -288,6 +288,13 @@ def main():
         if w.stack.currentWidget() is not w.ptp: raise RuntimeError('其他手機入口頁沒打開')
         shot(w, 'portal'); PT.remove(A.ENG, P['id']); PT.stop_all()
     step('📱 其他手機入口', portal)
+    def lite():                                                                 # V0.7.51 🤝 幫手小視窗
+        import vs_dance as DN
+        DN.helper_setup(A.ENG, on=True, master='http://127.0.0.1:1', key='x', lite=True); pump(0.3)
+        w._tray_click(); pump(0.5)
+        if getattr(w, 'lite', None) is None or not w.lite.isVisible(): raise RuntimeError('幫手小視窗沒打開')
+        shot(w.lite, 'lite'); DN.helper_setup(A.ENG, on=False, lite=False); w.lite.hide(); pump(0.3)
+    step('🤝 幫手小視窗', lite)
     def ubar():                                                                 # V0.7.32 更新說明很長也不能把主視窗撐寬
         w0 = w.width(); w.ubar_l.setText('☁ 雲端有新版：V0.7.31 → <b>V0.7.32</b>　' + '很長的更新說明；' * 120); w.ubar.show(); pump(0.4)
         if w.width() > w0 + 4: raise RuntimeError(f'更新列把視窗撐寬了：{w0} → {w.width()}')

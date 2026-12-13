@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.50'
+APP_VERSION = '0.7.51'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -9440,8 +9440,15 @@ class Main(QMainWindow):
         if QSystemTrayIcon.isSystemTrayAvailable() and not SELFTEST:
             self.tray = QSystemTrayIcon(self.icon, self); self.tray_menu = m = QMenu(self)
             m.addAction('顯示視窗', self.from_tray); m.addAction('⏸ 暫停／繼續預覽圖', lambda: self.bgp.b_th.toggle()); m.addSeparator(); m.addAction('結束', self.really_quit)
-            self.tray.setContextMenu(m); self.tray.activated.connect(lambda r: self.from_tray() if r in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
+            self.tray.setContextMenu(m); self.tray.activated.connect(lambda r: self._tray_click() if r in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
             self.tray.setToolTip('SortCut'); self.tray.show()
+        QTimer.singleShot(800, self._lite_boot); QTimer.singleShot(4000, self._lite_boot)        # V0.7.51 幫手精簡模式：大視窗不出現
+        def _web_guard():                                                       # V0.7.51 手機網頁應該開著卻沒在跑（例如熱更新後埠沒接回來）：自己再開
+            try:
+                s_ = web_server(create=False)
+                if ENG.cfg.get('web_on') and not self._handoff and (s_ is None or not s_.running): ENG.log.w('📱 手機網頁沒在跑：自動重開'); web_apply()
+            except Exception: pass
+        self.webg_ = QTimer(self); self.webg_.timeout.connect(_web_guard); self.webg_.start(30 * 1000)
         self.lag_last = time.time(); self.lag = QTimer(self); self.lag.timeout.connect(self._lag); self.lag.start(500)
         self.st_t = QTimer(self); self.st_t.timeout.connect(self._status); self.st_t.start(1000)
         self.face_t = QTimer(self); self.face_t.timeout.connect(lambda: bg(ENG.faces.tick) if getattr(ENG, 'faces', None) is not None and not self._handoff else None); self.face_t.start(30000)   # 👤 夜間時段、同步人物
@@ -10691,8 +10698,29 @@ class Main(QMainWindow):
             ENG.log.w(f'畫面卡了 {gap:.1f} 秒　頁面={self.nav.currentRow()}　預覽圖做中 {len(ENG.th_active)}　轉檔中 {len(ENG.cv_active)}　CPU {ENG.perf.cpu:.0f}%', 'ui_freeze_log.txt')
 
     def to_tray(self):
+        if self.tray and self._lite_on(): self.hide(); return                    # 幫手精簡模式：安安靜靜收起來
         if self.tray: self.hide(); self.tray.showMessage('SortCut', '在背景繼續做預覽圖和轉檔；點右下角圖示打開', QSystemTrayIcon.Information, 3000)
         else: self.showMinimized()
+
+    def _lite_on(self):
+        try:
+            import vs_dance; h = vs_dance._hcfg(ENG); return bool(h.get('on') and h.get('lite'))
+        except Exception: return False
+
+    def _tray_click(self):
+        """V0.7.51 幫手精簡模式：點右下角永遠開小視窗（看不到檔名、圖片、影片）；不是幫手就照舊打開主視窗."""
+        if not self._lite_on(): return self.from_tray()
+        try:
+            if getattr(self, 'lite', None) is None:
+                import vs_helperlite; self.lite = vs_helperlite.LiteWin(self, ENG, APP_VERSION)
+            g = QApplication.primaryScreen().availableGeometry(); self.lite.adjustSize()
+            self.lite.move(g.right() - self.lite.width() - 12, g.bottom() - self.lite.height() - 12); self.lite.show(); self.lite.raise_(); self.lite.activateWindow(); self.lite.refresh()
+        except Exception: ENG.log.err('🤝 幫手小視窗'); self.from_tray()
+
+    def _lite_boot(self):
+        """開程式／熱更新後：幫手精簡模式就把大視窗藏起來，只留右下角圖示."""
+        if self._lite_on() and self.tray and not self._handoff:
+            self.hide(); self.tray.setToolTip('SortCut 幫手（點一下看進度）')
 
     def from_tray(self):
         if ENG.cfg.get('cover_on_restore'): self.show_cover()
@@ -10700,7 +10728,7 @@ class Main(QMainWindow):
 
     def closeEvent(self, e):
         if self._handoff: e.accept(); return                                    # 熱更新：舊視窗收掉，程式不關
-        if not self.quitting and self.tray and ENG.cfg.get('close_to_tray'):
+        if not self.quitting and self.tray and (ENG.cfg.get('close_to_tray') or self._lite_on()):
             e.ignore(); self.to_tray(); return
         self.quitting = True
         if self.pf is not None: self.pf.close()
@@ -10851,7 +10879,7 @@ def web_restart_new():
         app._vs_web = None
     def again(n=0):
         web_apply(); s = web_server(create=False)
-        if s is not None and ENG.cfg.get('web_on') and not s.running and n < 5: QTimer.singleShot(1000, lambda: again(n + 1))
+        if s is not None and ENG.cfg.get('web_on') and not s.running and n < 60: QTimer.singleShot(2000 if n < 10 else 5000, lambda: again(n + 1))   # V0.7.51 多試幾次（舊的埠還沒放開）
     again()
 
 

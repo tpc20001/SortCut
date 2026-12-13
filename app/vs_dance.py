@@ -412,18 +412,28 @@ def helpers_view():
 
 # ---------------------------------------------------------------- 幫手電腦這邊（例如 4080）：去主電腦拿影片 → 自己算 → 只把結果文字傳回去 → 刪掉暫存
 HS = S.setdefault('hs', {'run': False, 'msg': '', 'cur': '', 'pct': 0, 'done': 0, 'stop': False, 'paused': False})
+HS.setdefault('dl', {'z': 0, 'got': 0, 'on': False}); HS.setdefault('sc', {'z': 0, 'pct': 0, 'on': False}); HS.setdefault('wait', 0); HS.setdefault('bytes', 0)
 
 
 def _hcfg(E):
     h = dict((_cfg(E).get('helper') or {}))
     h.setdefault('on', False); h.setdefault('master', ''); h.setdefault('key', ''); h.setdefault('name', os.environ.get('COMPUTERNAME') or 'helper')
+    h.setdefault('tmp', ''); h.setdefault('lite', True)
     return h
+
+
+def htmp(E):
+    t = _hcfg(E).get('tmp') or ''
+    d = Path(t) if t else Path(E.data) / 'dance_h'
+    try: d.mkdir(parents=True, exist_ok=True)
+    except Exception: d = Path(E.data) / 'dance_h'; d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 def helper_setup(E, **kw):
     c = _cfg(E); h = _hcfg(E)
-    for k in ('on', 'master', 'key', 'name'):
-        if kw.get(k) is not None: h[k] = kw[k] if k == 'on' else str(kw[k]).strip()
+    for k in ('on', 'master', 'key', 'name', 'tmp', 'lite'):
+        if kw.get(k) is not None: h[k] = kw[k] if k in ('on', 'lite') else str(kw[k]).strip()
     c['helper'] = h; E.cfg.set('dance', c)
     if h['on']: helper_start(E)
     else: HS['stop'] = True
@@ -445,13 +455,28 @@ def helper_start(E):
 
 
 def _helper_bg(E):
-    import urllib.request
-    d = Path(E.data) / 'dance_h'; d.mkdir(parents=True, exist_ok=True)
-    for x in d.iterdir():                                                        # 上次沒刪乾淨的暫存
-        try: x.unlink()
-        except Exception: pass
-    try:
-        while not HS['stop'] and _hcfg(E)['on']:
+    """V0.7.51 邊傳邊算：一條線負責下載（最多先載好 1 支），一條線負責算；等著算的那支也會一直跟主電腦說「我還在」，不會被收回."""
+    import queue
+    d = htmp(E)
+    for x in list(d.iterdir()):                                                  # 上次沒刪乾淨的暫存
+        if x.name.startswith('sc_'):
+            try: x.unlink()
+            except Exception: pass
+    QQ = queue.Queue(maxsize=1); held = {}                                      # held：拿到、還沒算完的 {p: t}
+    live = lambda: not HS['stop'] and _hcfg(E)['on']
+
+    def beat():                                                                 # 每分鐘：手上每一支都跟主電腦說「我還在」
+        while live():
+            for p in list(held):
+                try: _hcall(E, 'prog', {'p': p, 'pct': HS['sc']['pct'] if HS['sc']['on'] else 0, 'msg': HS['msg']}, 20)
+                except Exception: pass
+            for _ in range(60):
+                if not live(): return
+                time.sleep(1)
+
+    def getter():
+        import urllib.request, urllib.parse
+        while live():
             if not exe(E):
                 if not S['inst']['run']: install(E, True)
                 HS['msg'] = '先裝 AI…'; time.sleep(20); continue
@@ -460,57 +485,89 @@ def _helper_bg(E):
                 ver = ''
                 try: ver = str(E.version)
                 except Exception: pass
-                _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'dev': (S.get('dev') or ''), 'msg': HS['msg']})
+                _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg']})
                 t = _hcall(E, 'take')
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
             if not t.get('ok'): HS['msg'] = t.get('message') or '主電腦不給'; time.sleep(30); continue
-            if t.get('none'): HS['msg'] = '主電腦沒有要算的，等等再問'; HS['cur'] = ''; time.sleep(30); continue
-            p = t['p']; HS['cur'] = t['n']; HS['pct'] = 0; f = d / (t['id'] + os.path.splitext(t['n'])[1])
+            if t.get('none'):
+                if not HS['sc']['on']: HS['msg'] = '主電腦沒有要算的，等等再問'
+                time.sleep(30); continue
+            p = t['p']; held[p] = time.time(); f = d / ('sc_' + t['id'] + os.path.splitext(t['n'])[1])
             try:
-                got = f.stat().st_size if f.exists() else 0                    # 接著下載（斷線不用重來）
-                while got < t['z']:
-                    if HS['stop']: break
+                got = f.stat().st_size if f.exists() else 0; HS['dl'] = {'z': t['z'], 'got': got, 'on': True}
+                while got < t['z'] and live():
                     h = _hcfg(E)
-                    rq = urllib.request.Request(h['master'].rstrip('/') + '/api/dhelp?' + __import__('urllib.parse').parse.urlencode({'a': 'get', 'p': p}),
+                    rq = urllib.request.Request(h['master'].rstrip('/') + '/api/dhelp?' + urllib.parse.urlencode({'a': 'get', 'p': p}),
                                                 headers={'X-DH-Key': h['key'], 'X-DH-Who': h['name'], 'Range': f'bytes={got}-'})
-                    with urllib.request.urlopen(rq, timeout=120) as r, open(f, 'ab') as o:
-                        while True:
-                            b = r.read(1 << 20)
-                            if not b: break
-                            o.write(b); got += len(b); HS['msg'] = f'下載 {got * 100 // max(1, t["z"])}%'
-                    try: _hcall(E, 'prog', {'p': p, 'pct': 0, 'msg': HS['msg']})
-                    except Exception: pass
-                if HS['stop']: break
+                    try:
+                        with urllib.request.urlopen(rq, timeout=120) as r, open(f, 'ab') as o:
+                            while live():
+                                b = r.read(1 << 20)
+                                if not b: break
+                                o.write(b); got += len(b); HS['dl']['got'] = got; HS['bytes'] += len(b)
+                    except Exception as ex:                                     # 斷線：等一下接著下載
+                        HS['msg'] = f'傳輸中斷，10 秒後接著傳（{ex}）'[:160]; time.sleep(10)
+                HS['dl']['on'] = False
+                if not live(): break
                 if f.stat().st_size != t['z']: raise RuntimeError('下載不完整')
-                stop_t = {'t': 0}
+                HS['wait'] = QQ.qsize() + 1
+                while live():
+                    try: QQ.put((t, p, f), timeout=5); break
+                    except queue.Full: pass
+                HS['wait'] = QQ.qsize()
+            except Exception as ex:
+                HS['dl']['on'] = False; held.pop(p, None); HS['msg'] = f'下載沒成功：{ex}'[:200]
+                try: _hcall(E, 'fail', {'p': p, 'err': str(ex)[:200]})
+                except Exception: pass
+                try: f.unlink()
+                except Exception: pass
+                time.sleep(10)
 
-                class _J(dict):                                                 # 讓 _scan 回報進度時順便告訴主電腦（10 秒一次）
-                    def __getitem__(s_, k): return HS['stop'] if k == 'stop' else dict.__getitem__(s_, k)
-                    def __setitem__(s_, k, v):
-                        HS[k] = v; dict.__setitem__(s_, k, v)
-                        if k == 'pct' and time.time() - stop_t['t'] > 10:
-                            stop_t['t'] = time.time()
-                            try: _hcall(E, 'prog', {'p': p, 'pct': v, 'msg': HS.get('msg', '')}, 20)
-                            except Exception: pass
-                J = _J(stop=False); J['stop'] = HS['stop']
-                R = _scan(E, str(f), J); R.pop('src', None)
+    threading.Thread(target=beat, daemon=True).start(); threading.Thread(target=getter, daemon=True).start()
+    try:
+        while live():
+            try: t, p, f = QQ.get(timeout=5)
+            except queue.Empty: continue
+            HS['wait'] = QQ.qsize(); HS['cur'] = t['n']; HS['sc'] = {'z': t['z'], 'pct': 0, 'on': True}
+
+            class _J(dict):                                                     # _scan 回報進度：記在 HS（畫面看得到）
+                def __getitem__(s_, k): return HS['stop'] if k == 'stop' else dict.__getitem__(s_, k)
+
+                def __setitem__(s_, k, v):
+                    dict.__setitem__(s_, k, v)
+                    if k == 'pct': HS['sc']['pct'] = v; HS['pct'] = v
+                    elif k in ('msg', 'paused'): HS[k] = v
+            try:
+                J = _J(stop=False); R = _scan(E, str(f), J); R.pop('src', None)
                 rr = _hcall(E, 'done', {'p': p, 'r': R}, 300)
                 if not rr.get('ok'): raise RuntimeError(rr.get('message') or '主電腦沒收')
-                HS['done'] += 1; HS['msg'] = f"✔ 算完 {t['n']}（結果已傳回主電腦）"
+                HS['done'] += 1; HS['msg'] = '✔ 算完一支（結果已傳回主電腦）'
             except SystemExit:
                 break
             except Exception as ex:
                 HS['msg'] = f'這支沒算成：{ex}'[:200]
                 try: _hcall(E, 'fail', {'p': p, 'err': str(ex)[:200]})
                 except Exception: pass
-                time.sleep(10)
+                time.sleep(5)
             finally:
+                held.pop(p, None); HS['sc'] = {'z': 0, 'pct': 0, 'on': False}; HS['cur'] = ''
                 try: f.unlink()                                                 # 幫手這邊不留檔（不占空間）
                 except Exception: pass
-                HS['cur'] = ''
     finally:
         HS['run'] = False
+        while not QQ.empty():                                                   # 先載好、還沒算的：還給主電腦、刪掉
+            try:
+                t, p, f = QQ.get_nowait(); _hcall(E, 'fail', {'p': p, 'err': '幫手停了'}, 10); f.unlink()
+            except Exception: pass
+
+
+def lite_state(E):
+    """幫手小視窗用：不給檔名，只給大小和進度."""
+    h = _hcfg(E); dl = HS.get('dl') or {}; sc = HS.get('sc') or {}
+    return {'on': h['on'], 'run': HS['run'], 'msg': HS['msg'], 'done': HS['done'], 'wait': HS.get('wait', 0), 'paused': HS.get('paused', False),
+            'dl': {'on': bool(dl.get('on')), 'z': dl.get('z', 0), 'got': dl.get('got', 0)}, 'sc': {'on': bool(sc.get('on')), 'z': sc.get('z', 0), 'pct': sc.get('pct', 0)},
+            'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')}}
 
 
 def results(E):
@@ -536,7 +593,7 @@ def state(E):
     R = results(E) if c['src'] else []
     c = dict(c); c.pop('key', None)
     return {'ok': True, 'cfg': c, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
-            'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
+            'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
 

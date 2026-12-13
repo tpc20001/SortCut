@@ -295,7 +295,7 @@ async function boot(){
   shell();roBadge(!!h.ro);   // V0.4.30
 }
 // ================================================================ V0.7.41 ⏰ 這台電腦睡著／關機：請 1060（一直開著）的 TikLive 用網路喚醒（跟 ComfyRemote 同一套；1060 的網址和網頁密碼只存在這支手機）
-const W60=()=>LS.get('w1060',{u:'',pw:''});let WAKE=null,OFFK='';
+const W60=()=>{const c=LS.get('w1060',{u:'',pw:''});if(!c.u)c.u='https://desktop-797chjd.tail7f02d7.ts.net/';return c};let WAKE=null,OFFK='';
 async function w60(path,body){const c=W60(),u=(c.u||'').replace(/\/+$/,'');const ac=new AbortController(),t=setTimeout(()=>ac.abort(),10000);
   try{const o={credentials:'include',signal:ac.signal,headers:{'X-TLM-PW':c.pw}};if(body!==undefined){o.method='POST';o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}
     let r=await fetch(u+path,o);
@@ -310,7 +310,7 @@ function offline(kind){if(kind)OFFK=kind;kind=OFFK;const dn=kind==='down',c=W60(
   $('#app').innerHTML=`<div class="login"><div class="panel" style="max-width:520px;margin:30px auto;text-align:center">
     <div style="font-size:40px">${dn?'🔌':'😴'}</div><h2 style="margin:6px 0">${dn?'電腦開著，但 SortCut 沒開':'連不到電腦'}</h2><p class="mu">${dn?'電腦有回應（Tailscale 通），只是 SortCut 關掉了：到電腦上打開它，或用下面「🔁 重開電腦」（SortCut 設成開機自動執行的話會自己起來）':'電腦沒開機或睡著了（或手機的 Tailscale 沒開）'}</p>
     ${c.u?`<div id="wks" class="mu" style="margin-top:12px;text-align:left;line-height:1.7">① 電腦有沒有開：？<br>② SortCut：連不到</div><button class="pill" id="wkc" style="margin-top:8px">🔍 問 1060：電腦有沒有開</button><br><button class="pill acc" id="wk" style="margin-top:12px;padding:11px 20px;font-size:15px">⏰ 喚醒電腦（透過 1060）</button><br><button class="pill" id="wkb" style="margin-top:8px;display:none">🔁 重開電腦（透過 1060）</button><div id="wkm" class="mu" style="margin-top:8px">${ago!=null?`上次喚醒：${ago<1?'剛剛':ago+' 分鐘前'}`:''}</div>`:''}
-    <details ${c.u?'':'open'} style="margin-top:14px;text-align:left"><summary class="mu">⚙ 1060 設定${c.u?'':'（要先填才能喚醒）'}</summary>
+    <details ${c.u&&c.pw?'':'open'} style="margin-top:14px;text-align:left"><summary class="mu">⚙ 1060 設定${c.u&&c.pw?'':'（填 TikLive 網頁密碼才能喚醒）'}</summary>
       <div class="mu" style="margin:8px 0 4px">1060 的網址（TikLive 的手機網址，https 的 ts.net 網址）</div><input id="w6u" style="width:100%" placeholder="https://desktop-xxxx.tailxxxx.ts.net/" value="${esc(c.u)}">
       <div class="mu" style="margin:8px 0 4px">1060 的網頁密碼（TikLive「🔑 網頁密碼」那組，只存在這支手機）</div><input id="w6p" type="password" style="width:100%" value="${esc(c.pw)}">
       <button class="pill acc" id="w6s" style="margin-top:8px">儲存</button></details>
@@ -1564,7 +1564,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
         <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="dnLoc"${c.local!==false?' checked':''}>這台自己也算</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="dnHlp"${c.helpers!==false?' checked':''}>讓幫手電腦來拿</label>
         <div id="dnHL" style="margin-top:6px"></div></div>
       <div style="margin-top:10px;border-top:1px solid #8883;padding-top:8px"><b>這台當幫手</b>（例如這台是 4080）<div class="mu" style="font-size:12px;margin:2px 0">去主電腦拿影片 → 自己算 → 只把結果（文字）傳回去 → 暫存檔馬上刪。效能用上面的 ⚡ 效能上限。</div>
-        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="hOn"${hc.on?' checked':''}>打開幫手模式</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="hOn"${hc.on?' checked':''}>打開幫手模式</label><label style="display:flex;gap:6px;align-items:center;font-size:12.5px"><input type="checkbox" id="hLite"${hc.lite!==false?' checked':''}>精簡模式：那台電腦的大視窗藏起來，只留右下角小圖示（看不到檔名、圖片、影片）</label>
         <input id="hM" class="ssearch" placeholder="主電腦網址（https://…ts.net:9461）" value="${esc(hc.master||'')}" style="width:100%;margin:4px 0"><div class="row" style="gap:6px"><input id="hK" class="ssearch grow" placeholder="${hc.key_set?'配對碼（已存，要換再填）':'配對碼'}" style="min-width:0"><input id="hN" class="ssearch" placeholder="這台的名字" value="${esc(hc.name||'')}" style="width:130px"><button class="pill acc" data-hsave>存</button></div>
         <div id="hSt" class="mu" style="font-size:12px;margin-top:4px"></div><div id="hUp" style="margin-top:6px"></div></div></details>`;
       $('#dnLoc').onchange=e=>post({a:'local',on:e.target.checked});$('#dnHlp').onchange=e=>post({a:'helpers',on:e.target.checked});$('#hOn').onchange=e=>post({a:'hsetup',on:e.target.checked});upd()}
@@ -1623,7 +1623,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
   async function upd(){const r=await api('/api/cloud_upd',undefined,{quiet:1}).catch(()=>null);const e=$('#hUp');if(!r||!e)return;const n=r.r&&r.r.newer;   // 幫手電腦也看得到有沒有新版（簡單就好）
     e.innerHTML=`<span class="mu" style="font-size:12px">☁ V${esc(r.cur)}・${n?'<b style="color:#ffc94d">有新版</b>':'已是最新'}</span> <button class="pill" data-uck>檢查</button>${n?' <button class="pill acc" data-ugo>⬇ 更新</button>':''}`}
   tb.onclick=async e=>{const b=e.target.closest('[data-pk],[data-ins],[data-go],[data-stop],[data-pl],[data-po],[data-hsave],[data-uck],[data-ugo],[data-feed]');if(!b)return;const D=b.dataset;
-    if(D.hsave!=null){const k=$('#hK').value.trim();await post({a:'hsetup',master:$('#hM').value.trim(),name:$('#hN').value.trim(),key:k||null,on:$('#hOn').checked});toast('✔ 存好了');hsig='';return draw()}
+    if(D.hsave!=null){const k=$('#hK').value.trim();await post({a:'hsetup',master:$('#hM').value.trim(),name:$('#hN').value.trim(),key:k||null,on:$('#hOn').checked,lite:$('#hLite').checked});toast('✔ 存好了');hsig='';return draw()}
     if(D.uck!=null){const r=await api('/api/cloud_upd',{a:'check'});toast(r.newer?'有新版':'已是最新');return upd()}
     if(D.ugo!=null){const r=await api('/api/cloud_upd',{a:'go'});toast(r.message||'');return}
     if(D.pk)return dirSheet(ST.cfg[D.pk],D.pk==='src'?'影片在哪（例如 IG 整理的「螢幕錄影」）':'跳舞精華放哪',async p=>{await post({a:'setup',[D.pk]:p});sig='';draw()});

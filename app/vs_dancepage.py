@@ -1,7 +1,9 @@
 """💃 跳舞精華：電腦版畫面（V0.7.47）. 做事都在 vs_dance（手機同一套）."""
 import os
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+import threading
+
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QLineEdit, QGroupBox, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QSlider, QCheckBox, QTableWidget, QTableWidgetItem,
                                QHeaderView, QAbstractItemView, QProgressBar, QDoubleSpinBox, QSpinBox)
@@ -21,6 +23,8 @@ def _sec(s):
 
 
 class DancePage(QWidget):
+    got = Signal(object, bool)
+
     def __init__(self, win, eng):
         super().__init__(); self.win = win; self.E = eng; self._sig = None; self._rows = []
         v = QVBoxLayout(self); v.setContentsMargins(10, 10, 10, 10)
@@ -51,15 +55,20 @@ class DancePage(QWidget):
         self.e_k = QLineEdit(); self.e_k.setPlaceholderText('配對碼' + ('（已存，要換再填）' if hc['key'] else '')); r.addWidget(self.e_k, 1)
         self.e_n = QLineEdit(hc['name']); self.e_n.setPlaceholderText('這台的名字'); r.addWidget(self.e_n, 1)
         b = QPushButton('存'); b.clicked.connect(self._hsave); r.addWidget(b); gv.addLayout(r)
+        self.c_lite = QCheckBox('幫手精簡模式：大視窗藏起來，只留右下角小圖示（點了只看到傳輸／辨識進度，看不到檔名、圖片、影片）'); self.c_lite.setChecked(bool(hc.get('lite', True))); gv.addWidget(self.c_lite)
         self.l_hs = QLabel(''); self.l_hs.setStyleSheet('color:#8a96a8'); gv.addWidget(self.l_hs); v.addWidget(g)
         self.msg = QLabel(''); self.msg.setWordWrap(True); v.addWidget(self.msg); self.pg = QProgressBar(); self.pg.setVisible(False); v.addWidget(self.pg)
         self.tb = QTableWidget(0, 4); self.tb.setHorizontalHeaderLabels(['影片', '結果', '大小', '']); self.tb.verticalHeader().setVisible(False)
         self.tb.setEditTriggers(QAbstractItemView.NoEditTriggers); self.tb.setSelectionBehavior(QAbstractItemView.SelectRows); self.tb.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.tb.cellDoubleClicked.connect(self._open); self.tb.setToolTip('雙擊：有精華就播精華，沒有就播原片'); v.addWidget(self.tb, 1)
+        self._inflight = False; self.got.connect(self._apply)
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(2000); self.refresh(True)
 
     def _hsave(self):
-        DN.helper_setup(self.E, on=self.c_hon.isChecked(), master=self.e_m.text().strip(), key=self.e_k.text().strip() or None, name=self.e_n.text().strip()); self.e_k.clear(); self.win.msg('✔ 幫手設定存好了')
+        DN.helper_setup(self.E, on=self.c_hon.isChecked(), master=self.e_m.text().strip(), key=self.e_k.text().strip() or None, name=self.e_n.text().strip(), lite=self.c_lite.isChecked()); self.e_k.clear(); self.win.msg('✔ 幫手設定存好了')
+        if self.c_hon.isChecked() and self.c_lite.isChecked():                  # 切成幫手版：大視窗收起來、打開小視窗
+            try: self.win._lite_boot(); self.win._tray_click()
+            except Exception: pass
 
     def _say(self, r):
         if r.get('message'): self.win.msg(r['message'])
@@ -74,8 +83,19 @@ class DancePage(QWidget):
             r = self._rows[i]; QDesktopServices.openUrl(QUrl.fromLocalFile(r['out'] or r['p']))
 
     def refresh(self, force=False):
-        if not self.isVisible() and not force: return
-        S = DN.state(self.E); I, J, Sm = S['inst'], S['job'], S['sum']
+        """V0.7.51 讀狀態在背景做（影片很多時要掃資料夾，不卡畫面）."""
+        if (not self.isVisible() and not force) or self._inflight: return
+        self._inflight = True
+        def job():
+            try: S = DN.state(self.E)
+            except Exception: S = None
+            self.got.emit(S, force)
+        threading.Thread(target=job, daemon=True).start()
+
+    def _apply(self, S, force):
+        self._inflight = False
+        if not S: return
+        I, J, Sm = S['inst'], S['job'], S['sum']
         self.b_ins.setVisible(not S['installed']); self.b_ins.setEnabled(not I['run'])
         m = []
         if I['run'] or (I['msg'] and not S['installed']): m.append('🤖 ' + (I['msg'] or ''))
