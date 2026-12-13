@@ -175,7 +175,7 @@ class IgPage(QWidget):
         order = [x['k'] for x in getattr(self, 'lv', [])]
         L = [a for a in self.rows if (f == 'all' or (a['g'] or 'none') == f) and (not q or q in a['u'].lower()) and ((im and a['img']) or (vd and a['vid']))]
         L.sort(key=lambda a: (order.index(a['g']) if a['g'] in order else 99, -(a['img'] + a['vid'])))
-        self.lst.clear(); col = {x['k']: x['color'] for x in getattr(self, 'lv', [])}
+        self.lst.clear(); col = {x['k']: x['color'] for x in getattr(self, 'lv', [])}; self._items = {}
         for a in L:
             y = sorted(a['years']); yr = (y[0] if y[0] == y[-1] else f'{y[0]}–{y[-1]}') if y else ''
             it = QListWidgetItem(f"{('［' + a['g'] + '］') if a['g'] else ''}{a['u']}\n🖼 {a['img']:,}" + (f" · 🎞 {a['vid']:,}" if a['vid'] else '') + f" · {_fb(a['b'])}\n{yr}")
@@ -183,31 +183,54 @@ class IgPage(QWidget):
             if a['g'] in col: it.setForeground(QColor(col[a['g']]))
             pm = self.pix.get(a['cover'])
             it.setIcon(QIcon(pm) if pm else self._ph(a['u'], col.get(a['g'])))
+            if a['cover']: self._items.setdefault(a['cover'], []).append(it)
             if a['cover'] and a['cover'] not in self.pix: self._want(a['cover'])
             self.lst.addItem(it)
         t = [sum(a[k] for a in self.rows) for k in ('img', 'vid', 'b')]
         self.info.setText(f"{len(self.rows):,} 個帳號・🖼 {t[0]:,}・🎞 {t[1]:,}・{_fb(t[2])}　（顯示 {len(L):,} 個）")
 
     def _ph(self, u, c):
+        k = ((u.lstrip('_.') or '?')[:1].upper(), c); C = self.__dict__.setdefault('_phc', {})
+        if k not in C: C[k] = self._ph0(u, c)
+        return C[k]
+
+    def _ph0(self, u, c):
         pm = QPixmap(150, 200); pm.fill(QColor('#1d2430')); p = QPainter(pm); p.setPen(QColor(c or '#5a6475')); f = QFont(); f.setPointSize(40); f.setBold(True); p.setFont(f)
         p.drawText(pm.rect(), Qt.AlignCenter, (u.lstrip('_.') or '?')[:1].upper()); p.end(); return QIcon(pm)
 
     def _want(self, rel):
+        """V0.7.53 封面縮圖：排隊、最多 2 條線做（原本一張一條線，上千個帳號會把電腦塞爆）；只解小尺寸."""
         self.pix[rel] = None
-        def go():
-            p = IG.file_path(self.E, rel); img = QImage(p) if p else QImage()
-            if not img.isNull():
-                img = img.scaled(150, 200, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-                x, y = max(0, (img.width() - 150) // 2), max(0, (img.height() - 200) // 2); img = img.copy(x, y, 150, 200)
-            self.thumb.emit(rel, img)
-        threading.Thread(target=go, daemon=True).start()
+        q = self.__dict__.setdefault('_tq', [])
+        q.append(rel)
+        if self.__dict__.get('_tw', 0) >= 2: return
+        self._tw = self.__dict__.get('_tw', 0) + 1
+        def worker():
+            from PySide6.QtGui import QImageReader
+            from PySide6.QtCore import QSize
+            try:
+                while True:
+                    try: r = q.pop(0)
+                    except IndexError: return
+                    p = IG.file_path(self.E, r); img = QImage()
+                    if p:
+                        rd = QImageReader(p); rd.setAutoTransform(True); sz = rd.size()
+                        if sz.isValid() and sz.width() > 0:
+                            k = max(150 / sz.width(), 200 / sz.height()); rd.setScaledSize(QSize(max(1, int(sz.width() * k)), max(1, int(sz.height() * k))))
+                        img = rd.read()
+                    if not img.isNull():
+                        x, y = max(0, (img.width() - 150) // 2), max(0, (img.height() - 200) // 2); img = img.copy(x, y, 150, 200)
+                    self.thumb.emit(r, img)
+            finally:
+                self._tw -= 1
+        threading.Thread(target=worker, daemon=True).start()
 
     def _got(self, rel, img):
         if img is None or img.isNull(): return
         pm = QPixmap.fromImage(img); self.pix[rel] = pm
-        for i in range(self.lst.count()):
-            it = self.lst.item(i); a = next((x for x in self.rows if x['u'] == it.data(Qt.UserRole)), None)
-            if a and a['cover'] == rel: it.setIcon(QIcon(pm))
+        for it in self.__dict__.get('_items', {}).get(rel, []):                 # V0.7.53 直接找到那張卡（原本每張縮圖都把全部卡片掃一遍，上千個帳號會卡死）
+            try: it.setIcon(QIcon(pm))
+            except RuntimeError: pass
 
     def _open(self, it): IG.open_folder(self.E, it.data(Qt.UserRole))
 

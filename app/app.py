@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.52'
+APP_VERSION = '0.7.53'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -9467,10 +9467,12 @@ class Main(QMainWindow):
         QTimer.singleShot(60000, lambda: self._cloud_check(False))
         self.cut_ = QTimer(self); self.cut_.timeout.connect(lambda: self._cloud_check(False)); self.cut_.start(6 * 3600 * 1000)
         if not ENG.cfg.get('cloud_auto_746'): ENG.cfg.set('cloud_auto_746', True); ENG.cfg.set('cloud_auto', True)   # V0.7.46 使用者要的：從這版起自動熱更新預設打開（可以在更新頁關掉）
-        def _dn_kick():
-            try:
-                import vs_dance; vs_dance.kick(ENG)
-            except Exception: pass
+        def _dn_kick():                                                        # V0.7.53 在背景做（要掃影片資料夾，不卡畫面）
+            def go():
+                try:
+                    import vs_dance; vs_dance.kick(ENG)
+                except Exception: pass
+            threading.Thread(target=go, daemon=True).start()
         self.dnk_ = QTimer(self); self.dnk_.timeout.connect(_dn_kick); self.dnk_.start(3 * 60 * 1000)   # V0.7.47 💃 跳舞精華全自動：3 分鐘看一次有沒有新影片
         self.cauto_ = QTimer(self); self.cauto_.timeout.connect(lambda: ENG.cfg.get('cloud_auto') is True and self._cloud_check(False)); self.cauto_.start(3 * 60 * 1000)   # V0.7.46 自動熱更新：3 分鐘看一次（原本 30 分鐘）
         self.cover = CoverPage(self); self.outer.addWidget(self.cover); self.outer.addWidget(self.mainw)
