@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.63'
+APP_VERSION = '0.7.64'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -9399,7 +9399,9 @@ class Main(QMainWindow):
         self.stack.addWidget(self.dnp)                                                    # 第 28 個：💃 跳舞精華（V0.7.47）
         try:
             import vs_ytpage as YTP; self.ytp = YTP.YtPage(self, ENG)
-        except Exception: ENG.log.err('▶ YouTube 頁'); self.ytp = QLabel('▶ YouTube 頁載入失敗（LOG 有原因）')
+        except Exception as ex:
+            ENG.log.err('▶ YouTube 頁'); import traceback as _tb; self.ytp = QLabel('▶ YouTube 頁載入失敗：\n' + ''.join(_tb.format_exception(ex))[-1500:])
+            self.ytp.setWordWrap(True); self.ytp.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.stack.addWidget(self.ytp)                                                    # 第 29 個：▶ YouTube（V0.7.62）
         self.stack.setMinimumWidth(420); self.stat.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.nav.setCurrentRow(0)
