@@ -435,6 +435,8 @@ def helpers_view():
 # ---------------------------------------------------------------- 幫手電腦這邊（例如 4080）：去主電腦拿影片 → 自己算 → 只把結果文字傳回去 → 刪掉暫存
 HS = S.setdefault('hs', {'run': False, 'msg': '', 'cur': '', 'pct': 0, 'done': 0, 'stop': False, 'paused': False})
 HS.setdefault('dl', {'z': 0, 'got': 0, 'on': False}); HS.setdefault('sc', {'z': 0, 'pct': 0, 'on': False}); HS.setdefault('wait', 0); HS.setdefault('bytes', 0)
+GEN = object(); S['gen'] = GEN                                                # V0.7.66 熱更新後，舊版留下來的幫手線程用的還是舊程式（例如舊的 FFmpeg 網址）：
+if HS['run']: HS['stop'] = True; HS['stop_t'] = time.time()                   #   叫它停，等一下 kick() 用新版重開
 
 
 def _hcfg(E):
@@ -471,7 +473,7 @@ def _hcall(E, a, body=None, timeout=60):
 
 
 def helper_start(E):
-    if HS['run']: return
+    if HS['run'] or time.time() - HS.get('stop_t', 0) < 45: return            # 剛叫舊線程停：等它睡醒自己結束再開
     HS.update(run=True, stop=False, msg='連主電腦…')
     threading.Thread(target=_helper_bg, args=(E,), daemon=True).start()
 
@@ -485,7 +487,7 @@ def _helper_bg(E):
             try: x.unlink()
             except Exception: pass
     QQ = queue.Queue(maxsize=1); held = {}                                      # held：拿到、還沒算完的 {p: t}
-    live = lambda: not HS['stop'] and _hcfg(E)['on']
+    live = lambda: not HS['stop'] and _hcfg(E)['on'] and S.get('gen') is GEN
 
     def beat():                                                                 # 每分鐘：手上每一支都跟主電腦說「我還在」
         while live():
