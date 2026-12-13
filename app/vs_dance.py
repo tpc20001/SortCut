@@ -123,6 +123,38 @@ def _install_bg(E):
     I['run'] = False
 
 
+FF_URL = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-gpl-7.1.zip'
+
+
+def ensure_ff(E):
+    """V0.7.50 新電腦（例如幫手筆電）沒有 FFmpeg：自己下載到 SortCut\\ffmpeg（AI 看影片要用）."""
+    if getattr(E, 'ff', '') and os.path.exists(E.ff): return True
+    if os.name != 'nt': return False
+    import urllib.request, zipfile
+    I = S['inst']; d = Path(E.root) / 'ffmpeg'; d.mkdir(parents=True, exist_ok=True); zp = d / '_ff.zip'
+    try:
+        I['msg'] = '這台沒有 FFmpeg，下載中（約 150 MB）…'
+        with urllib.request.urlopen(urllib.request.Request(FF_URL, headers={'User-Agent': 'SortCut'}), timeout=120) as r, open(zp, 'wb') as f:
+            tot = int(r.headers.get('Content-Length') or 0); got = 0
+            while True:
+                b = r.read(1 << 20)
+                if not b: break
+                f.write(b); got += len(b); I['pct'] = round(got / max(1, tot) * 100, 1) if tot else 0
+        with zipfile.ZipFile(zp) as z:
+            for m in z.namelist():
+                n = m.replace('\\', '/').rsplit('/', 1)[-1]
+                if m.replace('\\', '/').split('/')[-2:-1] == ['bin'] and n in ('ffmpeg.exe', 'ffprobe.exe'):
+                    with z.open(m) as src, open(d / n, 'wb') as dst: shutil.copyfileobj(src, dst)
+        zp.unlink()
+        if (d / 'ffmpeg.exe').exists():
+            E.ff = str(d / 'ffmpeg.exe'); E.ffprobe = str(d / 'ffprobe.exe'); I['msg'] = '✔ FFmpeg 裝好了'; return True
+    except Exception as ex:
+        I['msg'] = f'FFmpeg 沒裝成：{ex}'[:200]
+        try: zp.unlink()
+        except Exception: pass
+    return False
+
+
 def info(E):
     ex = exe(E)
     if not ex: return {'ok': False}
@@ -199,6 +231,7 @@ def _out_path(E, p):
 def start(E):
     c = _cfg(E); J = S['job']
     if not exe(E): return install(E, True)
+    if not ensure_ff(E): return {'ok': False, 'message': '這台沒有 FFmpeg（自動下載沒成功）'}
     if not c['src'] or not os.path.isdir(c['src']): return {'ok': False, 'message': '先選「影片在哪」'}
     if not c['out']: return {'ok': False, 'message': '先選「精華放哪」'}
     with S['lock']:
@@ -422,6 +455,7 @@ def _helper_bg(E):
             if not exe(E):
                 if not S['inst']['run']: install(E, True)
                 HS['msg'] = '先裝 AI…'; time.sleep(20); continue
+            if not ensure_ff(E): HS['msg'] = '這台沒有 FFmpeg（自動下載沒成功，30 秒後再試）'; time.sleep(30); continue
             try:
                 ver = ''
                 try: ver = str(E.version)
