@@ -1557,7 +1557,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
       $('#dnMin').onchange=e=>post({a:'setup',min:+e.target.value});$('#dnAuto').onchange=e=>post({a:'setup',auto:e.target.checked})}
     $('#dnJob').innerHTML=(I.run||I.msg&&!ST.installed?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;margin:4px 0;padding:8px">🤖 ${esc(I.msg||'')}${I.run&&I.pct?`<div class="pg" style="margin-top:5px"><i style="width:${I.pct}%"></i></div>`:''}</div>`:'')
       +(J.run?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;margin:4px 0;padding:8px">💃 ${N(J.done)}／${N(J.total)}　${esc(J.cur||'')}<div class="mu" style="font-size:12px">${esc(J.msg||'')}${J.paused?'・⏸ 讓電腦喘口氣（效能上限）':''}</div><div class="pg" style="margin-top:5px"><i style="width:${Math.round(+J.pct||0)}%"></i></div></div>`:(J.msg?`<div class="mu" style="margin:4px 0">${esc(J.msg)}</div>`:''))
-      +(Sm.n?`<div class="mu" style="font-size:12.5px;margin:6px 0">共 ${N(Sm.n)} 支（${fmtB(Sm.z)}）・看過 ${N(Sm.done)}・有跳舞 ${N(Sm.dance)}・精華共 ${fmtB(Sm.oz)}</div>`:'');
+      +(Sm.n?`<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="mu grow" style="font-size:12.5px">共 ${N(Sm.n)} 支（${fmtB(Sm.z)}）・看過 ${N(Sm.done)}・有跳舞 ${N(Sm.dance)}・精華共 ${fmtB(Sm.oz)}</span>${Sm.dance?'<button class="pill acc" data-feed>▶ 連播全部精華</button>':''}</div>`:'');
     const H=ST.helpers||[],hc=ST.hcfg||{},hs=ST.hs||{};const h2=JSON.stringify([ST.key,ST.murl,c.local,c.helpers,hc]);   // V0.7.48 🤝 幫手電腦
     if(h2!==hsig){hsig=h2;$('#dnHelp').innerHTML=`<details style="border:1px solid var(--vline);border-radius:12px;padding:8px;margin:6px 0"${H.length||hc.on?' open':''}><summary><b>🤝 幫手電腦</b> <span class="mu" style="font-size:12px">（4080、第三台、第四台…一起算，有空就來拿下一支）</span></summary>
       <div style="margin-top:8px"><b>這台是主電腦（影片在這台）</b><div class="mu" style="font-size:12px;margin:4px 0">在幫手電腦的 SortCut → 💃 跳舞精華 → 「這台當幫手」填：<br>主電腦網址 <b style="user-select:all">${esc(ST.murl||'（先在設定打開手機網頁＋Tailscale）')}</b><br>配對碼 <b style="user-select:all;font-size:15px">${esc(ST.key)}</b></div>
@@ -1574,7 +1574,47 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
     $('#dnL').innerHTML=(ST.rows||[]).map((r,i)=>`<div style="border-bottom:1px solid #8883;padding:7px 2px"><div class="row" style="gap:6px"><b class="grow" style="min-width:0;word-break:break-all;font-size:13px">${esc(r.n)}</b>${r.out?`<button class="pill acc" data-pl="${i}">▶ 精華</button>`:''}<button class="pill" data-po="${i}">原片</button></div>
       <div class="mu" style="font-size:12px">${r.st==='dance'?`💃 ${r.segs.length} 段、共 ${sec(r.dl)}／原本 ${sec(r.dur)}・${fmtB(r.z)} → ${fmtB(r.oz)}`:ic[r.st]}${r.err?'：'+esc(r.err):''}</div></div>`).join('')||(ST.cfg.src?'<div class="mu">這個資料夾沒有影片</div>':'');
     return J.run||I.run}
-  function play(r,hl){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:9000;background:#000c;display:flex;align-items:center;justify-content:center';
+  function feed(i0){const L=(ST.rows||[]).filter(r=>r.out);if(!L.length)return toast('還沒有精華');let i=Math.max(0,L.findIndex(r=>r===ST.rows[i0]));   // V0.7.49 ▶ 連播：像 TikTok 一樣上下滑換下一支，左右拖快轉；下一支先偷偷載好
+    let rate=+LS.get('dnRate',1)||1,loop=!!LS.get('dnLoop',false);const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:99000;background:#000;touch-action:none;user-select:none;-webkit-user-select:none';
+    d.innerHTML=`<div id="fS" style="position:absolute;inset:0;overflow:hidden"><video playsinline class="fOn" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:transform .25s"></video><video playsinline muted preload="auto" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:translateY(100%);transition:transform .25s"></video>
+      <div id="fM" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:46px;pointer-events:none;opacity:0;transition:opacity .3s;text-shadow:0 2px 10px #000"></div></div>
+      <div style="position:absolute;top:0;left:0;right:0;padding:max(10px,env(safe-area-inset-top)) 10px 18px;background:linear-gradient(#000b,transparent);display:flex;gap:6px;align-items:center"><b id="fT" style="flex:1;min-width:0;font-size:12.5px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></b><button class="pill" data-fx>✕</button></div>
+      <div style="position:absolute;bottom:0;left:0;right:0;padding:18px 10px max(10px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#000c)">
+        <div id="fBar" style="position:relative;height:22px;cursor:pointer"><div style="position:absolute;left:0;right:0;top:9px;height:4px;background:#fff3;border-radius:2px"></div><div id="fPg" style="position:absolute;left:0;top:9px;height:4px;background:#ff7eb6;border-radius:2px;width:0"></div></div>
+        <style>#fCt .pill{padding:6px 9px;font-size:13px}</style><div class="row" id="fCt" style="gap:4px;align-items:center;color:#fff;font-size:12px;flex-wrap:nowrap"><span id="fTm" style="min-width:74px">0:00 / 0:00</span><span class="grow"></span>
+          <button class="pill" data-fr>${rate}×</button><button class="pill${loop?' acc':''}" data-fl title="這支重複播（不自動下一支）">🔁</button><button class="pill" data-fo title="看原片（有每段跳舞的時間）">原片</button><a class="pill" id="fD" style="text-decoration:none;color:inherit">⬇</a><button class="pill" data-fn="-1">▲</button><button class="pill" data-fn="1">▼</button></div>
+        <div class="mu" style="font-size:11px;text-align:center;margin-top:4px">上下滑＝換一支・左右拖＝快轉／倒退・點一下＝暫停</div></div>`;
+    document.body.appendChild(d);const close=layer(d);const S_=$('#fS',d);let A=S_.children[0],B=S_.children[1];
+    const cur=()=>A,show=m=>{const e=$('#fM',d);e.textContent=m;e.style.opacity=1;clearTimeout(show.t);show.t=setTimeout(()=>e.style.opacity=0,600)};
+    const load=(v,r,auto)=>{v.src=F(r.out);v.playbackRate=rate;v.muted=!auto;if(auto)v.play().catch(()=>{})};
+    const pre=()=>{const n=L[i+1];if(n&&B.dataset.k!==n.out){B.dataset.k=n.out;load(B,n,false);B.pause()}};
+    const info=()=>{const r=L[i];$('#fT',d).textContent=`${i+1}／${L.length}　${r.n}　💃 ${r.segs.length} 段`;const a=$('#fD',d);a.href=F(r.out);a.download=r.out.split(/[\\/]/).pop()};
+    const go=(n)=>{const j=i+n;if(!L[j]){show(n>0?'最後一支了':'第一支');return}const old=A;i=j;
+      if(n===1&&B.dataset.k===L[i].out){A=B;B=old}else{load(old,L[i],true);info();pre();return}
+      old.style.transition=A.style.transition='transform .25s';A.style.transform='translateY(0)';old.style.transform='translateY(-100%)';
+      try{old.pause()}catch(_){};A.muted=false;A.currentTime=0;A.playbackRate=rate;A.play().catch(()=>{});
+      setTimeout(()=>{old.style.transition='none';old.style.transform='translateY(100%)';old.removeAttribute('data-k');pre()},300);info()};
+    [S_.children[0],S_.children[1]].forEach(v=>{v.addEventListener('timeupdate',()=>{if(v!==A)return;const t=v.currentTime,dd=v.duration||0;$('#fPg',d).style.width=(dd?t/dd*100:0)+'%';$('#fTm',d).textContent=`${sec(t)} / ${sec(dd)}`});
+      v.addEventListener('ended',()=>{if(v!==A)return;if(loop){v.currentTime=0;v.play().catch(()=>{})}else go(1)})});
+    A.dataset.k=L[i].out;load(A,L[i],true);info();setTimeout(pre,800);
+    let sx=0,sy=0,st0=0,mode='',moved=false;
+    S_.addEventListener('pointerdown',e=>{sx=e.clientX;sy=e.clientY;st0=A.currentTime||0;mode='';moved=false});
+    S_.addEventListener('pointermove',e=>{if(e.buttons===0&&e.pointerType==='mouse')return;const dx=e.clientX-sx,dy=e.clientY-sy;
+      if(!mode&&Math.hypot(dx,dy)>12)mode=Math.abs(dx)>Math.abs(dy)?'x':'y';
+      if(mode==='x'){moved=true;const dd=A.duration||0;if(dd){const t=Math.max(0,Math.min(dd-0.2,st0+dx/innerWidth*Math.min(120,dd)));A.currentTime=t;show(`${dx>0?'⏩':'⏪'} ${sec(t)}`)}}
+      else if(mode==='y'){moved=true;A.style.transition='none';A.style.transform=`translateY(${dy*0.6}px)`}});
+    S_.addEventListener('pointerup',e=>{const dy=e.clientY-sy;if(mode==='y'){A.style.transition='transform .25s';A.style.transform='translateY(0)';if(Math.abs(dy)>70)go(dy<0?1:-1)}
+      else if(!moved){if(A.paused){A.play().catch(()=>{});show('▶')}else{A.pause();show('⏸')}}mode=''});
+    $('#fBar',d).onclick=e=>{const r=e.currentTarget.getBoundingClientRect(),dd=A.duration||0;if(dd)A.currentTime=(e.clientX-r.left)/r.width*dd};
+    const kb=e=>{if(!document.body.contains(d))return document.removeEventListener('keydown',kb);if(e.key==='ArrowDown')go(1);else if(e.key==='ArrowUp')go(-1);else if(e.key==='ArrowRight')A.currentTime+=5;else if(e.key==='ArrowLeft')A.currentTime-=5;else if(e.key===' '){e.preventDefault();A.paused?A.play():A.pause()}else if(e.key==='Escape')close()};document.addEventListener('keydown',kb);
+    d.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)>40&&!d._w){d._w=1;go(e.deltaY>0?1:-1);setTimeout(()=>d._w=0,500)}},{passive:true});
+    d.onclick=e=>{const b=e.target.closest('[data-fx],[data-fr],[data-fl],[data-fo],[data-fn]');if(!b)return;const D=b.dataset;
+      if(D.fx!=null){[A,B].forEach(v=>{try{v.pause();v.removeAttribute('src');v.load()}catch(_){}});return close()}
+      if(D.fr!=null){const R=[1,1.5,2,3];rate=R[(R.indexOf(rate)+1)%R.length];LS.set('dnRate',rate);A.playbackRate=B.playbackRate=rate;b.textContent=rate+'×';return}
+      if(D.fl!=null){loop=!loop;LS.set('dnLoop',loop);b.classList.toggle('acc',loop);return}
+      if(D.fo!=null){A.pause();return play(L[i],false)}
+      if(D.fn)go(+D.fn)}}
+  function play(r,hl){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:99500;background:#000c;display:flex;align-items:center;justify-content:center';
     d.innerHTML=`<div style="width:min(96vw,900px);max-height:94vh;background:#15171c;border:1px solid #fff2;border-radius:14px;padding:8px;display:flex;flex-direction:column;gap:6px"><div class="row" style="gap:6px"><b class="grow" style="font-size:12px;word-break:break-all">${esc(hl?r.out.split(/[\\/]/).pop():r.n)}</b><button class="pill" data-x>✕</button></div>
       <video id="dnV" controls playsinline autoplay src="${F(hl?r.out:r.p)}" style="width:100%;max-height:72vh;background:#000;border-radius:8px"></video>
       ${!hl&&r.segs.length?`<div class="row" style="gap:5px;flex-wrap:wrap"><span class="mu" style="font-size:12px">跳舞段落：</span>${r.segs.map(([a,b])=>`<button class="pill" data-sk="${a}">${sec(a)}–${sec(b)}</button>`).join('')}</div>`:''}
@@ -1582,7 +1622,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
     document.body.appendChild(d);const close=layer(d);d.onclick=e=>{if(e.target===d||e.target.closest('[data-x]'))return close();const b=e.target.closest('[data-sk]');if(b){const v=$('#dnV');v.currentTime=+b.dataset.sk;v.play()}}}
   async function upd(){const r=await api('/api/cloud_upd',undefined,{quiet:1}).catch(()=>null);const e=$('#hUp');if(!r||!e)return;const n=r.r&&r.r.newer;   // 幫手電腦也看得到有沒有新版（簡單就好）
     e.innerHTML=`<span class="mu" style="font-size:12px">☁ V${esc(r.cur)}・${n?'<b style="color:#ffc94d">有新版</b>':'已是最新'}</span> <button class="pill" data-uck>檢查</button>${n?' <button class="pill acc" data-ugo>⬇ 更新</button>':''}`}
-  tb.onclick=async e=>{const b=e.target.closest('[data-pk],[data-ins],[data-go],[data-stop],[data-pl],[data-po],[data-hsave],[data-uck],[data-ugo]');if(!b)return;const D=b.dataset;
+  tb.onclick=async e=>{const b=e.target.closest('[data-pk],[data-ins],[data-go],[data-stop],[data-pl],[data-po],[data-hsave],[data-uck],[data-ugo],[data-feed]');if(!b)return;const D=b.dataset;
     if(D.hsave!=null){const k=$('#hK').value.trim();await post({a:'hsetup',master:$('#hM').value.trim(),name:$('#hN').value.trim(),key:k||null,on:$('#hOn').checked});toast('✔ 存好了');hsig='';return draw()}
     if(D.uck!=null){const r=await api('/api/cloud_upd',{a:'check'});toast(r.newer?'有新版':'已是最新');return upd()}
     if(D.ugo!=null){const r=await api('/api/cloud_upd',{a:'go'});toast(r.message||'');return}
@@ -1590,7 +1630,8 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
     if(D.ins!=null){await post({a:'install'});return draw()}
     if(D.go!=null){await post({a:'start'});return draw()}
     if(D.stop!=null){await post({a:'stop'});return draw()}
-    if(D.pl!=null)return play(ST.rows[+D.pl],true);
+    if(D.pl!=null)return feed(+D.pl);
+    if(D.feed!=null)return feed(0);
     if(D.po!=null)return play(ST.rows[+D.po],false)};
   const r0=await draw();const tick=async()=>{if(!$('#dnTop'))return;const r=await draw();T=setTimeout(tick,r?2000:6000)};T=setTimeout(tick,r0?2000:6000)}
 async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 穩定搬檔：上面這一筆 → 下面傳送清單；每顆硬碟待傳／待收
