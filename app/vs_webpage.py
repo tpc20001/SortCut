@@ -1033,8 +1033,8 @@ const TOOLS=[['重複與相似',[['dupes','🔍','找重複的影片','大小一
   ['整理',[['rand','🎲','隨機抽一部沒看過的','不知道從哪部開始'],['stats','📊','整理成果統計','省了多少空間、每天分級幾部'],['health','🩺','影片庫健康檢查','壞掉、超短、沒畫面的']]],
   ['HotZone',[['hz','🔥','HotZone','搬檔佇列、熱區、索引、硬碟協調員']]],
   ['🆕 新功能',[['report','📈','分級報表','今天／7 天分級、剪輯、省下的空間、14 天長條圖'],['cre','👥','依作者／主播','從檔名猜作者：每個人幾部、分級了多少'],['sched','🕑','背景工作時段','轉檔、預覽圖…只在幾點到幾點做'],['csv','📤','清單匯出 CSV','檔案總管目前的資料夾＋篩選，存成 Excel 表格'],['space','💽','硬碟空間地圖','每顆硬碟 S／A／E／F／未分級 各佔多少、還剩多少'],['empty','🧹','空資料夾清理','找出一個檔都沒有的資料夾，勾選刪掉'],['week','📆','每週回顧','這 7 天分了幾部（跟前 7 天比）、上傳、剪輯、省下的空間'],['unplug','🔌','拔硬碟前看一下','每顆硬碟現在有沒有在讀寫，✅ 才拔'],['bmall','🔖','所有時間書籤','每部影片標的書籤一次列出，一按從那裡開始播'],['spr','⏱','分級衝刺','倒數 10～45 分鐘專心分級，看分了幾部、有沒有破紀錄'],['upb','📋','上傳看板','還沒傳 → 排隊中 → 今天傳好的，一按排進複製'],['upold','🧺','清理上傳資料夾','上傳資料夾裡放很久的複本丟到資源回收筒'],['mon','📅','依月份','每個月幾部、分級了多少，點一下只看那個月'],['pcs','🖥','硬碟在哪台電腦','每顆硬碟的紀錄最後是哪台電腦寫的'],['rule','⚡','規則分級','還沒分級的，用條件一次標好（可預覽、可復原）'],['flow','🚀','建議的新流程','怎麼把這些新功能串起來用（一步一步）'],['find','⌘','快速找','打幾個字找影片、資料夾、功能（跟電腦 Ctrl+K 一樣）'],['fprog','📂','各資料夾分級進度','哪個資料夾還有最多可以審的，點了直接去'],['chk','🩺','新功能自我檢查','資料庫、設定、上傳資料夾有沒有問題']]],
-  ['電腦',[['ai','🧠','AI 找照片','打「聖誕節」「狗狗」就找到照片、以圖搜圖、勾一勾一次分類（電腦自己跑，不上傳）'],['portal','📱','其他手機入口（工作／私人…）','再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['bdcmp','🔁','兩邊比對（舊資料包 vs 硬碟）','左邊一包舊資料（例如百度網盘下載的）、右邊現在的硬碟：只比檔名＋大小，看幾 % 已經有了；右邊有的可以一鍵刪左邊'],['rsplit','🚚','多步搬硬碟（D⇄H）','照順序搬：A 選的 → C、A 剩下 → B、B 原本的 → A；看進度、暫停、搬的時候冷凍'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
-const ADV=['ai','ig','portal','xfer','bdcmp','rsplit'];   // V0.7.17 🧩 進階功能：這幾個＋「🆕 新功能」整組收進一格
+  ['電腦',[['ai','🧠','AI 找照片','打「聖誕節」「狗狗」就找到照片、以圖搜圖、勾一勾一次分類（電腦自己跑，不上傳）'],['dance','💃','跳舞精華','螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）'],['portal','📱','其他手機入口（工作／私人…）','再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['bdcmp','🔁','兩邊比對（舊資料包 vs 硬碟）','左邊一包舊資料（例如百度網盘下載的）、右邊現在的硬碟：只比檔名＋大小，看幾 % 已經有了；右邊有的可以一鍵刪左邊'],['rsplit','🚚','多步搬硬碟（D⇄H）','照順序搬：A 選的 → C、A 剩下 → B、B 原本的 → A；看進度、暫停、搬的時候冷凍'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
+const ADV=['ai','ig','dance','portal','xfer','bdcmp','rsplit'];   // V0.7.17 🧩 進階功能：這幾個＋「🆕 新功能」整組收進一格
 function advKeys(){const K=[...ADV];TOOLS.forEach(([g,L])=>{if(g.startsWith('🆕'))L.forEach(x=>K.push(x[0]))});return K}
 const TLAB={unplug:'unplug_check',bmall:'bookmarks',week:'weekly',spr:'sprint',upb:'copy_to',upold:'copy_to',find:'cmdk',fprog:'folder_prog',rule:'rules',report:'report',cre:'creators',sched:'bg_sched',csv:'list_csv',space:'space_map',empty:'empty_dirs',mon:'months',pcs:'pc_overview'};   // V0.2.53 🆕 工具對應的實驗開關
 function labOn(k){return !!(S.state&&S.state.lab&&S.state.lab[k])}
@@ -1178,7 +1178,7 @@ async function tBdcmp(){const tb=$('#tb'),N=n=>(+n||0).toLocaleString();const B=
   draw()}
 async function tAdv(){const tb=$('#tb');const M={};TOOLS.forEach(g=>g[1].forEach(x=>M[x[0]]=x));   // V0.7.17 🧩 進階功能：一格一格的入口
   const card=k=>{const x=M[k];if(!x)return '';const off=TLAB[k]&&!labOn(TLAB[k]);return `<button class="wsCard" data-tl="${k}"${off?' data-off="1" style="opacity:.55"':''}><i>${x[1]}</i><b>${x[2]}</b><small>${x[3]}${off?'<br>（還沒打開・按一下打開）':''}</small></button>`};
-  const G=[['🧠 AI',['ai']],['📥 照片整理',['ig']],['📱 手機入口',['portal']],['🚛 搬檔與比對',ADV.filter(k=>!['ai','ig','portal'].includes(k))],...TOOLS.filter(g=>g[0].startsWith('🆕')).map(([g,L])=>[g,L.map(x=>x[0])])];
+  const G=[['🧠 AI',['ai']],['📥 照片整理',['ig','dance']],['📱 手機入口',['portal']],['🚛 搬檔與比對',ADV.filter(k=>!['ai','ig','portal'].includes(k))],...TOOLS.filter(g=>g[0].startsWith('🆕')).map(([g,L])=>[g,L.map(x=>x[0])])];
   tb.innerHTML=`<div class="mu" style="margin:2px 0 8px">比較少用、或是新加的功能都在這裡；點一格進去。</div>`+G.map(([g,L])=>`<div class="tgh">${g}</div><div class="wsGrid">${L.map(card).join('')}</div>`).join('');
   tb.onclick=async e=>{const b=e.target.closest('[data-tl]');if(!b)return;const k=b.dataset.tl;if(b.dataset.off){const r=await api('/api/settings',{k:'lab:'+TLAB[k],v:true});if(!r.ok)return toast(r.message||'沒打開');if(S.state&&S.state.lab)S.state.lab[TLAB[k]]=true;toast('🧪 已打開（設定 → 實驗功能 可以關）')}location.hash='tool/'+k};
   cardLive()}
@@ -1537,6 +1537,45 @@ async function tPortal(){const tb=$('#tb');let T=null;   // V0.7.42 📱 其他�
     if(D.ts){toast('設定 Tailscale 中…（第一次可能要 10～30 秒）',30000);const r=await api('/api/portal',{a:'ts',id:D.ts});
       if(r.ok&&r.url){try{await navigator.clipboard.writeText(r.url)}catch(_){}toast('✔ 網址已複製：'+r.url,6000);if(confirm('網址：'+r.url+'\n\n現在用這支手機打開？（打開後可以「加到主畫面」變成一個 App）'))location.href=r.url}else toast('✖ Tailscale 沒設定成功：'+(r.message||''),8000);return}};
   draw();const tick=()=>{if(!$('#ptL'))return;draw();T=setTimeout(tick,5000)};T=setTimeout(tick,5000)}
+async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';   // V0.7.47 💃 跳舞精華：螢幕錄影 → AI 找跳舞 → 剪成只剩跳舞
+  const post=async x=>{const r=await api('/api/dance',x);if(r&&r.message)toast(r.message);return r};const F=p=>U('/api/dance',{a:'f',p});
+  const sec=s=>{s=Math.round(+s||0);return s>=3600?`${Math.floor(s/3600)}:${String(Math.floor(s%3600/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`:`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
+  tb.innerHTML=`<div id="dnTop"></div><div id="dnJob"></div><div id="dnL"></div>`;
+  async function draw(){ST=await api('/api/dance',undefined,{quiet:1}).catch(()=>null);if(!ST||!$('#dnTop'))return false;const c=ST.cfg,I=ST.inst,J=ST.job,Sm=ST.sum;
+    const s1=JSON.stringify([c,ST.installed,I.run]);if(s1!==sig){sig=s1;
+      $('#dnTop').innerHTML=`<div class="mu" style="font-size:12.5px;margin:4px 0">把影片（例如 IG 整理收好的「螢幕錄影」）交給 AI 看：找出<b>跳舞的段落</b>，剪下來接成一支「…_跳舞精華.mp4」。AI 跟 TikLive 用同一套（自己電腦跑、不上傳）。原檔不動。</div>
+      <div style="border:1px solid var(--vline);border-radius:12px;padding:8px;margin:4px 0">
+        <div class="row" style="gap:6px;margin:4px 0"><span style="white-space:nowrap">① 影片在哪：</span><span class="grow mu" style="min-width:0;word-break:break-all;font-size:12.5px">${esc(c.src||'還沒選')}</span><button class="pill" data-pk="src">📁 選</button></div>
+        <div class="row" style="gap:6px;margin:4px 0"><span style="white-space:nowrap">② 精華放哪：</span><span class="grow mu" style="min-width:0;word-break:break-all;font-size:12.5px">${esc(c.out||'還沒選')}</span><button class="pill" data-pk="out">📁 選</button></div>
+        <div class="row" style="gap:8px;margin:6px 0;flex-wrap:wrap"><span>⚡ 效能上限 <b id="dnCapV">${c.cap}%</b></span><input type="range" min="10" max="100" step="10" value="${c.cap}" id="dnCap" class="grow" style="min-width:120px"></div>
+        <div class="mu" style="font-size:11.5px;margin-top:-4px">AI 跑一段、停一段：50%＝一半時間在跑，平常用電腦不卡、可以一直在背景跑</div>
+        <div class="row" style="gap:8px;margin:6px 0;flex-wrap:wrap"><span>🎯 靈敏度 <b id="dnSnV">${(+c.sens).toFixed(1)}</b></span><input type="range" min="0.5" max="2" step="0.1" value="${c.sens}" id="dnSn" class="grow" style="min-width:120px"><span>最短 <input id="dnMin" type="number" min="2" max="120" value="${c.min}" style="width:58px"> 秒</span></div>
+        <label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" id="dnAuto"${c.auto?' checked':''}>全自動：AI 沒裝就自己裝（失敗會重試），有新影片就自己看、自己剪</label>
+        <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${ST.installed?'':`<button class="pill acc" data-ins ${I.run?'disabled':''}>⬇ 安裝 AI（約 400 MB）</button>`}<button class="pill acc" data-go>▶ 開始看</button><button class="pill" data-stop>⏹ 停</button></div></div>`;
+      const cap=$('#dnCap');cap.oninput=()=>$('#dnCapV').textContent=cap.value+'%';cap.onchange=()=>post({a:'setup',cap:+cap.value});
+      const sn=$('#dnSn');sn.oninput=()=>$('#dnSnV').textContent=(+sn.value).toFixed(1);sn.onchange=()=>post({a:'setup',sens:+sn.value});
+      $('#dnMin').onchange=e=>post({a:'setup',min:+e.target.value});$('#dnAuto').onchange=e=>post({a:'setup',auto:e.target.checked})}
+    $('#dnJob').innerHTML=(I.run||I.msg&&!ST.installed?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;margin:4px 0;padding:8px">🤖 ${esc(I.msg||'')}${I.run&&I.pct?`<div class="pg" style="margin-top:5px"><i style="width:${I.pct}%"></i></div>`:''}</div>`:'')
+      +(J.run?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;margin:4px 0;padding:8px">💃 ${N(J.done)}／${N(J.total)}　${esc(J.cur||'')}<div class="mu" style="font-size:12px">${esc(J.msg||'')}${J.paused?'・⏸ 讓電腦喘口氣（效能上限）':''}</div><div class="pg" style="margin-top:5px"><i style="width:${Math.round(+J.pct||0)}%"></i></div></div>`:(J.msg?`<div class="mu" style="margin:4px 0">${esc(J.msg)}</div>`:''))
+      +(Sm.n?`<div class="mu" style="font-size:12.5px;margin:6px 0">共 ${N(Sm.n)} 支（${fmtB(Sm.z)}）・看過 ${N(Sm.done)}・有跳舞 ${N(Sm.dance)}・精華共 ${fmtB(Sm.oz)}</div>`:'');
+    const ic={todo:'⏳ 還沒看',none:'😶 沒找到跳舞',err:'⚠ 出錯',dance:'💃'};
+    $('#dnL').innerHTML=(ST.rows||[]).map((r,i)=>`<div style="border-bottom:1px solid #8883;padding:7px 2px"><div class="row" style="gap:6px"><b class="grow" style="min-width:0;word-break:break-all;font-size:13px">${esc(r.n)}</b>${r.out?`<button class="pill acc" data-pl="${i}">▶ 精華</button>`:''}<button class="pill" data-po="${i}">原片</button></div>
+      <div class="mu" style="font-size:12px">${r.st==='dance'?`💃 ${r.segs.length} 段、共 ${sec(r.dl)}／原本 ${sec(r.dur)}・${fmtB(r.z)} → ${fmtB(r.oz)}`:ic[r.st]}${r.err?'：'+esc(r.err):''}</div></div>`).join('')||(ST.cfg.src?'<div class="mu">這個資料夾沒有影片</div>':'');
+    return J.run||I.run}
+  function play(r,hl){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:9000;background:#000c;display:flex;align-items:center;justify-content:center';
+    d.innerHTML=`<div style="width:min(96vw,900px);max-height:94vh;background:#15171c;border:1px solid #fff2;border-radius:14px;padding:8px;display:flex;flex-direction:column;gap:6px"><div class="row" style="gap:6px"><b class="grow" style="font-size:12px;word-break:break-all">${esc(hl?r.out.split(/[\\/]/).pop():r.n)}</b><button class="pill" data-x>✕</button></div>
+      <video id="dnV" controls playsinline autoplay src="${F(hl?r.out:r.p)}" style="width:100%;max-height:72vh;background:#000;border-radius:8px"></video>
+      ${!hl&&r.segs.length?`<div class="row" style="gap:5px;flex-wrap:wrap"><span class="mu" style="font-size:12px">跳舞段落：</span>${r.segs.map(([a,b])=>`<button class="pill" data-sk="${a}">${sec(a)}–${sec(b)}</button>`).join('')}</div>`:''}
+      ${hl?'<div class="mu" style="font-size:11.5px">精華＝把跳舞的段落接在一起</div>':''}</div>`;
+    document.body.appendChild(d);const close=layer(d);d.onclick=e=>{if(e.target===d||e.target.closest('[data-x]'))return close();const b=e.target.closest('[data-sk]');if(b){const v=$('#dnV');v.currentTime=+b.dataset.sk;v.play()}}}
+  tb.onclick=async e=>{const b=e.target.closest('[data-pk],[data-ins],[data-go],[data-stop],[data-pl],[data-po]');if(!b)return;const D=b.dataset;
+    if(D.pk)return dirSheet(ST.cfg[D.pk],D.pk==='src'?'影片在哪（例如 IG 整理的「螢幕錄影」）':'跳舞精華放哪',async p=>{await post({a:'setup',[D.pk]:p});sig='';draw()});
+    if(D.ins!=null){await post({a:'install'});return draw()}
+    if(D.go!=null){await post({a:'start'});return draw()}
+    if(D.stop!=null){await post({a:'stop'});return draw()}
+    if(D.pl!=null)return play(ST.rows[+D.pl],true);
+    if(D.po!=null)return play(ST.rows[+D.po],false)};
+  const r0=await draw();const tick=async()=>{if(!$('#dnTop'))return;const r=await draw();T=setTimeout(tick,r?2000:6000)};T=setTimeout(tick,r0?2000:6000)}
 async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 穩定搬檔：上面這一筆 → 下面傳送清單；每顆硬碟待傳／待收
   const N=n=>(+n||0).toLocaleString(),sec=s=>{s=Math.round(s||0);return s<60?s+' 秒':s<3600?Math.floor(s/60)+' 分 '+(s%60)+' 秒':rsT(s)};
   const fin=s=>{const d=new Date(Date.now()+s*1000);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
@@ -1866,7 +1905,7 @@ function toolUse(k){try{const U_=LS.get('toolUse',{})||{};const now=Date.now();c
 function topTools(n){const U_=LS.get('toolUse',{})||{},now=Date.now(),M={};TOOLS.forEach(g=>g[1].forEach(x=>M[x[0]]=x));
   return Object.entries(U_).filter(([k])=>M[k]).map(([k,o])=>[k,o.n*Math.pow(.5,(now-o.t)/(14*864e5))]).filter(x=>x[1]>.6).sort((a,b)=>b[1]-a[1]).slice(0,n).map(([k])=>M[k])}
 function viewTool(k){toolUse(k);V().innerHTML=`<div class="tlh"><button class="back" onclick="history.back()">‹</button><b>${toolName(k)}</b>${k==='ops'?'<a class="pill" href="/fc/?go=tool:ops" style="margin-left:auto;text-decoration:none">🧾 整理的操作紀錄 ›</a>':''}</div><div id="tb"></div>`;
-  const fn=({unplug:tUnplug,bmall:tBmAll,week:tWeek,spr:tSpr,upb:tUpB,upold:tUpOld,flow:tFlow,find:tFind,fprog:tFprog,chk:tChk,rule:tRule,report:tReport,cre:tCre,sched:tSched,csv:tCsv,space:tSpace,empty:tEmpty,mon:tMon,pcs:tPcs,learn:tLearn,hz:tHz,dupes:tDupes,sim:tSim,like:tLike,stats:tStats,health:tHealth,conv:tConv,ops:tOps,log:tLog,upd:tUpd,rsplit:tRsplit,bdcmp:tBdcmp,xfer:tXfer,ai:tAi,ig:tIg,portal:tPortal,adv:tAdv,explore:tExplore})[k];if(fn)fn()}
+  const fn=({unplug:tUnplug,bmall:tBmAll,week:tWeek,spr:tSpr,upb:tUpB,upold:tUpOld,flow:tFlow,find:tFind,fprog:tFprog,chk:tChk,rule:tRule,report:tReport,cre:tCre,sched:tSched,csv:tCsv,space:tSpace,empty:tEmpty,mon:tMon,pcs:tPcs,learn:tLearn,hz:tHz,dupes:tDupes,sim:tSim,like:tLike,stats:tStats,health:tHealth,conv:tConv,ops:tOps,log:tLog,upd:tUpd,rsplit:tRsplit,bdcmp:tBdcmp,xfer:tXfer,ai:tAi,ig:tIg,dance:tDance,portal:tPortal,adv:tAdv,explore:tExplore})[k];if(fn)fn()}
 let LG=[];
 function showGroups(G,sim,msg){LG=G;const el=$('#tres');if(!el)return;$('#lmsg')&&($('#lmsg').textContent=msg||'');
   el.innerHTML=G.length?`<div class="row" style="margin:8px 0"><button class="pill wa" onclick="keepBig()">🏷 每組只留最大的：其他標 F</button></div>`+G.map((g,gi)=>`<div class="panel"><div class="mu">第 ${gi+1} 組</div><div class="list">${g.map(x=>`<div class="it" onclick="openFile(${x.id})">

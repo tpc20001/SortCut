@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.46'
+APP_VERSION = '0.7.47'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -8794,7 +8794,7 @@ class NavList(QListWidget):
                                      (8, '使用說明', '📖'), (64, '說明：整理', '📖'), (35, '說明：HotZone', '❓'), (4, 'LOG', '📜'), (63, 'LOG：整理', '📜'), (34, 'LOG：HotZone', '📜')])]
     ADV = [('🧠 AI', [(79, 'AI 找照片', '🧠', '打「聖誕節」「狗狗」就找到照片、以圖搜圖、一次分類（自己電腦跑，不上傳）')]),
            ('📱 手機入口', [(81, '其他手機入口（工作／私人…）', '📱', '再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）')]),
-           ('📥 照片整理', [(80, 'IG 整理', '📥', '各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級')]),
+           ('📥 照片整理', [(80, 'IG 整理', '📥', '各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'), (82, '跳舞精華', '💃', '螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）')]),
            ('🚛 搬檔與比對', [(77, '穩定搬檔', '🚛', '排隊、不卡硬碟：一筆一筆排，同一顆硬碟一次一筆、不同硬碟同時傳'), (76, '兩邊比對', '🔁', '舊資料包 vs 硬碟：幾 % 已經有了、抽查內容、比影片長度'),
                               (73, '多步搬硬碟（D⇄H）', '🚚', '照順序搬：選的 → C、剩下 → B、B 原本的 → A'), (15, '整顆搬到另一顆', '📦', '整顆硬碟搬到另一顆，預覽圖、紀錄跟著走')]),
            ('🧪 新功能', [(16, '新功能工具箱', '🧰', '每個新功能一張卡：亮的一按就用、暗的一按先打開'), (7, '實驗工作區', '🧪', '所有實驗功能的開關')])]   # V0.7.17 🧩 進階功能：新功能不擠在左邊選單
@@ -9393,6 +9393,10 @@ class Main(QMainWindow):
             import vs_portalui as PTU; self.ptp = PTU.PortalPage(self, ENG)
         except Exception: ENG.log.err('📱 其他手機入口頁'); self.ptp = QLabel('📱 其他手機入口載入失敗（LOG 有原因）')
         self.stack.addWidget(self.ptp)                                                    # 第 27 個：📱 其他手機入口（V0.7.42）
+        try:
+            import vs_dancepage as DNP; self.dnp = DNP.DancePage(self, ENG)
+        except Exception: ENG.log.err('💃 跳舞精華頁'); self.dnp = QLabel('💃 跳舞精華載入失敗（LOG 有原因）')
+        self.stack.addWidget(self.dnp)                                                    # 第 28 個：💃 跳舞精華（V0.7.47）
         self.stack.setMinimumWidth(420); self.stat.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.nav.setCurrentRow(0)
         self.b_bg.clicked.connect(lambda: self.nav.setCurrentRow(2)); self.b_hide.clicked.connect(self.to_tray); self.b_perf.toggled.connect(self.perf)
@@ -9456,6 +9460,11 @@ class Main(QMainWindow):
         QTimer.singleShot(60000, lambda: self._cloud_check(False))
         self.cut_ = QTimer(self); self.cut_.timeout.connect(lambda: self._cloud_check(False)); self.cut_.start(6 * 3600 * 1000)
         if not ENG.cfg.get('cloud_auto_746'): ENG.cfg.set('cloud_auto_746', True); ENG.cfg.set('cloud_auto', True)   # V0.7.46 使用者要的：從這版起自動熱更新預設打開（可以在更新頁關掉）
+        def _dn_kick():
+            try:
+                import vs_dance; vs_dance.kick(ENG)
+            except Exception: pass
+        self.dnk_ = QTimer(self); self.dnk_.timeout.connect(_dn_kick); self.dnk_.start(3 * 60 * 1000)   # V0.7.47 💃 跳舞精華全自動：3 分鐘看一次有沒有新影片
         self.cauto_ = QTimer(self); self.cauto_.timeout.connect(lambda: ENG.cfg.get('cloud_auto') is True and self._cloud_check(False)); self.cauto_.start(3 * 60 * 1000)   # V0.7.46 自動熱更新：3 分鐘看一次（原本 30 分鐘）
         self.cover = CoverPage(self); self.outer.addWidget(self.cover); self.outer.addWidget(self.mainw)
         sc = QShortcut(QKeySequence('Ctrl+L'), self); sc.setContext(Qt.ApplicationShortcut); sc.activated.connect(self.show_cover)
@@ -10324,6 +10333,14 @@ class Main(QMainWindow):
         if i in NavList.ADV_PAGES and self.nav.currentRow() != i:
             try: it_ = self.nav._items.get(78); self.nav.blockSignals(True); QListWidget.setCurrentItem(self.nav, it_); self.nav.blockSignals(False); self.nav._page = i
             except Exception: pass
+        if i == 82 and hasattr(self, 'dnp'):                                     # V0.7.47 💃 跳舞精華
+            self.stack.setCurrentIndex(self.stack.indexOf(self.dnp))
+            if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
+            if self._cover_ready: ENG.cfg.set('last_page', int(i))
+            try: self.ptitle.setText('💃 跳舞精華')
+            except Exception: pass
+            if hasattr(self.dnp, 'refresh'): self.dnp.refresh(True)
+            return
         if i == 81 and hasattr(self, 'ptp'):                                     # V0.7.42 📱 其他手機入口
             self.stack.setCurrentIndex(self.stack.indexOf(self.ptp))
             if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)

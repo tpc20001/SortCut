@@ -1,0 +1,343 @@
+"""V0.7.47 💃 跳舞精華：把螢幕錄影（或任何影片資料夾）用 AI 找出跳舞的段落，剪成「只剩跳舞」的精華版.
+
+AI 用 TikLive 同一個元件（tlm_ai：YOLOX 找人＋RTMPose 姿勢＋CLIP＋聲音節拍；DirectML 用顯示卡，不用裝 CUDA）：
+  從 TikLive 的 GitHub Releases（ai-v*）下載 TikLive_AI_V*.zip（約 400 MB）解到 Data\\tlm_ai（失敗自動重試）.
+流程（都在背景、自動）：裝 AI → 一支一支看（結果存 Data\\dance\\<雜湊>.json，看過不再看）→ 找跳舞段落 → ffmpeg 剪下來接成一支 → 放到「精華放哪」.
+效能上限：預設 50%（AI 跑一段、停一段；平常用電腦不卡）.
+原檔不動（之後要不要丟由使用者決定）.
+只用 Python 內建模組.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+REPO = 'tpc20001/TikLive'
+VID = {'.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi', '.ts'}
+NOWIN = 0x08000000 if os.name == 'nt' else 0
+S = sys.__dict__.setdefault('_sortcut_dance', {'inst': {'run': False, 'msg': '', 'pct': 0, 'tries': 0}, 'job': {'run': False, 'stop': False, 'msg': '', 'cur': '', 'pct': 0, 'done': 0, 'total': 0, 'paused': False},
+                                               'lock': threading.Lock()})
+
+
+def _cfg(E):
+    c = dict(E.cfg.get('dance') or {})
+    c.setdefault('src', ''); c.setdefault('out', ''); c.setdefault('cap', 50); c.setdefault('sens', 1.0); c.setdefault('min', 6); c.setdefault('auto', True)
+    return c
+
+
+def setup(E, **kw):
+    c = _cfg(E)
+    for k in ('src', 'out'):
+        if kw.get(k) is not None: c[k] = str(kw[k]).strip().strip('"')
+    if kw.get('cap') is not None: c['cap'] = max(10, min(100, int(kw['cap'])))
+    if kw.get('sens') is not None: c['sens'] = max(0.3, min(3.0, float(kw['sens'])))
+    if kw.get('min') is not None: c['min'] = max(2, min(120, int(kw['min'])))
+    if kw.get('auto') is not None: c['auto'] = bool(kw['auto'])
+    E.cfg.set('dance', c)
+    return {'ok': True}
+
+
+def adir(E): return Path(E.data) / 'tlm_ai'
+
+
+def exe(E):
+    p = adir(E) / 'tlm_ai' / ('tlm_ai.exe' if os.name == 'nt' else 'tlm_ai')
+    return p if p.exists() else None
+
+
+def jdir(E):
+    d = Path(E.data) / 'dance'; d.mkdir(parents=True, exist_ok=True); return d
+
+
+def _key(p):
+    try: st = os.stat(p); return hashlib.sha1(f'{os.path.abspath(p).lower()}|{st.st_size}|{int(st.st_mtime)}'.encode('utf-8', 'replace')).hexdigest()[:20]
+    except Exception: return ''
+
+
+# ---------------------------------------------------------------- 裝 AI（跟 TikLive 同一個元件）
+def install(E, auto=False):
+    I = S['inst']
+    if I['run']: return {'ok': False, 'message': '已經在下載了'}
+    I.update(run=True, msg='找最新版…', pct=0)
+    threading.Thread(target=_install_bg, args=(E,), daemon=True).start()
+    return {'ok': True, 'message': '開始下載 AI 元件（約 400 MB，只要下載一次）'}
+
+
+def _install_bg(E):
+    import urllib.request, zipfile
+    I = S['inst']; d = adir(E); d.mkdir(parents=True, exist_ok=True); zp = d / '_dl.zip'
+    for k in range(3):                                                          # 失敗自動重試 3 次
+        try:
+            hd = {'User-Agent': 'SortCut', 'Accept': 'application/vnd.github+json'}
+            with urllib.request.urlopen(urllib.request.Request(f'https://api.github.com/repos/{REPO}/git/matching-refs/tags/ai-v', headers=hd), timeout=60) as r:
+                TG = [str(x.get('ref', '')).rsplit('/', 1)[-1] for x in json.loads(r.read().decode('utf-8'))]
+            vk = lambda t: tuple(int(x) for x in t[4:].split('.') if x.isdigit()) or (0,)
+            best = None
+            for tg in sorted(TG, key=vk, reverse=True)[:3]:
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(f'https://api.github.com/repos/{REPO}/releases/tags/{tg}', headers=hd), timeout=60) as r: rl = json.loads(r.read().decode('utf-8'))
+                except Exception: continue
+                for a in rl.get('assets') or []:
+                    n = str(a.get('name', ''))
+                    if n.startswith('TikLive_AI_V') and n.endswith('.zip') and (best is None or vk(tg) > best[0]): best = (vk(tg), a['browser_download_url'], int(a.get('size') or 0), tg)
+            if not best: raise RuntimeError('GitHub 上找不到 AI 元件')
+            I['msg'] = f'下載 AI 元件 {best[3]}（{best[2] / 1e6:.0f} MB）'
+            with urllib.request.urlopen(urllib.request.Request(best[1], headers={'User-Agent': 'SortCut'}), timeout=120) as r, open(zp, 'wb') as f:
+                got = 0
+                while True:
+                    b = r.read(1 << 20)
+                    if not b: break
+                    f.write(b); got += len(b); I['pct'] = round(got / max(1, best[2]) * 100, 1)
+            if best[2] and zp.stat().st_size != best[2]: raise RuntimeError('下載不完整')
+            I['msg'] = '解壓縮…'; nd = d / '_new'; shutil.rmtree(nd, ignore_errors=True)
+            with zipfile.ZipFile(zp) as z:
+                for m in z.namelist():
+                    if m.startswith('/') or '..' in m.replace('\\', '/').split('/'): raise RuntimeError('壓縮檔內容怪怪的，不解')
+                z.extractall(nd)
+            old = d / 'tlm_ai'
+            if old.exists():
+                bk = d / f'_old{int(time.time())}'; os.replace(old, bk); shutil.rmtree(bk, ignore_errors=True)
+            os.replace(nd / 'tlm_ai', old); shutil.rmtree(nd, ignore_errors=True)
+            i = info(E)
+            if not i.get('ver'): raise RuntimeError(f"裝好了但打不開：{i.get('err') or '沒有回應'}")
+            I.update(run=False, msg=f"✔ AI 裝好了 V{i['ver']}（{'顯示卡' if 'GPU' in str(i.get('dev')) or 'Dml' in str(i.get('dev')) else str(i.get('dev') or '')}）", pct=100, ok=True)
+            try: E.log.w(f'💃 跳舞精華：AI 元件裝好了 V{i["ver"]}')
+            except Exception: pass
+            try: zp.unlink()
+            except Exception: pass
+            if _cfg(E).get('auto'): start(E)                                    # 裝好就直接開始看（使用者要的：不用再按）
+            return
+        except Exception as ex:
+            I['msg'] = f'沒裝成（第 {k + 1} 次）：{ex}'[:200]
+            try: zp.unlink()
+            except Exception: pass
+            time.sleep(15 * (k + 1))
+    I['run'] = False
+
+
+def info(E):
+    ex = exe(E)
+    if not ex: return {'ok': False}
+    try:
+        r = subprocess.run([str(ex), 'info'], capture_output=True, timeout=180, creationflags=NOWIN)
+        return json.loads((r.stdout or b'{}').decode('utf-8', 'replace').strip().splitlines()[-1])
+    except Exception as ex_: return {'ok': False, 'err': str(ex_)[:200]}
+
+
+# ---------------------------------------------------------------- 找跳舞段落（從 tlm_ai 的結果）
+def segments(R, sens=1.0, min_len=6.0):
+    """回 [(開始, 結束, 分數)]：
+    - 密集段落（dn，每秒 4 張）：1～2 個人、站著、手腳在動（超過這支影片平常的動作量）→ 算在跳
+    - 前後 6 秒一半以上在跳才算；中間斷不到 5 秒的接起來；前後各多留 1.5 秒；至少 min_len 秒
+    - 沒有密集段落時退而用 AI 自己挑的段落（aw：站著或 CLIP 覺得像跳舞）."""
+    sens = max(0.3, min(3.0, float(sens or 1)))
+    dur = float(R.get('dur') or 0)
+    pts = []
+    for w in R.get('dn') or []:
+        for i, t in enumerate(w.get('t') or []):
+            mv = (w.get('mv') or [None])[i] if i < len(w.get('mv') or []) else None
+            ml = (w.get('ml') or [None])[i] if i < len(w.get('ml') or []) else None
+            st = (w.get('st') or [0])[i] if i < len(w.get('st') or []) else 0
+            np_ = (w.get('np') or [0])[i] if i < len(w.get('np') or []) else 0
+            pts.append((float(t), mv, ml, float(st or 0), int(np_ or 0)))
+    out = []
+    if pts:
+        pts.sort()
+        V = sorted(max(x[1] or 0, x[2] or 0) for x in pts if x[1] is not None)
+        q30 = V[int(0.3 * (len(V) - 1))] if V else 0.0                         # 平常（沒在跳）的動作量：取比較安靜的那三成
+        thr = max(0.012, min(q30 * 2.5, 0.03)) / sens                          # 比平常動很多；但動作量本身夠大（整支都在跳）也算
+        act = [(x[0], 1 <= x[4] <= 2 and x[3] >= 0.35 and max(x[1] or 0, x[2] or 0) >= thr) for x in pts]
+        T = [a for a, _ in act]; A = [b for _, b in act]; n = len(T); on = [False] * n; j0 = j1 = cnt = 0
+        for i in range(n):
+            while j1 < n and T[j1] <= T[i] + 3: cnt += A[j1]; j1 += 1
+            while T[j0] < T[i] - 3: cnt -= A[j0]; j0 += 1
+            on[i] = (j1 - j0) >= 4 and cnt / (j1 - j0) >= 0.5
+        segs = []
+        for i in range(n):
+            if not on[i]: continue
+            if segs and T[i] - segs[-1][1] <= 5: segs[-1][1] = T[i]; segs[-1][2] += 1
+            else: segs.append([T[i], T[i], 1])
+        for a, b, k in segs:
+            a = max(0.0, a - 1.5); b = b + 1.5 if not dur else min(dur, b + 1.5)
+            if b - a >= min_len: out.append((round(a, 2), round(b, 2), round(k / max(1.0, (b - a) * 4), 2)))
+    if not out and not pts:
+        for w in R.get('aw') or []:
+            a, b = float(w[0]), float(w[1])
+            if b - a >= min_len: out.append((a, b, 0.5))
+    return out
+
+
+# ---------------------------------------------------------------- 背景工作：一支一支看、剪
+def list_src(E):
+    c = _cfg(E); src = c['src']; L = []
+    if not src or not os.path.isdir(src): return L
+    outn = os.path.normcase(os.path.abspath(c['out'])) if c['out'] else '\0'
+    for r, ds, fs in os.walk(src):
+        ds[:] = [d for d in ds if os.path.normcase(os.path.abspath(os.path.join(r, d))) != outn and not d.startswith(('_', '.'))]
+        for f in fs:
+            if os.path.splitext(f)[1].lower() in VID and not f.endswith('_跳舞精華.mp4'): L.append(os.path.join(r, f))
+    L.sort()
+    return L
+
+
+def _res_path(E, p): k = _key(p); return jdir(E) / f'{k}.json' if k else None
+
+
+def _out_path(E, p):
+    c = _cfg(E); src = c['src']; rel = os.path.relpath(os.path.dirname(p), src) if src else ''
+    return os.path.join(c['out'], rel if rel != '.' else '', os.path.splitext(os.path.basename(p))[0] + '_跳舞精華.mp4')
+
+
+def start(E):
+    c = _cfg(E); J = S['job']
+    if not exe(E): return install(E, True)
+    if not c['src'] or not os.path.isdir(c['src']): return {'ok': False, 'message': '先選「影片在哪」'}
+    if not c['out']: return {'ok': False, 'message': '先選「精華放哪」'}
+    with S['lock']:
+        if J['run']: return {'ok': False, 'message': '已經在跑'}
+        J.update(run=True, stop=False, msg='開始…', cur='', pct=0, done=0, total=0, paused=False)
+    threading.Thread(target=_job_bg, args=(E,), daemon=True).start()
+    return {'ok': True}
+
+
+def stop(E): S['job']['stop'] = True; return {'ok': True}
+
+
+def _ctl(path, o):
+    try: tp = Path(str(path) + '.w'); tp.write_text(json.dumps(o), encoding='utf-8'); os.replace(tp, path)
+    except Exception: pass
+
+
+def _scan(E, p, J):
+    """叫 tlm_ai 看一支；效能上限＝跑一段、停一段（例如 50%：跑 6 秒停 6 秒）."""
+    d = jdir(E); k = os.urandom(5).hex(); out = d / f'_{k}.json'; ctl = d / f'_{k}.ctl'; prog = d / f'_{k}.prog'
+    cmd = [str(exe(E)), 'scan', '--ff', str(E.ff), '--src', p, '--out', str(out), '--ctl', str(ctl), '--prog', str(prog), '--auto-win', '--auto-max', '600']
+    kw = {'creationflags': NOWIN | (0x00004000 if os.name == 'nt' else 0)}     # BELOW_NORMAL：比平常用的程式低一點
+    pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, **kw)
+    t0 = time.time(); per = 12.0
+    try:
+        while pr.poll() is None:
+            cap = max(10, min(100, int(_cfg(E).get('cap') or 50)))
+            ph = (time.time() - t0) % per; pause = cap < 100 and ph >= per * cap / 100.0
+            J['paused'] = pause; _ctl(ctl, {'pause': pause, 'cancel': bool(J['stop'])})
+            try:
+                g = json.loads(prog.read_text(encoding='utf-8')); J['pct'] = float(g.get('pct') or 0); J['msg'] = f"AI {g.get('stage', '')} {round(J['pct'])}%"
+            except Exception: pass
+            if J['stop']: _ctl(ctl, {'cancel': True})
+            if time.time() - t0 > 6 * 3600: pr.kill(); raise RuntimeError('看太久（6 小時）')
+            time.sleep(1)
+        if pr.returncode != 0:
+            er = (pr.stderr.read() or b'').decode('utf-8', 'replace')[-300:] if pr.stderr else ''
+            raise RuntimeError(f'AI 沒跑完（{pr.returncode}）{er}')
+        return json.loads(out.read_text(encoding='utf-8'))
+    finally:
+        for f in (out, ctl, prog, Path(str(ctl) + '.w')):
+            try: f.unlink()
+            except Exception: pass
+
+
+def _cut(E, p, segs, dst):
+    """每段用 stream copy 剪下來（不重新壓，很快、畫質不變），再接成一支."""
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    tmp = Path(dst + '.parts'); shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
+    try:
+        L = []
+        for i, (a, b, _s) in enumerate(segs):
+            f = tmp / f'{i:03d}.mp4'
+            r = subprocess.run([E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-ss', f'{a:.2f}', '-i', p, '-t', f'{b - a:.2f}', '-map', '0:v:0', '-map', '0:a?', '-c', 'copy',
+                                '-avoid_negative_ts', 'make_zero', str(f)], capture_output=True, timeout=1800, creationflags=NOWIN)
+            if r.returncode == 0 and f.exists() and f.stat().st_size > 0: L.append(f)
+        if not L: raise RuntimeError('剪不出來')
+        lst = tmp / 'list.txt'; lst.write_text(''.join(f"file '{x.as_posix()}'\n" for x in L), encoding='utf-8')
+        part = dst + '.part.mp4'
+        r = subprocess.run([E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lst), '-c', 'copy', '-movflags', '+faststart', part],
+                           capture_output=True, timeout=3600, creationflags=NOWIN)
+        if r.returncode != 0 or not os.path.exists(part): raise RuntimeError('接不起來：' + (r.stderr or b'').decode('utf-8', 'replace')[-200:])
+        os.replace(part, dst)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _job_bg(E):
+    J = S['job']; c = _cfg(E)
+    try:
+        L = list_src(E); J['total'] = len(L)
+        for p in L:
+            if J['stop']: break
+            J['cur'] = os.path.basename(p); J['pct'] = 0
+            rp = _res_path(E, p)
+            if not rp: J['done'] += 1; continue
+            R = None
+            if rp.exists():
+                try: R = json.loads(rp.read_text(encoding='utf-8'))
+                except Exception: R = None
+            if R is None:
+                try:
+                    R = _scan(E, p, J); R['_src'] = p; R['_t'] = time.time()
+                except SystemExit: break
+                except Exception as ex:
+                    R = {'_src': p, '_err': str(ex)[:300], '_t': time.time()}
+                if J['stop']: break
+            c = _cfg(E)
+            if not R.get('_err'):
+                sg = segments(R, c['sens'], c['min']); R['_segs'] = sg
+                dst = _out_path(E, p); R['_out'] = dst if sg else ''
+                if sg and not os.path.exists(dst):
+                    J['msg'] = f'剪 {len(sg)} 段'
+                    try: _cut(E, p, sg, dst)
+                    except Exception as ex: R['_cut_err'] = str(ex)[:300]; R['_out'] = ''
+            try: rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
+            except Exception: pass
+            J['done'] += 1
+        J['msg'] = '已停止' if J['stop'] else f"✔ 看完 {J['done']} 支"
+    except Exception as ex:
+        J['msg'] = f'出錯：{ex}'[:200]
+    finally:
+        J['run'] = False; J['cur'] = ''; J['paused'] = False
+
+
+def results(E):
+    """每支影片：看了沒、幾段跳舞、多長、精華檔在哪."""
+    out = []
+    for p in list_src(E):
+        rp = _res_path(E, p); R = None
+        if rp and rp.exists():
+            try: R = json.loads(rp.read_text(encoding='utf-8'))
+            except Exception: R = None
+        sg = (R or {}).get('_segs') or []
+        try: z = os.path.getsize(p)
+        except Exception: z = 0
+        o = (R or {}).get('_out') or ''
+        out.append({'p': p, 'n': os.path.basename(p), 'z': z, 'st': 'todo' if R is None else ('err' if R.get('_err') or R.get('_cut_err') else ('dance' if sg else 'none')),
+                    'err': (R or {}).get('_err') or (R or {}).get('_cut_err') or '', 'dur': (R or {}).get('dur') or 0, 'segs': sg, 'dl': round(sum(b - a for a, b, _ in sg), 1),
+                    'out': o if o and os.path.exists(o) else '', 'oz': os.path.getsize(o) if o and os.path.exists(o) else 0})
+    return out
+
+
+def state(E):
+    c = _cfg(E); I = S['inst']; J = S['job']
+    R = results(E) if c['src'] else []
+    return {'ok': True, 'cfg': c, 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
+            'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
+
+
+def kick(E):
+    """程式開著每幾分鐘叫一次：設定好了、AI 裝好了、有還沒看的 → 自己開始（使用者要的：全自動）."""
+    c = _cfg(E)
+    if not c.get('auto') or not c['src'] or not c['out'] or S['job']['run'] or S['inst']['run']: return
+    if not exe(E): install(E, True); return
+    if any(not (_res_path(E, p) or Path('/nonexist')).exists() for p in list_src(E)): start(E)
+
+
+def file_ok(E, p):
+    """手機播放：只給設定裡兩個資料夾底下的影片."""
+    c = _cfg(E); p = os.path.abspath(p or '')
+    for root in (c['src'], c['out']):
+        if root and os.path.normcase(p).startswith(os.path.normcase(os.path.abspath(root)) + os.sep) and os.path.isfile(p): return p
+    return None

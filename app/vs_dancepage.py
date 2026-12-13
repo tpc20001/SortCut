@@ -1,0 +1,79 @@
+"""💃 跳舞精華：電腦版畫面（V0.7.47）. 做事都在 vs_dance（手機同一套）."""
+import os
+
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QSlider, QCheckBox, QTableWidget, QTableWidgetItem,
+                               QHeaderView, QAbstractItemView, QProgressBar, QDoubleSpinBox, QSpinBox)
+
+import vs_dance as DN
+
+
+def _fb(b):
+    b = float(b or 0)
+    for u in ('B', 'KB', 'MB', 'GB', 'TB'):
+        if b < 1024 or u == 'TB': return f'{b:.0f} {u}' if u == 'B' else f'{b:.1f} {u}'
+        b /= 1024
+
+
+def _sec(s):
+    s = int(round(float(s or 0))); return f'{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}' if s >= 3600 else f'{s // 60}:{s % 60:02d}'
+
+
+class DancePage(QWidget):
+    def __init__(self, win, eng):
+        super().__init__(); self.win = win; self.E = eng; self._sig = None; self._rows = []
+        v = QVBoxLayout(self); v.setContentsMargins(10, 10, 10, 10)
+        t = QLabel('💃 跳舞精華'); t.setStyleSheet('font-size:20px;font-weight:700;color:#ff7eb6'); v.addWidget(t)
+        n = QLabel('把影片（例如 IG 整理收好的「螢幕錄影」）交給 AI 看：找出跳舞的段落，剪下來接成一支「…_跳舞精華.mp4」。AI 跟 TikLive 用同一套（自己電腦跑、不上傳）。原檔不動。')
+        n.setWordWrap(True); v.addWidget(n)
+        c = DN._cfg(eng)
+        r = QHBoxLayout(); r.addWidget(QLabel('① 影片在哪：')); self.l_src = QLabel(c['src'] or '還沒選'); self.l_src.setWordWrap(True); r.addWidget(self.l_src, 1)
+        b = QPushButton('📁 選…'); b.clicked.connect(lambda: self._pick('src')); r.addWidget(b); v.addLayout(r)
+        r = QHBoxLayout(); r.addWidget(QLabel('② 精華放哪：')); self.l_out = QLabel(c['out'] or '還沒選'); self.l_out.setWordWrap(True); r.addWidget(self.l_out, 1)
+        b = QPushButton('📁 選…'); b.clicked.connect(lambda: self._pick('out')); r.addWidget(b); v.addLayout(r)
+        r = QHBoxLayout(); r.addWidget(QLabel('⚡ 效能上限')); self.cap = QSlider(Qt.Horizontal); self.cap.setRange(1, 10); self.cap.setValue(int(c['cap']) // 10)
+        self.l_cap = QLabel(f"{c['cap']}%"); self.cap.valueChanged.connect(lambda x: (self.l_cap.setText(f'{x * 10}%'), DN.setup(self.E, cap=x * 10))); r.addWidget(self.cap, 1); r.addWidget(self.l_cap)
+        r.addWidget(QLabel('　🎯 靈敏度')); self.sn = QDoubleSpinBox(); self.sn.setRange(0.5, 2.0); self.sn.setSingleStep(0.1); self.sn.setValue(float(c['sens'])); self.sn.valueChanged.connect(lambda x: DN.setup(self.E, sens=x)); r.addWidget(self.sn)
+        r.addWidget(QLabel('　最短')); self.mn = QSpinBox(); self.mn.setRange(2, 120); self.mn.setValue(int(c['min'])); self.mn.setSuffix(' 秒'); self.mn.valueChanged.connect(lambda x: DN.setup(self.E, min=x)); r.addWidget(self.mn); v.addLayout(r)
+        h = QLabel('效能上限：AI 跑一段、停一段（50%＝一半時間在跑），平常用電腦不卡、可以一直在背景跑'); h.setStyleSheet('color:#8a96a8'); v.addWidget(h)
+        r = QHBoxLayout(); self.c_auto = QCheckBox('全自動：AI 沒裝就自己裝（失敗會重試），有新影片就自己看、自己剪'); self.c_auto.setChecked(bool(c['auto'])); self.c_auto.toggled.connect(lambda x: DN.setup(self.E, auto=x)); r.addWidget(self.c_auto, 1)
+        self.b_ins = QPushButton('⬇ 安裝 AI（約 400 MB）'); self.b_ins.clicked.connect(lambda: self._say(DN.install(self.E))); r.addWidget(self.b_ins)
+        b = QPushButton('▶ 開始看'); b.clicked.connect(lambda: self._say(DN.start(self.E))); r.addWidget(b)
+        b = QPushButton('⏹ 停'); b.clicked.connect(lambda: DN.stop(self.E)); r.addWidget(b); v.addLayout(r)
+        self.msg = QLabel(''); self.msg.setWordWrap(True); v.addWidget(self.msg); self.pg = QProgressBar(); self.pg.setVisible(False); v.addWidget(self.pg)
+        self.tb = QTableWidget(0, 4); self.tb.setHorizontalHeaderLabels(['影片', '結果', '大小', '']); self.tb.verticalHeader().setVisible(False)
+        self.tb.setEditTriggers(QAbstractItemView.NoEditTriggers); self.tb.setSelectionBehavior(QAbstractItemView.SelectRows); self.tb.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.tb.cellDoubleClicked.connect(self._open); self.tb.setToolTip('雙擊：有精華就播精華，沒有就播原片'); v.addWidget(self.tb, 1)
+        self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(2000); self.refresh(True)
+
+    def _say(self, r):
+        if r.get('message'): self.win.msg(r['message'])
+        self.refresh(True)
+
+    def _pick(self, k):
+        p = QFileDialog.getExistingDirectory(self, '影片在哪' if k == 'src' else '精華放哪', DN._cfg(self.E)[k] or '')
+        if p: DN.setup(self.E, **{k: os.path.normpath(p)}); (self.l_src if k == 'src' else self.l_out).setText(os.path.normpath(p)); self.refresh(True)
+
+    def _open(self, i, _j):
+        if 0 <= i < len(self._rows):
+            r = self._rows[i]; QDesktopServices.openUrl(QUrl.fromLocalFile(r['out'] or r['p']))
+
+    def refresh(self, force=False):
+        if not self.isVisible() and not force: return
+        S = DN.state(self.E); I, J, Sm = S['inst'], S['job'], S['sum']
+        self.b_ins.setVisible(not S['installed']); self.b_ins.setEnabled(not I['run'])
+        m = []
+        if I['run'] or (I['msg'] and not S['installed']): m.append('🤖 ' + (I['msg'] or ''))
+        if J['run']: m.append(f"💃 {J['done']:,}／{J['total']:,}　{J['cur']}　{J['msg']}" + ('・⏸ 讓電腦喘口氣' if J['paused'] else ''))
+        elif J['msg']: m.append(J['msg'])
+        if Sm['n']: m.append(f"共 {Sm['n']:,} 支（{_fb(Sm['z'])}）・看過 {Sm['done']:,}・有跳舞 {Sm['dance']:,}・精華共 {_fb(Sm['oz'])}")
+        self.msg.setText('\n'.join(m))
+        self.pg.setVisible(bool(I['run'] or J['run'])); self.pg.setValue(int(I['pct'] if I['run'] else J['pct'] or 0))
+        sig = str([(r['p'], r['st'], r['oz']) for r in S['rows']])
+        if sig == self._sig and not force: return
+        self._sig = sig; self._rows = S['rows']; self.tb.setRowCount(len(self._rows))
+        ic = {'todo': '⏳ 還沒看', 'none': '😶 沒找到跳舞', 'err': '⚠ 出錯', 'dance': ''}
+        for i, r in enumerate(self._rows):
+            res = (f"💃 {len(r['segs'])} 段、共 {_sec(r['dl'])}／原本 {_sec(r['dur'])}" if r['st'] == 'dance' else ic[r['st']]) + (f"：{r['err']}" if r['err'] else '')
+            for j, x in enumerate([r['n'], res, f"{_fb(r['z'])}" + (f" → {_fb(r['oz'])}" if r['oz'] else ''), '▶ 精華' if r['out'] else '']): self.tb.setItem(i, j, QTableWidgetItem(x))

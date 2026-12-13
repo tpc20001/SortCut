@@ -682,6 +682,31 @@ class WebServer:
         if a == 'ctl': return jresp(XF.ctl(E, d.get('id'), d.get('op')))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
 
+    def api_dance(self, req):
+        """V0.7.47 💃 跳舞精華：GET state|f（播影片，支援 Range）；POST setup|install|start|stop."""
+        import vs_dance as DN
+        E = self.E()
+        if req.method == 'GET':
+            if req.q('a') == 'f':
+                p = DN.file_ok(E, req.q('p', ''))
+                if not p: return Resp(404, b'', 'text/plain')
+                total = os.path.getsize(p); a_, b_ = 0, total - 1; code = 200
+                m = re.match(r'bytes=(\d*)-(\d*)', req.headers.get('range') or '')
+                if m:
+                    if m.group(1): a_ = int(m.group(1)); b_ = int(m.group(2)) if m.group(2) else total - 1
+                    elif m.group(2): a_ = max(0, total - int(m.group(2)))
+                    b_ = min(b_, total - 1)
+                    if a_ > b_: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
+                    code = 206
+                return Resp(code, b'', CT.get(Path(p).suffix.lower()) or 'video/mp4', {'Cache-Control': 'private, max-age=3600'}, file=(p, a_, b_, total))
+            return jresp(DN.state(E))
+        d = req.json() or {}; a = d.get('a')
+        if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto')))
+        if a == 'install': return jresp(DN.install(E))
+        if a == 'start': return jresp(DN.start(E))
+        if a == 'stop': return jresp(DN.stop(E))
+        return jresp({'ok': False, 'message': '不懂'})
+
     def api_portal(self, req):
         """V0.7.42 📱 其他手機入口：GET 清單；POST add|edit|rm|ts."""
         import vs_portal as PT
