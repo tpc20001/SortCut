@@ -38,6 +38,7 @@ class IgPage(QWidget):
         r = QHBoxLayout(); r.addWidget(QLabel('③ 要找什麼：')); self.kcb = {}
         for k, t in (('ig', '📥 IG 下載'), ('rec', '📱 螢幕錄影'), ('shot', '📸 螢幕截圖')):
             c = QCheckBox(t); c.setChecked(k in (IG.state(self.E).get('kinds') or [])); r.addWidget(c); self.kcb[k] = c
+        self.c_skip = QCheckBox('排除已分類'); self.c_skip.setToolTip('目的地裡已經整理好的不再掃；取消＝再掃一次、重新提出來'); self.c_skip.setChecked(IG.state(self.E).get('skip_done', True) is not False); r.insertWidget(r.count() - 0, self.c_skip)
         c.setToolTip('螢幕錄影＝檔名有 screen record、recorder、RPReplay、錄屏…的影片；螢幕截圖＝檔名有 screenshot、截圖…的圖片'); r.addStretch(1); sv.addLayout(r)
         r = QHBoxLayout(); self.b_scan = QPushButton('🔍 ④ 掃描（先看會怎麼搬，還不會動）'); self.b_scan.clicked.connect(self._scan); r.addWidget(self.b_scan)
         self.b_run = QPushButton('📥 開始整理（直接移動）'); self.b_run.clicked.connect(self._run); self.b_run.setEnabled(False); r.addWidget(self.b_run)
@@ -82,7 +83,7 @@ class IgPage(QWidget):
         if p: self.dest.setText(os.path.normpath(p)); self._save()
 
     def _save(self):
-        r = IG.setup(self.E, self.dest.text(), [c.property('p') for c in self.cbs if c.isChecked()], [k for k, c in self.kcb.items() if c.isChecked()])
+        r = IG.setup(self.E, self.dest.text(), [c.property('p') for c in self.cbs if c.isChecked()], [k for k, c in self.kcb.items() if c.isChecked()], self.c_skip.isChecked())
         if not r.get('ok'): QMessageBox.warning(self, 'IG 整理', r.get('message', ''))
         else: self._load(True)
         return r.get('ok')

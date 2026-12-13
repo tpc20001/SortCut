@@ -124,7 +124,7 @@ def target(dest, P):
 # ---------------------------------------------------------------- 設定
 def _cfg(E):
     c = dict(E.cfg.get('ig') or {})
-    c.setdefault('kinds', ['ig', 'rec', 'shot']); c.setdefault('dest', ''); c.setdefault('roots', []); c.setdefault('lv', {}); c.setdefault('lvname', {}); c.setdefault('cover', {})
+    c.setdefault('kinds', ['ig', 'rec', 'shot']); c.setdefault('skip_done', True); c.setdefault('dest', ''); c.setdefault('roots', []); c.setdefault('lv', {}); c.setdefault('lvname', {}); c.setdefault('cover', {})
     return c
 
 
@@ -178,8 +178,9 @@ def mkdir(E, path, name):
     except Exception as ex: return {'ok': False, 'message': str(ex)}
 
 
-def setup(E, dest=None, roots=None, kinds=None):
+def setup(E, dest=None, roots=None, kinds=None, skip_done=None):
     c = _cfg(E)
+    if skip_done is not None: c['skip_done'] = bool(skip_done)
     if kinds is not None: c['kinds'] = [k for k in kinds if k in ('ig', 'rec', 'shot')] or ['ig']
     if dest is not None:
         dest = (dest or '').strip().strip('"')
@@ -263,7 +264,7 @@ def _scan_bg(E, c):
     try:
         L = []
         tops = [t for r in c['roots'] for t in _roots_of(r)]
-        tops.append(dest)                                                   # 目的地本身也掃（以前整理過但放錯年份、或手動丟進來的）
+        if not c.get('skip_done', True): tops.append(dest)                 # V0.7.56 預設不掃已經分類好的（目的地）；取消「排除已分類」才再掃一次
         seen = set()
         for t in tops:
             for P in _walk(t, dn if os.path.normcase(os.path.abspath(t)) != dn else '\0', J):
@@ -471,7 +472,7 @@ def state(E):
     J = {k: JOB[k] for k in ('run', 'stage', 'msg', 'done', 'total', 'found', 'cur', 'res')}
     d = os.path.join(c['dest'], LOGD) if c['dest'] else ''
     J['can_undo'] = bool(d and os.path.isdir(d) and any(x.endswith('.csv') for x in os.listdir(d)))
-    return {'ok': True, 'dest': c['dest'], 'roots': c['roots'], 'kinds': c['kinds'], 'job': J, 'levels': levels(E), 'has_plan': bool(JOB.get('plan'))}
+    return {'ok': True, 'dest': c['dest'], 'roots': c['roots'], 'kinds': c['kinds'], 'skip_done': c['skip_done'], 'job': J, 'levels': levels(E), 'has_plan': bool(JOB.get('plan'))}
 
 
 # ---------------------------------------------------------------- 瀏覽（小卡、年份、檔案）
