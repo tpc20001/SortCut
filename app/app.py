@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.51'
+APP_VERSION = '0.7.52'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -10810,6 +10810,12 @@ def _install_guards(app):
                 elif gap >= 20 and dumped == 1:
                     fr = sys._current_frames().get(threading.main_thread().ident)
                     _eng_log(f'⚠ 畫面還是卡住（{gap:.0f} 秒）：\n' + (''.join(traceback.format_stack(fr)[-14:]) if fr else ''), 'ui_freeze_log.txt'); dumped = 2
+                elif gap >= 180 and dumped == 2 and not SELFTEST:                # V0.7.52 卡死 3 分鐘：自己結束，交給看門狗重開（使用者要的：卡住要自己重開）
+                    fr = sys._current_frames().get(threading.main_thread().ident)
+                    _eng_log(f'⛔ 畫面卡死 {gap:.0f} 秒：自動結束、由看門狗重開\n' + (''.join(traceback.format_stack(fr)[-14:]) if fr else ''), 'ui_freeze_log.txt')
+                    try: _eng_log(f'⛔ 畫面卡死 {gap:.0f} 秒：自動結束、由看門狗重開', 'update_log.txt')
+                    except Exception: pass
+                    os._exit(3)
                 elif gap < 1 and dumped:
                     dumped = 0
             except Exception: pass
