@@ -138,7 +138,7 @@ class IgPage(QWidget):
         self.pg.setVisible(J['run'] and J['stage'] != 'scan')
         if J['run'] and J['total']: self.pg.setMaximum(J['total']); self.pg.setValue(J['done'])
         if J['run']:
-            self.msg.setText(f"🔍 掃描中：看過 {J['done']:,} 個檔、找到 {J['found']:,} 個 IG 檔　{J['cur']}" if J['stage'] == 'scan' else f"{'↩ 復原中' if J['stage'] == 'undo' else '📥 整理中'} {J['done']:,}／{J['total']:,}　{J['cur']}")
+            self.msg.setText(f"🔍 掃描中：看過 {J['done']:,} 個檔、找到 {J['found']:,} 個要整理的檔　{J['cur']}" if J['stage'] == 'scan' else f"{'↩ 復原中' if J['stage'] == 'undo' else '📥 整理中'} {J['done']:,}／{J['total']:,}　{J['cur']}")
         elif S['has_plan']:
             p = IG.plan_view(self.E)['plan']
             self.msg.setText(f"🔍 掃完了：{p['n_acc']:,} 個帳號・要整理 {p['n_mv']:,} 個檔（{_fb(p['b_mv'])}）・重複 {p['n_dup']:,} 個（同一篇同一張、大小一樣；放進 _重複，不刪）・已經放好 {p['stay']:,} 個\n"
