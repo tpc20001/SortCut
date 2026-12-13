@@ -123,7 +123,9 @@ def _install_bg(E):
     I['run'] = False
 
 
-FF_URL = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-gpl-7.1.zip'
+FF_URLS = ['https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip',   # V0.7.58 這個名字一直都在（原本寫死 7.1 版，已經被下架）
+           'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-8.1.zip',
+           'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-win64-gpl-9.0.zip']
 
 
 def ensure_ff(E):
@@ -134,7 +136,12 @@ def ensure_ff(E):
     I = S['inst']; d = Path(E.root) / 'ffmpeg'; d.mkdir(parents=True, exist_ok=True); zp = d / '_ff.zip'
     try:
         I['msg'] = '這台沒有 FFmpeg，下載中（約 150 MB）…'
-        with urllib.request.urlopen(urllib.request.Request(FF_URL, headers={'User-Agent': 'SortCut'}), timeout=120) as r, open(zp, 'wb') as f:
+        r = None; last = ''
+        for u in FF_URLS:
+            try: r = urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'SortCut'}), timeout=120); break
+            except Exception as ex: last = str(ex)
+        if r is None: raise RuntimeError(f'GitHub 上的 FFmpeg 都下載不到（{last}）')
+        with r, open(zp, 'wb') as f:
             tot = int(r.headers.get('Content-Length') or 0); got = 0
             while True:
                 b = r.read(1 << 20)
