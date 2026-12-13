@@ -726,7 +726,7 @@ class WebServer:
             if a == 'files': return jresp(IG.files(E, req.q('u', '')))
             return jresp(IG.state(E))
         d = req.json() or {}; a = d.get('a')
-        if a == 'setup': return jresp(IG.setup(E, d.get('dest'), d.get('roots')))
+        if a == 'setup': return jresp(IG.setup(E, d.get('dest'), d.get('roots'), d.get('kinds')))
         if a == 'scan': return jresp(IG.scan(E))
         if a == 'run': return jresp(IG.run(E))
         if a == 'undo': return jresp(IG.undo(E))

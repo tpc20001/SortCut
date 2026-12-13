@@ -33,7 +33,11 @@ class IgPage(QWidget):
         b = QPushButton('選…'); b.clicked.connect(self._pick); r.addWidget(b)
         b = QPushButton('存'); b.clicked.connect(self._save); r.addWidget(b); sv.addLayout(r)
         self.drv = QHBoxLayout(); self.drv.addWidget(QLabel('② 要掃哪幾顆：')); self.cbs = []; sv.addLayout(self.drv)
-        r = QHBoxLayout(); self.b_scan = QPushButton('🔍 ③ 掃描（先看會怎麼搬，還不會動）'); self.b_scan.clicked.connect(self._scan); r.addWidget(self.b_scan)
+        r = QHBoxLayout(); r.addWidget(QLabel('③ 要找什麼：')); self.kcb = {}
+        for k, t in (('ig', '📥 IG 下載'), ('rec', '📱 螢幕錄影'), ('shot', '📸 螢幕截圖')):
+            c = QCheckBox(t); c.setChecked(k in (IG.state(self.E).get('kinds') or [])); r.addWidget(c); self.kcb[k] = c
+        c.setToolTip('螢幕錄影＝檔名有 screen record、recorder、RPReplay、錄屏…的影片；螢幕截圖＝檔名有 screenshot、截圖…的圖片'); r.addStretch(1); sv.addLayout(r)
+        r = QHBoxLayout(); self.b_scan = QPushButton('🔍 ④ 掃描（先看會怎麼搬，還不會動）'); self.b_scan.clicked.connect(self._scan); r.addWidget(self.b_scan)
         self.b_run = QPushButton('📥 開始整理（直接移動）'); self.b_run.clicked.connect(self._run); self.b_run.setEnabled(False); r.addWidget(self.b_run)
         self.b_dup = QPushButton('🔍 看重複的（左右對比）'); self.b_dup.clicked.connect(self._dups); self.b_dup.setEnabled(False); r.addWidget(self.b_dup)
         self.b_undo = QPushButton('↩ 復原上一次'); self.b_undo.clicked.connect(self._undo); r.addWidget(self.b_undo)
@@ -71,7 +75,7 @@ class IgPage(QWidget):
         if p: self.dest.setText(os.path.normpath(p)); self._save()
 
     def _save(self):
-        r = IG.setup(self.E, self.dest.text(), [c.property('p') for c in self.cbs if c.isChecked()])
+        r = IG.setup(self.E, self.dest.text(), [c.property('p') for c in self.cbs if c.isChecked()], [k for k, c in self.kcb.items() if c.isChecked()])
         if not r.get('ok'): QMessageBox.warning(self, 'IG 整理', r.get('message', ''))
         else: self._load(True)
         return r.get('ok')

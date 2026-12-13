@@ -81,7 +81,38 @@ def parse(name):
     return None
 
 
+# ---------------------------------------------------------------- V0.7.45 手機螢幕錄影、螢幕截圖（跟 IG 一起收，各一個資料夾、分年份）
+SCR = {'rec': '螢幕錄影', 'shot': '螢幕截圖'}
+R_REC = re.compile(r'screen[\s_.-]*rec|rec(?:ord)?[\s_.-]*screen|screenrecord|recorder|rpreplay|screen[\s_.-]*capture|螢幕錄|屏幕录|录屏|錄屏|螢幕錄製|屏幕錄', re.I)
+R_SHOT = re.compile(r'screen[\s_.-]*shot|screenshot|螢幕截圖|螢幕擷取|屏幕截图|截圖|截图|截屏', re.I)
+R_DT = re.compile(r'(20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[\s_T-]*(?:at[\s_]*)?([01]\d|2[0-3])[.:_-]?([0-5]\d)[.:_-]?([0-5]\d))?')
+R_OURS = re.compile(r'^(\d{4})-(\d{2})-(\d{2}) (\d{2})\.(\d{2})\.(\d{2}) ')
+
+
+def parse_screen(name, mt=0):
+    """螢幕錄影（影片）／螢幕截圖（圖片）→ {u 資料夾名, ts, nn 新檔名, scr}；時間：檔名裡的日期時間 → iPhone RPReplay 的秒數 → 檔案時間."""
+    ext = os.path.splitext(name)[1].lower()
+    if ext in VID and R_REC.search(name): k = 'rec'
+    elif ext in IMG and R_SHOT.search(name): k = 'shot'
+    else: return None
+    m = R_OURS.match(name); ts = None
+    if m:
+        try: ts = time.mktime(tuple(int(x) for x in m.groups()) + (0, 0, -1))
+        except Exception: ts = None
+        if ts: return {'u': SCR[k], 'code': name.lower(), 'i': 0, 'ts': ts, 'ext': ext, 'fmt': 'S', 'scr': k, 'nn': name}
+    m = R_DT.search(name)
+    if m:
+        try: ts = time.mktime((int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4) or 12), int(m.group(5) or 0), int(m.group(6) or 0), 0, 0, -1))
+        except Exception: ts = None
+    if not ts:
+        m = re.search(r'(1[4-9]\d{8})', name)                                  # iPhone：RPReplay_Final1699171234
+        if m and _sane(int(m.group(1))): ts = float(m.group(1))
+    ts = ts or mt or time.time()
+    return {'u': SCR[k], 'code': name.lower(), 'i': 0, 'ts': ts, 'ext': ext, 'fmt': 'S', 'scr': k, 'nn': time.strftime('%Y-%m-%d %H.%M.%S ', time.localtime(ts)) + name}
+
+
 def new_name(P):
+    if P.get('scr'): return P['nn']
     return time.strftime('%Y-%m-%d %H.%M.%S', time.localtime(P['ts'])) + f" {P['u']} {P['code']} {P['i']:02d}" + ('.jpg' if P['ext'] == '.jpeg' else P['ext'])
 
 
@@ -92,7 +123,7 @@ def target(dest, P):
 # ---------------------------------------------------------------- 設定
 def _cfg(E):
     c = dict(E.cfg.get('ig') or {})
-    c.setdefault('dest', ''); c.setdefault('roots', []); c.setdefault('lv', {}); c.setdefault('lvname', {}); c.setdefault('cover', {})
+    c.setdefault('kinds', ['ig', 'rec', 'shot']); c.setdefault('dest', ''); c.setdefault('roots', []); c.setdefault('lv', {}); c.setdefault('lvname', {}); c.setdefault('cover', {})
     return c
 
 
@@ -146,8 +177,9 @@ def mkdir(E, path, name):
     except Exception as ex: return {'ok': False, 'message': str(ex)}
 
 
-def setup(E, dest=None, roots=None):
+def setup(E, dest=None, roots=None, kinds=None):
     c = _cfg(E)
+    if kinds is not None: c['kinds'] = [k for k in kinds if k in ('ig', 'rec', 'shot')] or ['ig']
     if dest is not None:
         dest = (dest or '').strip().strip('"')
         if dest and not os.path.isabs(dest): return {'ok': False, 'message': '目的地要寫完整路徑，例如 N:\\IG'}
@@ -196,7 +228,11 @@ def _walk(top, dest_n, J):
                     st.append(e.path)
                 elif e.is_file(follow_symlinks=False):
                     J['done'] += 1
-                    P = parse(e.name)
+                    P = parse(e.name) if J.get('ig', True) else None
+                    if not P and J.get('scr'):
+                        try: P = parse_screen(e.name, e.stat().st_mtime)
+                        except Exception: P = None
+                        if P and P['scr'] not in J['scr']: P = None
                     if P:
                         P['src'] = e.path
                         try: P['size'] = e.stat().st_size
@@ -222,6 +258,7 @@ def scan(E):
 
 def _scan_bg(E, c):
     J = JOB; dest = c['dest']; dn = _dest_n(dest)
+    J['ig'] = 'ig' in c['kinds']; J['scr'] = [k for k in ('rec', 'shot') if k in c['kinds']]
     try:
         L = []
         tops = [t for r in c['roots'] for t in _roots_of(r)]
@@ -433,7 +470,7 @@ def state(E):
     J = {k: JOB[k] for k in ('run', 'stage', 'msg', 'done', 'total', 'found', 'cur', 'res')}
     d = os.path.join(c['dest'], LOGD) if c['dest'] else ''
     J['can_undo'] = bool(d and os.path.isdir(d) and any(x.endswith('.csv') for x in os.listdir(d)))
-    return {'ok': True, 'dest': c['dest'], 'roots': c['roots'], 'job': J, 'levels': levels(E), 'has_plan': bool(JOB.get('plan'))}
+    return {'ok': True, 'dest': c['dest'], 'roots': c['roots'], 'kinds': c['kinds'], 'job': J, 'levels': levels(E), 'has_plan': bool(JOB.get('plan'))}
 
 
 # ---------------------------------------------------------------- 瀏覽（小卡、年份、檔案）
@@ -471,7 +508,7 @@ def files(E, u):
         for f in os.scandir(y.path):
             x = os.path.splitext(f.name)[1].lower()
             if x not in EXTS: continue
-            P = parse(f.name) or {}
+            P = parse(f.name) or parse_screen(f.name) or {}
             try: z = f.stat().st_size
             except Exception: z = 0
             L.append({'r': u + '/' + y.name + '/' + f.name, 'n': f.name, 'y': y.name, 'v': x in VID, 'z': z, 'ts': P.get('ts') or 0, 'code': P.get('code', '')})
