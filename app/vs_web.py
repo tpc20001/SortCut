@@ -731,6 +731,7 @@ class WebServer:
         if a == 'start': return jresp(DN.start(E))
         if a == 'stop': return jresp(DN.stop(E))
         if a == 'mark': return jresp(DN.mark(E, d.get('p'), d.get('like'), d.get('fav')))
+        if a == 'lv': return jresp(DN.set_level(E, d.get('who') or '', d.get('g') or ''))
         if a == 'trash': return jresp(DN.trash(E, d.get('p'), d.get('what') or 'hl'))
         if a == 'local': return jresp(DN.setup(E, local=d.get('on')))
         if a == 'helpers': return jresp(DN.setup(E, helpers=d.get('on')))

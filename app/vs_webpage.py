@@ -1543,7 +1543,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
   tb.innerHTML=`<div id="dnTop"></div><div id="dnJob"></div><div id="dnHelp"></div><div id="dnL"></div>`;let hsig='';
   async function draw(){ST=await api('/api/dance',undefined,{quiet:1}).catch(()=>null);if(!ST||!$('#dnTop'))return false;const c=ST.cfg,I=ST.inst,J=ST.job,Sm=ST.sum;
     const s1=JSON.stringify([c,ST.installed,I.run]);if(s1!==sig){sig=s1;
-      $('#dnTop').innerHTML=`<div class="mu" style="font-size:12.5px;margin:4px 0">把影片（例如 IG 整理收好的「螢幕錄影」）交給 AI 看：找出<b>跳舞的段落</b>，剪下來接成一支「…_跳舞精華.mp4」。AI 跟 TikLive 用同一套（自己電腦跑、不上傳）。原檔不動。</div>
+      $('#dnTop').innerHTML=`<div class="row" style="justify-content:flex-end;margin:2px 0"><button class="pill acc" data-rv>👥 主播清單</button></div><div class="mu" style="font-size:12.5px;margin:4px 0">把影片（例如 IG 整理收好的「螢幕錄影」）交給 AI 看：找出<b>跳舞的段落</b>，剪下來接成一支「…_跳舞精華.mp4」。AI 跟 TikLive 用同一套（自己電腦跑、不上傳）。原檔不動。</div>
       <div style="border:1px solid var(--vline);border-radius:12px;padding:8px;margin:4px 0">
         <div class="row" style="gap:6px;margin:4px 0"><span style="white-space:nowrap">① 影片在哪：</span><span class="grow mu" style="min-width:0;word-break:break-all;font-size:12.5px">${esc(c.src||'還沒選')}</span><button class="pill" data-pk="src">📁 選</button></div>
         <div class="row" style="gap:6px;margin:4px 0"><span style="white-space:nowrap">② 精華放哪：</span><span class="grow mu" style="min-width:0;word-break:break-all;font-size:12.5px">${esc(c.out||'還沒選')}</span><button class="pill" data-pk="out">📁 選</button></div>
@@ -1557,7 +1557,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
       $('#dnMin').onchange=e=>post({a:'setup',min:+e.target.value});$('#dnAuto').onchange=e=>post({a:'setup',auto:e.target.checked})}
     $('#dnJob').innerHTML=(I.run||I.msg&&!ST.installed?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;margin:4px 0;padding:8px">🤖 ${esc(I.msg||'')}${I.run&&I.pct?`<div class="pg" style="margin-top:5px"><i style="width:${I.pct}%"></i></div>`:''}</div>`:'')
       +(J.run?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;margin:4px 0;padding:8px">💃 ${N(J.done)}／${N(J.total)}　${esc(J.cur||'')}<div class="mu" style="font-size:12px">${esc(J.msg||'')}${J.paused?'・⏸ 讓電腦喘口氣（效能上限）':''}</div><div class="pg" style="margin-top:5px"><i style="width:${Math.round(+J.pct||0)}%"></i></div></div>`:(J.msg?`<div class="mu" style="margin:4px 0">${esc(J.msg)}</div>`:''))
-      +(Sm.n?`<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="mu grow" style="font-size:12.5px">共 ${N(Sm.n)} 支（${fmtB(Sm.z)}）・看過 ${N(Sm.done)}・有跳舞 ${N(Sm.dance)}・精華共 ${fmtB(Sm.oz)}</span>${Sm.dance?'<button class="pill acc" data-feed>▶ 連播全部精華</button>':''}${(ST.rows||[]).some(r=>r.fav&&r.out)?'<button class="pill" data-feedf>⭐ 連播最愛</button>':''}</div>`:'');
+      +(Sm.n?`<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="mu grow" style="font-size:12.5px">共 ${N(Sm.n)} 支（${fmtB(Sm.z)}）・看過 ${N(Sm.done)}・有跳舞 ${N(Sm.dance)}・精華共 ${fmtB(Sm.oz)}</span>${Sm.dance?'<button class="pill acc" data-feed>▶ 連播全部精華</button>':''}${(ST.rows||[]).some(r=>r.fav&&r.out)?'<button class="pill" data-feedf>⭐ 連播最愛</button>':''}${Sm.dance?'<button class="pill" data-rv>👥 主播清單</button>':''}</div>`:'');
     const H=ST.helpers||[],hc=ST.hcfg||{},hs=ST.hs||{};const h2=JSON.stringify([ST.key,ST.murl,c.local,c.helpers,hc]);   // V0.7.48 🤝 幫手電腦
     if(h2!==hsig){hsig=h2;$('#dnHelp').innerHTML=`<details style="border:1px solid var(--vline);border-radius:12px;padding:8px;margin:6px 0"${H.length||hc.on?' open':''}><summary><b>🤝 幫手電腦</b> <span class="mu" style="font-size:12px">（4080、第三台、第四台…一起算，有空就來拿下一支）</span></summary>
       <div style="margin-top:8px"><b>這台是主電腦（影片在這台）</b><div class="mu" style="font-size:12px;margin:4px 0">在幫手電腦的 SortCut → 💃 跳舞精華 → 「這台當幫手」填：<br>主電腦網址 <b style="user-select:all">${esc(ST.murl||'（先在設定打開手機網頁＋Tailscale）')}</b><br>配對碼 <b style="user-select:all;font-size:15px">${esc(ST.key)}</b></div>
@@ -1574,7 +1574,53 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
     $('#dnL').innerHTML=(ST.rows||[]).map((r,i)=>`<div style="border-bottom:1px solid #8883;padding:7px 2px"><div class="row" style="gap:6px"><b class="grow" style="min-width:0;word-break:break-all;font-size:13px">${esc(r.n)}</b>${r.out?`<button class="pill acc" data-pl="${i}">▶ 精華</button>`:''}<button class="pill" data-po="${i}">原片</button></div>
       <div class="mu" style="font-size:12px">${r.st==='dance'?`💃 ${r.segs.length} 段、共 ${sec(r.dl)}／原本 ${sec(r.dur)}・${fmtB(r.z)} → ${fmtB(r.oz)}`:ic[r.st]}${r.err?'：'+esc(r.err):''}</div></div>`).join('')||(ST.cfg.src?'<div class="mu">這個資料夾沒有影片</div>':'');
     return J.run||I.run}
-  function feed(i0,onlyFav){const L=(ST.rows||[]).filter(r=>r.out&&(!onlyFav||r.fav));if(!L.length)return toast('還沒有精華');let i=Math.max(0,L.findIndex(r=>r===ST.rows[i0]));   // V0.7.49 ▶ 連播：像 TikTok 一樣上下滑換下一支，左右拖快轉；下一支先偷偷載好
+  const RVG={S:['S','無條件保存','#ffc94d'],A:['A','保存','#45d483'],AD:['AD','A-Dance','#56e39f'],AS:['AS','A-Sing','#f78fb3'],B:['B','普通','#2ec4b6'],E:['E','觀察','#4dc9ff'],G:['G','只錄聲音','#b48cff'],F:['F','刪除','#ff4d6d']},RVGK=Object.keys(RVG);   // V0.7.60 跟 TikLive 主播清單同一套等級
+  function roster(){   // V0.7.60 👥 主播清單：照檔名「主播-20260111…」分人，每人一張卡（TikLive 主播清單同樣子）；點進去看他的每一場精華
+    if(!$('#rvCss')){const c=document.createElement('style');c.id='rvCss';c.textContent=`.rvGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.rvC{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px;border-radius:12px;background:rgba(140,150,165,.08);border:2px solid transparent;min-width:0;color:inherit;font:inherit;cursor:pointer;-webkit-touch-callout:none;user-select:none}
+.rvAv{position:relative;width:64px;height:64px;border-radius:50%;background:rgba(140,150,165,.25);display:flex;align-items:center;justify-content:center;flex:none}
+.rvAv i{font-style:normal;font-size:24px;opacity:.6}.rvAv video{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;pointer-events:none}
+.rvBadge{position:absolute;top:-4px;right:-6px;color:#111;font-size:11px;min-width:22px;height:22px;padding:0 3px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-weight:800}
+.rvN{font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rvC small{font-size:11px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.rvLvH{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:10px 4px 2px;font-size:14px;color:var(--gc);border-bottom:2px solid var(--gc)}.rvLvH b{font-size:17px}.rvLvH em{font-style:normal;opacity:.65;font-size:12px;margin-left:auto}
+.rvF{border:1px solid var(--gc,#8a93a366);background:transparent;color:var(--text);border-radius:16px;padding:4px 10px;font-size:12.5px}.rvF.on{background:var(--gc,#8a93a3);color:#111;font-weight:700}
+.rvS{display:flex;gap:8px;align-items:center;padding:8px 4px;border-bottom:1px solid #8883;cursor:pointer}.rvS b{font-weight:600}`;document.head.appendChild(c)}
+    const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:98000;background:var(--bg,#0e1116);overflow:auto;padding:max(10px,env(safe-area-inset-top)) 12px 40px';document.body.appendChild(d);const close=layer(d);
+    let U_=null,f=LS.get('rvF','all'),q='',sort=LS.get('rvSort','lv');
+    const people=()=>{const M={};(ST.rows||[]).filter(r=>r.out).forEach(r=>{const k=r.who||'others';(M[k]=M[k]||{u:k,rows:[],z:0,dl:0,last:''}).rows.push(r);M[k].z+=r.oz;M[k].dl+=r.dl;if((r.day||'')>M[k].last)M[k].last=r.day||''});
+      return Object.values(M).map(x=>Object.assign(x,{g:(ST.lv||{})[x.u]||'',n:x.rows.length}))};
+    const card=x=>{const g=RVG[x.g],r0=x.rows[0];return `<button type="button" class="rvC" data-ru="${esc(x.u)}" style="${g?'border-color:'+g[2]:''}"><span class="rvAv"><i>${esc((x.u.trim()||'?').slice(0,1))}</i>${r0?`<video muted playsinline preload="metadata" src="${F(r0.out)}#t=3"></video>`:''}${g?`<b class="rvBadge" style="background:${g[2]}">${g[0]}</b>`:''}</span><span class="rvN">${esc(x.u)}</span><small>${x.n} 場 · ${fmtB(x.z)}</small><small>${x.last||''}</small></button>`};
+    const list=()=>{U_=null;let L=people();const C={};L.forEach(x=>C[x.g]=(C[x.g]||0)+1);
+      if(f!=='all')L=L.filter(x=>f==='none'?!x.g:x.g===f);if(q)L=L.filter(x=>x.u.toLowerCase().includes(q.toLowerCase()));
+      if(sort==='lv'){const O={};RVGK.forEach((k,i)=>O[k]=i);L.sort((a,b)=>((O[a.g]??99)-(O[b.g]??99))||(b.last.localeCompare(a.last)))}else if(sort==='n')L.sort((a,b)=>b.n-a.n);else L.sort((a,b)=>b.last.localeCompare(a.last));
+      let out='',cur=null;L.forEach(x=>{if(sort==='lv'&&x.g!==cur){cur=x.g;const g=RVG[x.g];out+=`<div class="rvLvH" style="--gc:${g?g[2]:'#8a93a3'}">${g?`<b>${g[0]}</b> ${g[1]}`:'<b>－</b> 未分類'} <em>${C[x.g]||0} 位</em></div>`}out+=card(x)});
+      d.innerHTML=`<div class="row" style="gap:6px;margin-bottom:8px"><b style="font-size:17px" class="grow">👥 主播清單 <small class="mu" style="font-size:12px">${people().length} 位</small></b><button class="pill" data-rx>✕</button></div>
+        <div class="row" style="gap:5px;flex-wrap:wrap;margin-bottom:6px"><button class="rvF${f==='all'?' on':''}" data-rf="all">全部</button>${RVGK.map(k=>`<button class="rvF${f===k?' on':''}" data-rf="${k}" style="--gc:${RVG[k][2]}">${k} ${RVG[k][1]} ${C[k]||0}</button>`).join('')}<button class="rvF${f==='none'?' on':''}" data-rf="none">未分類 ${C['']||0}</button></div>
+        <div class="row" style="gap:6px;margin-bottom:8px"><input id="rvQ" class="ssearch grow" placeholder="🔍 找主播" value="${esc(q)}" style="min-width:0"><select id="rvSo" class="ssearch" style="width:auto"><option value="lv"${sort==='lv'?' selected':''}>依等級</option><option value="last"${sort==='last'?' selected':''}>最近</option><option value="n"${sort==='n'?' selected':''}>場次多</option></select></div>
+        <div class="mu" style="font-size:11.5px;margin-bottom:6px">名字＝檔名裡「-20260111」日期前面那一段；認不出來的放 others。長按卡片＝改等級</div><div class="rvGrid">${out||'<div class="mu">還沒有精華</div>'}</div>`;
+      const qi=$('#rvQ',d);qi.oninput=()=>{q=qi.value;clearTimeout(qi._t);qi._t=setTimeout(()=>{const p=qi.selectionStart;list();const n=$('#rvQ',d);n.focus();try{n.setSelectionRange(p,p)}catch(_){}},300)};
+      $('#rvSo',d).onchange=e=>{sort=e.target.value;LS.set('rvSort',sort);list()}};
+    const open1=u=>{U_=u;const x=people().find(y=>y.u===u);if(!x)return list();const g=RVG[x.g];const R=x.rows.slice().sort((a,b)=>(b.day||'').localeCompare(a.day||'')||b.n.localeCompare(a.n));
+      d.innerHTML=`<div class="row" style="gap:8px;margin-bottom:8px"><button class="pill" data-rb>‹ 主播清單</button><span class="rvAv" style="width:44px;height:44px"><i>${esc(u.slice(0,1))}</i>${R[0]?`<video muted playsinline preload="metadata" src="${F(R[0].out)}#t=3"></video>`:''}</span><b class="grow" style="font-size:17px;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(u)}</b><button class="pill" data-rx>✕</button></div>
+        <div class="row" style="gap:5px;flex-wrap:wrap;margin-bottom:8px">${RVGK.map(k=>`<button class="rvF${x.g===k?' on':''}" data-rl="${k}" style="--gc:${RVG[k][2]}">${k} ${RVG[k][1]}</button>`).join('')}<button class="rvF${!x.g?' on':''}" data-rl="">未分類</button></div>
+        <div class="row" style="gap:6px;margin-bottom:6px"><span class="mu grow" style="font-size:12.5px">${x.n} 場・跳舞共 ${sec(x.dl)}・${fmtB(x.z)}</span><button class="pill acc" data-rp="0">▶ 全部連播</button></div>
+        ${R.map((r,i)=>`<div class="rvS" data-rp="${i}"><span style="font-size:22px">▶</span><span class="grow" style="min-width:0"><b>${esc(r.day||'')} ${esc(r.n.replace(/\\.[^.]+$/,'').replace(u,'').replace(/^[-_ ]+/,''))}</b><br><small class="mu">💃 ${r.segs.length} 段、${sec(r.dl)}／原本 ${sec(r.dur)}・${fmtB(r.oz)}${r.fav?' ・⭐':''}${r.like?' ・👍':''}</small></span></div>`).join('')}`;
+      d._rows=R};
+    d.onclick=async e=>{const b=e.target.closest('[data-rx],[data-rb],[data-rf],[data-ru],[data-rl],[data-rp]');if(!b)return;const D=b.dataset;
+      if(D.rx!=null)return close();if(D.rb!=null)return list();
+      if(D.rf){f=D.rf;LS.set('rvF',f);return list()}
+      if(D.ru!=null){if(d._lp){d._lp=0;return}return open1(D.ru)}
+      if(D.rl!=null){await post({a:'lv',who:U_,g:D.rl});ST.lv=ST.lv||{};if(D.rl)ST.lv[U_]=D.rl;else delete ST.lv[U_];return open1(U_)}
+      if(D.rp!=null){const R=d._rows||[];return feedRows(R,+D.rp)}};
+    let lp=null,xy=null;d.addEventListener('pointerdown',e=>{const c=e.target.closest('[data-ru]');if(!c)return;xy=[e.clientX,e.clientY];lp=setTimeout(()=>{d._lp=1;lvPick(c.dataset.ru,xy)},550)});
+    d.addEventListener('pointermove',e=>{if(lp&&xy&&Math.hypot(e.clientX-xy[0],e.clientY-xy[1])>10){clearTimeout(lp);lp=null}});['pointerup','pointercancel'].forEach(t=>d.addEventListener(t,()=>{clearTimeout(lp);lp=null}));
+    d.addEventListener('contextmenu',e=>{if(e.target.closest('[data-ru]'))e.preventDefault()});
+    const lvPick=(u,xy)=>{const m=document.createElement('div');m.style.cssText=`position:fixed;z-index:98500;left:${Math.min(xy[0],innerWidth-220)}px;top:${Math.min(xy[1],innerHeight-360)}px;background:var(--panel,#1b1f27);border:1px solid var(--line,#3a414d);border-radius:14px;padding:8px;width:210px;box-shadow:0 8px 28px #0009`;
+      m.innerHTML=`<b style="display:block;margin-bottom:6px;overflow:hidden;text-overflow:ellipsis">${esc(u)}</b>${RVGK.map(k=>`<button class="rvF" data-ml="${k}" style="--gc:${RVG[k][2]};display:block;width:100%;text-align:left;margin:3px 0">${k}　${RVG[k][1]}</button>`).join('')}<button class="rvF" data-ml="" style="display:block;width:100%;text-align:left;margin:3px 0">－　未分類</button>`;
+      document.body.appendChild(m);const cl=layer(m);m.onclick=async e=>{const b=e.target.closest('[data-ml]');if(!b)return;await post({a:'lv',who:u,g:b.dataset.ml});ST.lv=ST.lv||{};if(b.dataset.ml)ST.lv[u]=b.dataset.ml;else delete ST.lv[u];cl();list()}};
+    list()}
+  function feed(i0,onlyFav){const L=(ST.rows||[]).filter(r=>r.out&&(!onlyFav||r.fav));return feedRows(L,Math.max(0,L.findIndex(r=>r===ST.rows[i0])))}
+  function feedRows(L,i){L=L.filter(r=>r.out);if(!L.length)return toast('還沒有精華');i=Math.max(0,Math.min(L.length-1,i||0));   // V0.7.49 ▶ 連播：像 TikTok 一樣上下滑換下一支，左右拖快轉；下一支先偷偷載好
     let rate=+LS.get('dnRate',1)||1,loop=!!LS.get('dnLoop',false);const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:99000;background:#000;touch-action:none;user-select:none;-webkit-user-select:none';
     d.innerHTML=`<div id="fS" style="position:absolute;inset:0;overflow:hidden"><video playsinline class="fOn" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:transform .25s"></video><video playsinline muted preload="auto" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:translateY(100%);transition:transform .25s"></video>
       <div id="fM" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:46px;pointer-events:none;opacity:0;transition:opacity .3s;text-shadow:0 2px 10px #000"></div></div>
@@ -1629,7 +1675,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
     document.body.appendChild(d);const close=layer(d);d.onclick=e=>{if(e.target===d||e.target.closest('[data-x]'))return close();const b=e.target.closest('[data-sk]');if(b){const v=$('#dnV');v.currentTime=+b.dataset.sk;v.play()}}}
   async function upd(){const r=await api('/api/cloud_upd',undefined,{quiet:1}).catch(()=>null);const e=$('#hUp');if(!r||!e)return;const n=r.r&&r.r.newer;   // 幫手電腦也看得到有沒有新版（簡單就好）
     e.innerHTML=`<span class="mu" style="font-size:12px">☁ V${esc(r.cur)}・${n?'<b style="color:#ffc94d">有新版</b>':'已是最新'}</span> <button class="pill" data-uck>檢查</button>${n?' <button class="pill acc" data-ugo>⬇ 更新</button>':''}`}
-  tb.onclick=async e=>{const b=e.target.closest('[data-pk],[data-ins],[data-go],[data-stop],[data-pl],[data-po],[data-hsave],[data-uck],[data-ugo],[data-feed],[data-feedf]');if(!b)return;const D=b.dataset;
+  tb.onclick=async e=>{const b=e.target.closest('[data-pk],[data-ins],[data-go],[data-stop],[data-pl],[data-po],[data-hsave],[data-uck],[data-ugo],[data-feed],[data-feedf],[data-rv]');if(!b)return;const D=b.dataset;
     if(D.hsave!=null){const k=$('#hK').value.trim();await post({a:'hsetup',master:$('#hM').value.trim(),name:$('#hN').value.trim(),key:k||null,on:$('#hOn').checked,lite:$('#hLite').checked});toast('✔ 存好了');hsig='';return draw()}
     if(D.uck!=null){const r=await api('/api/cloud_upd',{a:'check'});toast(r.newer?'有新版':'已是最新');return upd()}
     if(D.ugo!=null){const r=await api('/api/cloud_upd',{a:'go'});toast(r.message||'');return}
@@ -1640,6 +1686,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
     if(D.pl!=null)return feed(+D.pl);
     if(D.feed!=null)return feed(0);
     if(D.feedf!=null)return feed(0,true);
+    if(D.rv!=null)return roster();
     if(D.po!=null)return play(ST.rows[+D.po],false)};
   const r0=await draw();const tick=async()=>{if(!$('#dnTop'))return;const r=await draw();T=setTimeout(tick,r?2000:6000)};T=setTimeout(tick,r0?2000:6000)}
 async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 穩定搬檔：上面這一筆 → 下面傳送清單；每顆硬碟待傳／待收

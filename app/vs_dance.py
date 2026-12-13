@@ -598,6 +598,15 @@ def _summary(rp):
     _RC[str(rp)] = (mt, sm); return sm
 
 
+R_WHO = re.compile(r'^(.+?)-(20\d{2})(\d{2})(\d{2})')
+
+
+def who_of(name):
+    """V0.7.60 主播名字＝檔名裡「-20260111」那個日期前面整段（特殊符號照留）；沒有這種日期 → 空（歸「其他」）."""
+    m = R_WHO.match(os.path.splitext(name)[0])
+    return (m.group(1).strip(), f'{m.group(2)}-{m.group(3)}-{m.group(4)}') if m else ('', '')
+
+
 def results(E):
     """每支影片：看了沒、幾段跳舞、多長、精華檔在哪."""
     out = []
@@ -608,7 +617,8 @@ def results(E):
         try: z = os.path.getsize(p)
         except Exception: z = 0
         o = (R or {}).get('_out') or ''
-        out.append({'p': p, 'n': os.path.basename(p), 'z': z, 'st': 'todo' if R is None else ('err' if R.get('_err') or R.get('_cut_err') else ('dance' if sg else 'none')),
+        w_, dy = who_of(os.path.basename(p))
+        out.append({'p': p, 'n': os.path.basename(p), 'who': w_, 'day': dy, 'z': z, 'st': 'todo' if R is None else ('err' if R.get('_err') or R.get('_cut_err') else ('dance' if sg else 'none')),
                     'err': (R or {}).get('_err') or (R or {}).get('_cut_err') or '', 'dur': (R or {}).get('dur') or 0, 'segs': sg, 'dl': round(sum(b - a for a, b, _ in sg), 1),
                     'out': o if o and os.path.exists(o) else '', 'oz': os.path.getsize(o) if o and os.path.exists(o) else 0, 'like': bool((R or {}).get('_like')), 'fav': bool((R or {}).get('_fav'))})
     return out
@@ -618,7 +628,7 @@ def state(E):
     c = _cfg(E); I = S['inst']; J = S['job']
     R = results(E) if c['src'] else []
     c = dict(c); c.pop('key', None)
-    return {'ok': True, 'cfg': c, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
+    return {'ok': True, 'cfg': c, 'lv': c.get('lv') or {}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
@@ -638,6 +648,13 @@ def _edit_res(E, p, fn):
     with FIN:
         R = json.loads(rp.read_text(encoding='utf-8')); fn(R); rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
     return R
+
+
+def set_level(E, who, g):
+    c = _cfg(E); L = dict(c.get('lv') or {})
+    if g: L[who] = g
+    else: L.pop(who, None)
+    c['lv'] = L; E.cfg.set('dance', c); return {'ok': True}
 
 
 def mark(E, p, like=None, fav=None):
