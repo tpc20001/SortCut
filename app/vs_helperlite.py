@@ -1,5 +1,6 @@
 """V0.7.51 🤝 幫手小視窗：幫手電腦（4080、公司那台…）只看這個——看不到檔名、圖片、影片，只有大小和進度.
 點右下角圖示永遠開這個；完整的 SortCut 在背景跑、不出現."""
+import time
 import os
 
 from PySide6.QtCore import Qt, QTimer
@@ -60,14 +61,15 @@ class LiteWin(QWidget):
         DN.helper_setup(self.E, on=not DN._hcfg(self.E)['on']); self.refresh()
 
     def _check(self):
-        try: self.win._cloud_check(False)
+        self._ck = (time.time(), getattr(self.E, 'cloud_upd', None))         # V0.7.67 記下按的時間：結果回來或 30 秒到就不再停在「檢查中」
+        try: self.win._cloud_check(True)
         except Exception: pass
         self.l_up.setText('檢查中…')
 
     def _update(self):
         try: self.win._cloud_go()
         except Exception: pass
-        self.l_up.setText('更新中…（好了會自己換新版）')
+        self._ut = time.time(); self.l_up.setText('更新中…（好了會自己換新版）')
 
     def _full(self):
         """V0.7.63 只是暫時打開完整版；關掉大視窗後，點右下角一樣開小視窗（精簡模式不會被關掉）."""
@@ -91,5 +93,8 @@ class LiteWin(QWidget):
         self.l_spd.setText(f"⚡ 這台：{sp(L.get('spd'))}　｜　主電腦：{sp(L.get('mspd'))}")
         r = getattr(self.E, 'cloud_upd', None) or {}; I2 = r.get('info') or {}
         newer = bool(r.get('ok') and r.get('newer') and I2.get('version') != self.ver)
-        if not self.l_up.text().endswith('…'): self.l_up.setText(f"☁ V{self.ver}・" + ('有新版' if newer else '已是最新'))
+        ck = getattr(self, '_ck', None); busy = bool(getattr(self.win, '_cloud_busy', False))
+        if ck and (getattr(self.E, 'cloud_upd', None) is not ck[1] or time.time() - ck[0] > 30): self._ck = ck = None
+        if busy: self.l_up.setText(f'☁ 下載 V{I2.get("version", "")} 中…（好了會自己換新版）')
+        elif not ck and time.time() - getattr(self, '_ut', 0) > 20: self.l_up.setText(f"☁ V{self.ver}・" + ('有新版' if newer else '已是最新'))
         self.b_up.setVisible(newer)

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.66'
+APP_VERSION = '0.7.67'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -10720,7 +10720,7 @@ class Main(QMainWindow):
             ENG.log.w(f'畫面卡了 {gap:.1f} 秒　頁面={self.nav.currentRow()}　預覽圖做中 {len(ENG.th_active)}　轉檔中 {len(ENG.cv_active)}　CPU {ENG.perf.cpu:.0f}%', 'ui_freeze_log.txt')
 
     def to_tray(self):
-        if self.tray and self._lite_on(): self.hide(); return                    # 幫手精簡模式：安安靜靜收起來
+        if self.tray and self._lite_on(): self.hide(); QTimer.singleShot(0, self._tray_click); return   # 幫手精簡模式：收起大視窗，跳出小視窗（V0.7.67 使用者要的）
         if self.tray: self.hide(); self.tray.showMessage('SortCut', '在背景繼續做預覽圖和轉檔；點右下角圖示打開', QSystemTrayIcon.Information, 3000)
         else: self.showMinimized()
 
