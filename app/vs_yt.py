@@ -88,7 +88,7 @@ def _login_bg(E, c):
         srv.server_close()
         if not got.get('code'): raise RuntimeError(got.get('err') or '沒有登入（超過 5 分鐘）')
         t = _post('https://oauth2.googleapis.com/token', {'code': got['code'], 'client_id': c['cid'], 'client_secret': c['sec'], 'redirect_uri': red, 'grant_type': 'authorization_code', 'code_verifier': ver})
-        t['exp'] = time.time() + int(t.get('expires_in', 3600)) - 60; _save_tok(E, t)
+        t['exp'] = time.time() + int(t.get('expires_in', 3600)) - 60; t['at'] = time.time(); _save_tok(E, t)   # V0.7.65 記登入時間：測試版 7 天過期要提醒
         ch = me(E); L['msg'] = f"✔ 登入了：{ch.get('title', '')}" if ch.get('ok') else '登入了，但讀不到頻道：' + ch.get('message', '')
     except Exception as ex:
         L['msg'] = f'登入沒成功：{ex}'[:300]
@@ -120,7 +120,11 @@ def _access(E):
     t = _tok(E)
     if not t.get('access_token'): raise RuntimeError('還沒登入')
     if time.time() > t.get('exp', 0):
-        c = _cfg(E); n = _post('https://oauth2.googleapis.com/token', {'refresh_token': t['refresh_token'], 'client_id': c['cid'], 'client_secret': c['sec'], 'grant_type': 'refresh_token'})
+        c = _cfg(E)
+        try: n = _post('https://oauth2.googleapis.com/token', {'refresh_token': t['refresh_token'], 'client_id': c['cid'], 'client_secret': c['sec'], 'grant_type': 'refresh_token'})
+        except Exception as ex:
+            if 'invalid_grant' in str(ex): t['dead'] = True; _save_tok(E, t); raise RuntimeError('登入過期了（Google 測試版 7 天）：按「🔑 登入 YouTube」重新登入一次')
+            raise
         t['access_token'] = n['access_token']; t['exp'] = time.time() + int(n.get('expires_in', 3600)) - 60; _save_tok(E, t)
     return t['access_token']
 
@@ -232,6 +236,8 @@ def state(E):
     C = {}
     for r in (L or {}).get('rows', []): C[r['pv']] = C.get(r['pv'], 0) + 1
     J = S['job']; _units(0)
-    return {'ok': True, 'cid': c['cid'], 'sec_set': bool(c['sec']), 'logged': bool(t.get('refresh_token')), 'login': dict(S['login']),
+    left = None
+    if t.get('refresh_token'): left = 0 if t.get('dead') else (round(7 - (time.time() - t['at']) / 86400, 1) if t.get('at') else None)   # 測試版 7 天；發布成正式版就不會過期
+    return {'ok': True, 'cid': c['cid'], 'sec_set': bool(c['sec']), 'logged': bool(t.get('refresh_token')) and not t.get('dead'), 'left': left, 'login': dict(S['login']),
             'job': {k: J[k] for k in ('run', 'msg', 'done', 'total', 'ok', 'bad')}, 'res': J['res'][-50:], 'counts': C, 'n': len((L or {}).get('rows', [])), 'ch': (L or {}).get('ch', ''),
             'units': S['used']['units']}

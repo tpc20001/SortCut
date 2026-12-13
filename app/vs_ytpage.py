@@ -38,7 +38,8 @@ class YtPage(QWidget):
     def refresh(self):
         if not self.isVisible(): return
         S = YT.state(self.E); J = S['job']
-        m = [('✔ 已登入' if S['logged'] else '還沒登入') + (f"　🔑 {S['login']['msg']}" if S['login']['msg'] else '')]
+        lf = S.get('left'); exp = ('　⚠ 登入過期了，按「🔑 登入 YouTube」重新登入' if lf == 0 else (f'　⚠ 登入大約 {lf} 天後過期（Google 測試版）' if lf is not None and lf <= 2 else ''))
+        m = [('✔ 已登入' if S['logged'] else '還沒登入') + exp + (f"　🔑 {S['login']['msg']}" if S['login']['msg'] else '')]
         if S['n']: m.append(f"{S['ch']}：共 {S['n']:,} 支・" + '・'.join(f"{PV.get(k, k)} {v:,}" for k, v in S['counts'].items()))
         if J['msg']: m.append(J['msg'])
         m.append(f"今天用掉的額度大約 {S['units']:,}／10,000（每改一支 50）"); self.msg.setText('\n'.join(m))

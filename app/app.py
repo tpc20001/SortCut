@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.64'
+APP_VERSION = '0.7.65'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -9472,6 +9472,12 @@ class Main(QMainWindow):
         self._cloud = None; self._cloud_busy = False                              # V0.6.01 ☁ GitHub 雲端更新：開程式 1 分鐘後看一次，之後每 6 小時
         QTimer.singleShot(60000, lambda: self._cloud_check(False))
         self.cut_ = QTimer(self); self.cut_.timeout.connect(lambda: self._cloud_check(False)); self.cut_.start(6 * 3600 * 1000)
+        try:                                                                    # V0.7.65 舊版按「完整版」會把精簡模式關掉：幫手電腦一律補開回來（只做一次）
+            if not ENG.cfg.get('lite_fix_765'):
+                ENG.cfg.set('lite_fix_765', True); import vs_dance as _vd
+                _c = _vd._cfg(ENG); _h = _vd._hcfg(ENG)
+                if _h.get('on') and not _h.get('lite'): _h['lite'] = True; _c['helper'] = _h; ENG.cfg.set('dance', _c)
+        except Exception: ENG.log.err('幫手精簡模式補開')
         if not ENG.cfg.get('cloud_auto_746'): ENG.cfg.set('cloud_auto_746', True); ENG.cfg.set('cloud_auto', True)   # V0.7.46 使用者要的：從這版起自動熱更新預設打開（可以在更新頁關掉）
         def _dn_kick():                                                        # V0.7.53 在背景做（要掃影片資料夾，不卡畫面）
             def go():

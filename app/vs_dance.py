@@ -238,7 +238,7 @@ def _out_path(E, p):
 def start(E):
     c = _cfg(E); J = S['job']
     if not exe(E): return install(E, True)
-    if not ensure_ff(E): return {'ok': False, 'message': '這台沒有 FFmpeg（自動下載沒成功）'}
+    if not ensure_ff(E): return {'ok': False, 'message': f"這台沒有 FFmpeg（自動下載沒成功）：{S['inst'].get('msg', '')}"[:220]}
     if not c['src'] or not os.path.isdir(c['src']): return {'ok': False, 'message': '先選「影片在哪」'}
     if not c['out']: return {'ok': False, 'message': '先選「精華放哪」'}
     with S['lock']:
@@ -502,7 +502,7 @@ def _helper_bg(E):
             if not exe(E):
                 if not S['inst']['run']: install(E, True)
                 HS['msg'] = '先裝 AI…'; time.sleep(20); continue
-            if not ensure_ff(E): HS['msg'] = '這台沒有 FFmpeg（自動下載沒成功，30 秒後再試）'; time.sleep(30); continue
+            if not ensure_ff(E): HS['msg'] = f"這台沒有 FFmpeg，30 秒後再試：{S['inst'].get('msg', '')}"[:220]; time.sleep(30); continue   # V0.7.65 直接寫出下載失敗的原因
             try:
                 ver = ''
                 try: ver = str(E.version)
