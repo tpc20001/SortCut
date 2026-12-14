@@ -402,7 +402,19 @@ def finish(E, p, R, J=None):
         try: rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
         except Exception: pass
     release(p)
+    FT.append(time.time()); del FT[:-3000]                                      # V0.7.86 每小時看完幾支（全部電腦一起算）
     if R.get('_bad'): move_bad(E, p, R.get('_err', ''))
+
+
+FT = S.setdefault('ft', []); S.setdefault('ft0', time.time())
+
+
+def per_hour():
+    """最近一小時看完幾支；開始不到一小時就照比例推（至少要有 5 分鐘的資料）."""
+    now = time.time(); w = min(3600.0, now - S['ft0'])
+    if w < 300: return None
+    n = sum(1 for t in FT if now - t <= w)
+    return round(n / w * 3600, 1)
 
 
 BADDIR = '_待查壞檔'
@@ -936,7 +948,7 @@ def state(E):
     return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': c.get('lv') or {}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
-            'active': active_view(), 'me': lab(''),
+            'active': active_view(), 'me': lab(''), 'ph': per_hour(),
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
 
