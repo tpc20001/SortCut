@@ -243,6 +243,7 @@ def start(E):
     if not c['out']: return {'ok': False, 'message': '先選「精華放哪」'}
     with S['lock']:
         if J['run']: return {'ok': False, 'message': '已經在跑'}
+        if time.time() - J.get('stop_t', 0) < 20: return {'ok': False, 'message': '舊的那條剛停，等一下再開'}
         J.update(run=True, stop=False, msg='開始…', cur='', pct=0, done=0, total=0, paused=False)
     threading.Thread(target=_job_bg, args=(E,), daemon=True).start()
     return {'ok': True}
@@ -381,7 +382,7 @@ def _job_bg(E):
     J = S['job']
     try:
         J['total'] = sum(1 for p in list_src(E) if not _has_res(E, p))
-        while not J['stop']:
+        while not J['stop'] and S.get('gen') is GEN:                            # 熱更新後舊版這條自己結束
             if _cfg(E).get('local') is False: J['msg'] = '本機不算（只給幫手電腦算）'; break
             p = claim(E, '本機')
             if not p: break
@@ -449,6 +450,11 @@ HS = S.setdefault('hs', {'run': False, 'msg': '', 'cur': '', 'pct': 0, 'done': 0
 HS.setdefault('dl', {'z': 0, 'got': 0, 'on': False}); HS.setdefault('sc', {'z': 0, 'pct': 0, 'on': False}); HS.setdefault('wait', 0); HS.setdefault('bytes', 0)
 GEN = object(); S['gen'] = GEN                                                # V0.7.66 熱更新後，舊版留下來的幫手線程用的還是舊程式（例如舊的 FFmpeg 網址）：
 if HS['run']: HS['stop'] = True; HS['stop_t'] = time.time()                   #   叫它停，等一下 kick() 用新版重開
+if S['job'].get('run'):                                                       # V0.7.71 本機在看的那條也一樣：叫它停、把卡住的 AI 關掉 → kick() 用新版接著看（不用人去按）
+    S['job']['stop'] = True; S['job']['stop_t'] = time.time()
+    if os.name == 'nt':
+        try: subprocess.run(['taskkill', '/F', '/IM', 'tlm_ai.exe'], capture_output=True, timeout=30, creationflags=NOWIN)
+        except Exception: pass
 
 
 def _hcfg(E):
