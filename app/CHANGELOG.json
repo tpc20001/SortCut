@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.7.94",
+  "date": "2026-12-15",
+  "items": [
+   "🗂 GET /api/griddeck/status 不用登入也能讀（只有數字、沒有檔名路徑、唯讀），TikLive 的九宮格從 1060 就接得到 3060、4080 的 SortCut"
+  ]
+ },
+ {
   "version": "0.7.93",
   "date": "2026-12-15",
   "items": [

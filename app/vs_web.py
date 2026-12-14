@@ -590,6 +590,7 @@ class WebServer:
         if p == '/api/login' and req.method == 'POST': return self.login(req)
         if not p.startswith('/api/'): return Resp(404, b'not found', 'text/plain')
         if p == '/api/dhelp': return self.dhelp(req)                              # V0.7.48 💃 幫手電腦（用配對碼，不用 PIN）
+        if p.rstrip('/') == '/api/griddeck/status' and req.method == 'GET': return self.api_griddeck(req)   # V0.7.94 TikLive 九宮格要用：不用登入也能讀（只有數字、沒有檔名路徑、唯讀）
         if not self.authed(req): return jresp({'ok': False, 'message': '要先輸入 PIN', 'login': True}, 401)
         self.tok_seen(req)
         if req.method != 'GET' and self.is_ro(req): return jresp({'ok': False, 'message': '👀 這支手機是唯讀登入：只能看，不能改（要改請用一般 PIN 登入）'}, 403)   # V0.4.30
