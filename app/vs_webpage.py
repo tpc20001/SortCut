@@ -293,7 +293,39 @@ async function boot(){
   let h={};try{const ac=new AbortController();setTimeout(()=>ac.abort(),9000);const r=await fetch('/api/hello',{headers:{'X-VS-Token':TOK},credentials:'same-origin',cache:'no-store',signal:ac.signal});if(r.status>=500)return offline('down');h=await r.json().catch(()=>({}))}catch(e){return offline()}   // V0.7.41 連不到：喚醒畫面（請 1060 的 TikLive 叫醒這台）
   if(!h.authed)return showLogin(h);
   shell();roBadge(!!h.ro);   // V0.4.30
+  liteBoot();
 }
+// ================================================================ V0.7.75 這台是幫手電腦（精簡模式）：手機打開先看小視窗那些；按「完整版」才進原本的畫面（下次打開又是幫手畫面）
+let LITE_T=null;
+async function liteBoot(){let L;try{L=await api('/api/dance?a=lite',undefined,{quiet:1})}catch(e){return}
+  if(!L||!L.lite||sessionStorage.getItem('sc_full'))return;
+  const d=document.createElement('div');d.id='liteV';d.style.cssText='position:fixed;inset:0;z-index:99990;background:var(--bg,#0d1117);overflow:auto;padding:16px';document.body.appendChild(d);liteDraw(L);
+  LITE_T=setInterval(async()=>{if(!$('#liteV'))return clearInterval(LITE_T);try{liteDraw(await api('/api/dance?a=lite',undefined,{quiet:1}))}catch(e){}},2000)}
+function liteDraw(L){const d=$('#liteV');if(!d||!L)return;const I=L.inst||{},dl=L.dl||{},sc=L.sc||{},X=L.mpx,sp=x=>x?`${x.x}×・${x.mb} MB/s`:'還在量';
+  const bar=(p,c)=>`<div style="height:8px;border-radius:4px;background:#2a303a;margin:6px 0 14px"><i style="display:block;height:100%;border-radius:4px;width:${Math.max(0,Math.min(100,p))}%;background:${c}"></i></div>`;
+  const ai=(I.run||!L.ai)?('🤖 AI：'+esc(I.msg||'下載中…')+(I.run&&I.pct?` ${I.pct}%`:'')):'🤖 AI：裝好了';
+  const msg=`已算完 ${L.done} 支`+(L.wait?`・等著算 ${L.wait} 支`:'')+(L.msg&&!String(L.msg).startsWith('✔')?'・'+esc(L.msg):'');
+  const keep=$('#ltCap')&&document.activeElement===$('#ltCap');
+  const html=`<div style="max-width:520px;margin:0 auto;font-size:15px;line-height:1.5">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><span style="font-size:18px">${L.run?'🟢':'⚪'}</span><b style="font-size:18px">SortCut 幫手</b><span class="grow"></span><button class="pill" id="ltFull">完整版</button></div>
+    <div class="mu">${ai}</div>
+    <div style="margin-top:12px">📥 傳輸：${dl.on?`${fmtB(dl.got)}／${fmtB(dl.z)}`:(L.on?'等下一支':'—')}</div>${bar(dl.on?dl.got*100/Math.max(1,dl.z):0,'#ff7eb6')}
+    <div>🧠 辨識：${sc.on?`${fmtB(sc.z)}　${Math.round(sc.pct||0)}%`+(L.paused?'　⏸ 喘口氣':''):'—'}</div>${bar(sc.on?sc.pct:0,'#ff7eb6')}
+    <div class="mu" style="font-size:13px">${msg}</div>
+    <div style="margin-top:10px">⚡ 這台：${sp(L.spd)}　｜　主電腦：${sp(L.mspd)}</div>
+    ${X?`<div class="mu" style="font-size:13px;margin-top:4px">🔵 主電腦轉 480p：${X.on?`這支 ${X.pct}%`:'沒在轉'}・轉好待傳 ${X.ready} 支・已轉好 ${X.done} 支</div>`:''}
+    <div style="display:flex;align-items:center;gap:8px;margin-top:12px">⚡ 效能<input type="range" id="ltCap" min="10" max="100" step="10" value="${L.cap||50}" class="grow"><b id="ltCapV">${L.cap||50}%</b></div>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:12px"><span class="mu grow" id="ltUp">☁ V${esc(L.ver||'')}</span><button class="pill" id="ltCk">檢查更新</button><button class="pill acc" id="ltGo" style="display:none">⬇ 更新</button></div>
+    <div style="display:flex;gap:8px;margin-top:16px"><button class="pill acc grow" id="ltOn" style="padding:10px">${L.on?'⏸ 暫停幫忙':'▶ 開始幫忙'}</button></div></div>`;
+  if(keep)return;d.innerHTML=html;
+  $('#ltFull').onclick=()=>{sessionStorage.setItem('sc_full','1');clearInterval(LITE_T);d.remove()};
+  const c=$('#ltCap');c.oninput=()=>$('#ltCapV').textContent=c.value+'%';c.onchange=()=>api('/api/dance',{a:'setup',cap:+c.value});
+  $('#ltOn').onclick=async()=>{await api('/api/dance',{a:'hsetup',on:!L.on});toast(L.on?'暫停了':'開始幫忙')};
+  $('#ltCk').onclick=async()=>{$('#ltUp').textContent='檢查中…';const r=await api('/api/cloud_upd',{a:'check'}).catch(()=>null);liteUp(r)};
+  $('#ltGo').onclick=async()=>{const r=await api('/api/cloud_upd',{a:'go'}).catch(()=>null);$('#ltUp').textContent=(r&&r.message)||'更新中…（好了會自己換新版）'};
+  if(LITE_UP)liteUp(LITE_UP)}
+let LITE_UP=null;
+function liteUp(r){if(!r)return;LITE_UP=r;const e=$('#ltUp'),g=$('#ltGo');if(!e)return;const I=r.info||{};const n=r.ok!==false&&r.newer;e.textContent=r.ok===false?('☁ '+(r.message||'連不到')):(n?`☁ 有新版 V${I.version}`:'☁ 已是最新');if(g)g.style.display=n?'':'none'}
 // ================================================================ V0.7.41 ⏰ 這台電腦睡著／關機：請 1060（一直開著）的 TikLive 用網路喚醒（跟 ComfyRemote 同一套；1060 的網址和網頁密碼只存在這支手機）
 const W60=()=>{const c=LS.get('w1060',{u:'',pw:''});if(!c.u)c.u='https://desktop-797chjd.tail7f02d7.ts.net/';return c};let WAKE=null,OFFK='';
 async function w60(path,body){const c=W60(),u=(c.u||'').replace(/\/+$/,'');const ac=new AbortController(),t=setTimeout(()=>ac.abort(),10000);
