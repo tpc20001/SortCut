@@ -498,7 +498,7 @@ def helper_api(E, req_json, who, a):
     now = time.time(); h = HL.setdefault(who, {'done': 0})
     h['seen'] = now
     if a == 'hello':
-        for k in ('cap', 'dev', 'ver', 'msg', 'spd'): h[k] = req_json.get(k, h.get(k))
+        for k in ('cap', 'dev', 'ver', 'msg', 'spd', 'sys', 'diag'): h[k] = req_json.get(k, h.get(k))
         return {'ok': True, 'spd': spd_view(), 'px': px_brief()}                                  # 順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
     if a == 'take':
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
@@ -518,6 +518,8 @@ def helper_api(E, req_json, who, a):
     q['t'] = now
     if a == 'prog':
         h['msg'] = req_json.get('msg', '')
+        for k in ('sys', 'diag'):
+            if req_json.get(k) is not None: h[k] = req_json[k]
         if req_json.get('scan'): h['cur'] = os.path.basename(p); h['pct'] = req_json.get('pct', 0)
         elif h.get('cur') == os.path.basename(p) and 'scan' in req_json: h['cur'] = ''
         return {'ok': True, 'px': px_brief()}
@@ -681,7 +683,7 @@ def _px_bg(E):
 def helpers_view():
     now = time.time()
     return [{'name': k, 'lab': lab(k), 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
-             'ver': v.get('ver', ''), 'msg': v.get('msg', ''), 'spd': v.get('spd')} for k, v in sorted(HL.items())]
+             'ver': v.get('ver', ''), 'msg': v.get('msg', ''), 'spd': v.get('spd'), 'sys': v.get('sys'), 'diag': v.get('diag')} for k, v in sorted(HL.items())]
 
 
 # ---------------------------------------------------------------- 幫手電腦這邊（例如 4080）：去主電腦拿影片 → 自己算 → 只把結果文字傳回去 → 刪掉暫存
@@ -735,6 +737,80 @@ def helper_start(E):
     threading.Thread(target=_helper_bg, args=(E,), daemon=True).start()
 
 
+# ---------------------------------------------------------------- V0.7.87 幫手儀表板：CPU／記憶體／顯示卡／網路／溫度＋每支影片流程花在哪、瓶頸在哪
+SY = S.setdefault('sys', {'run': False, 'now': {}, 'net': None, 'ctemp': None, 'ct_t': 0, 'ct_bad': False})
+TL = S.setdefault('tl', [])                                                     # 最近幾支的流程時間
+
+
+def _netstat():
+    try:
+        r = subprocess.run(['netstat', '-e'], capture_output=True, timeout=10, creationflags=NOWIN)
+        for ln in (r.stdout or b'').decode('mbcs' if os.name == 'nt' else 'utf-8', 'ignore').splitlines():
+            n = re.findall(r'\d{4,}', ln)
+            if len(n) == 2: return int(n[0]), int(n[1])
+    except Exception: pass
+    return None
+
+
+def _cpu_temp():
+    if os.name != 'nt' or SY['ct_bad']: return None
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-Command', '(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Select-Object -First 1).CurrentTemperature'],
+                           capture_output=True, timeout=20, creationflags=NOWIN)
+        v = float((r.stdout or b'').decode('ascii', 'ignore').strip() or 0)
+        if v > 0: return round(v / 10 - 273.15)
+    except Exception: pass
+    SY['ct_bad'] = True; return None                                            # Windows 不給（多半要系統管理員）就不再試
+
+
+def _sys_bg(E):
+    try:
+        while S.get('gen') is GEN and time.time() - SY.get('want', 0) < 120:
+            P = getattr(E, 'perf', None); g = (getattr(P, 'gpu', None) or {}) if P else {}
+            n = _netstat(); now = time.time(); rx = tx = None
+            if n and SY['net']:
+                dt = max(0.5, now - SY['net'][2]); rx = max(0, (n[0] - SY['net'][0]) / dt / 1048576); tx = max(0, (n[1] - SY['net'][1]) / dt / 1048576)
+            if n: SY['net'] = (n[0], n[1], now)
+            if now - SY['ct_t'] > 60: SY['ct_t'] = now; SY['ctemp'] = _cpu_temp()
+            X = {'cpu': round(getattr(P, 'cpu', 0) or 0), 'ram': round(getattr(P, 'ram', 0) or 0), 'gpu': g.get('util'), 'enc': g.get('enc'), 'dec': g.get('dec'),
+                 'gt': g.get('temp'), 'vram': round(g['mem'] * 100 / g['mem_t']) if g.get('mem_t') else None, 'ct': SY['ctemp'],
+                 'rx': round(rx, 2) if rx is not None else None, 'tx': round(tx, 2) if tx is not None else None, 'gname': g.get('name', '')}
+            SY['now'] = X
+            A = HS.get('acc')
+            if A is not None and HS['sc'].get('on') and not HS.get('paused'):     # 正在算（沒在喘口氣）的時候累計，算完平均
+                A['n'] += 1
+                for k in ('cpu', 'ram', 'gpu', 'gt', 'ct'):
+                    if X.get(k) is not None: A[k] = A.get(k, 0) + X[k]; A[k + '_n'] = A.get(k + '_n', 0) + 1
+            time.sleep(3)
+    finally:
+        SY['run'] = False
+
+
+def sys_now(E):
+    SY['want'] = time.time()
+    if not SY['run']: SY['run'] = True; threading.Thread(target=_sys_bg, args=(E,), daemon=True).start()
+    return SY['now']
+
+
+def diag(E):
+    """看最近幾支：時間花在哪、為什麼排隊、瓶頸是什麼."""
+    L = TL[-6:]; X = SY['now'] or {}; cap = int(_cfg(E).get('cap') or 50)
+    if not L: return {'who': '', 'why': '還在收集（算完幾支才看得出來）'}
+    idle = sum(x.get('idle', 0) for x in L); sc = sum(x.get('scan', 0) for x in L) or 1
+    if idle > sc * 0.25:                                                         # AI 常常在等影片
+        if HS.get('none_t', 0) > idle * 0.5: return {'who': '主電腦', 'why': '這台 AI 常常閒著等：主電腦（3060）轉 480p 跟不上'}
+        return {'who': '傳輸', 'why': '這台 AI 常常閒著等：影片傳過來太慢（看網路或下載限速）'}
+    def avg(k):
+        v = [x[k] for x in L if x.get(k) is not None]; return sum(v) / len(v) if v else None
+    g, c, gt, ct, ram = avg('gpu'), avg('cpu'), avg('gt'), avg('ct'), X.get('ram')
+    if (gt or 0) >= 83 or (ct or 0) >= 95: return {'who': '溫度', 'why': f"太熱可能在降速（顯示卡 {round(gt or 0)}°、CPU {ct if ct is not None else '—'}°）：墊高散熱、清灰塵"}
+    if (ram or 0) >= 90: return {'who': '記憶體', 'why': f'記憶體快滿了（{ram}%）：關掉其他程式'}
+    if cap < 100: return {'who': '效能上限', 'why': f'效能上限 {cap}%：AI 每段會休息；拉到 100% 會更快'}
+    if (g or 0) >= 85: return {'who': '顯示卡', 'why': f'顯示卡已經跑滿（平均 {round(g)}%）：這就是這台的極限'}
+    if (c or 0) >= 90: return {'who': 'CPU', 'why': f'CPU 跑滿（平均 {round(c)}%），顯示卡只有 {round(g or 0)}%：CPU 拖住了'}
+    return {'who': 'AI', 'why': f"顯示卡 {round(g or 0)}%、CPU {round(c or 0)}%，都沒跑滿：AI 本身就是這個速度"}
+
+
 def _helper_bg(E):
     """V0.7.51 邊傳邊算：一條線負責下載（最多先載好 1 支），一條線負責算；等著算的那支也會一直跟主電腦說「我還在」，不會被收回."""
     import queue
@@ -750,7 +826,7 @@ def _helper_bg(E):
         while live():
             for p in list(held):
                 sc_ = HS['sc']['on'] and HS.get('curp') == p                   # V0.7.80 告訴主電腦：這支是正在算的（其他是排隊中）
-                try: HS['mpx'] = _hcall(E, 'prog', {'p': p, 'pct': HS['sc']['pct'] if sc_ else 0, 'scan': sc_, 'msg': HS['msg']}, 20).get('px') or HS.get('mpx')
+                try: HS['mpx'] = _hcall(E, 'prog', {'p': p, 'pct': HS['sc']['pct'] if sc_ else 0, 'scan': sc_, 'msg': HS['msg'], 'sys': sys_now(E), 'diag': diag(E)}, 20).get('px') or HS.get('mpx')
                 except Exception: pass
             for _ in range(60):
                 if not live(): return
@@ -767,17 +843,17 @@ def _helper_bg(E):
                 ver = ''
                 try: ver = str(E.version)
                 except Exception: pass
-                hr = _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view()}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px')
+                hr = _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E)}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px')
                 t = _hcall(E, 'take')
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
             if not t.get('ok'): HS['msg'] = t.get('message') or '主電腦不給'; time.sleep(30); continue
             if t.get('none'):
                 if not HS['sc']['on']: HS['msg'] = '主電腦沒有要算的，等等再問'
-                time.sleep(30); continue
+                HS['none_t'] = HS.get('none_t', 0) + 30; time.sleep(30); continue
             p = t['p']; held[p] = time.time(); f = d / ('sc_' + t['id'] + os.path.splitext(t['n'])[1])
             try:
-                got = f.stat().st_size if f.exists() else 0; HS['dl'] = {'z': t['z'], 'got': got, 'on': True}
+                got = f.stat().st_size if f.exists() else 0; HS['dl'] = {'z': t['z'], 'got': got, 'on': True}; t['_t0'] = time.time()
                 while got < t['z'] and live():
                     h = _hcfg(E)
                     rq = urllib.request.Request(h['master'].rstrip('/') + '/api/dhelp?' + urllib.parse.urlencode({'a': 'get', 'p': p}),
@@ -798,7 +874,7 @@ def _helper_bg(E):
                 HS['dl']['on'] = False
                 if not live(): break
                 if f.stat().st_size != t['z']: raise RuntimeError('下載不完整')
-                HS['wait'] = QQ.qsize() + 1
+                t['_t1'] = time.time(); HS['wait'] = QQ.qsize() + 1
                 while live():
                     try: QQ.put((t, p, f), timeout=5); break
                     except queue.Full: pass
@@ -813,9 +889,11 @@ def _helper_bg(E):
 
     threading.Thread(target=beat, daemon=True).start(); threading.Thread(target=getter, daemon=True).start()
     try:
+        ti = time.time()
         while live():
             try: t, p, f = QQ.get(timeout=5)
             except queue.Empty: continue
+            ts = time.time(); HS['acc'] = {'n': 0}; HS['none_t'] = HS.get('none_t', 0) * 0.8
             HS['wait'] = QQ.qsize(); HS['cur'] = t['n']; HS['curp'] = p; HS['sc'] = {'z': t['z'], 'pct': 0, 'on': True}
 
             class _J(dict):                                                     # _scan 回報進度：記在 HS（畫面看得到）
@@ -838,6 +916,11 @@ def _helper_bg(E):
                 except Exception: pass
                 time.sleep(5)
             finally:
+                A = HS.pop('acc', None) or {}; te = time.time()
+                rec = {'i': HS['done'], 'z': t['z'], 'dl': round(t.get('_t1', ts) - t.get('_t0', ts)), 'q': round(ts - t.get('_t1', ts)), 'idle': round(max(0, ts - ti)), 'scan': round(te - ts)}
+                for k in ('cpu', 'ram', 'gpu', 'gt', 'ct'):
+                    if A.get(k + '_n'): rec[k] = round(A[k] / A[k + '_n'])
+                TL.append(rec); del TL[:-20]; ti = te
                 held.pop(p, None); HS['sc'] = {'z': 0, 'pct': 0, 'on': False}; HS['cur'] = ''
                 try: f.unlink()                                                 # 幫手這邊不留檔（不占空間）
                 except Exception: pass
@@ -854,7 +937,8 @@ def lite_state(E):
     h = _hcfg(E); dl = HS.get('dl') or {}; sc = HS.get('sc') or {}
     return {'on': h['on'], 'run': HS['run'], 'msg': HS['msg'], 'done': HS['done'], 'wait': HS.get('wait', 0), 'paused': HS.get('paused', False),
             'dl': {'on': bool(dl.get('on')), 'z': dl.get('z', 0), 'got': dl.get('got', 0)}, 'sc': {'on': bool(sc.get('on')), 'z': sc.get('z', 0), 'pct': sc.get('pct', 0)},
-            'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'mpx': HS.get('mpx'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')}}
+            'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'mpx': HS.get('mpx'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')},
+            'sys': sys_now(E), 'tl': TL[-8:], 'diag': diag(E) if h['on'] else None}
 
 
 _RC = S.setdefault('rc', {})                                                    # V0.7.54 結果摘要快取（結果檔沒變就不重讀；AI 的結果檔很大，手機一直問會讓整個程式變慢）
@@ -948,7 +1032,7 @@ def state(E):
     return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': c.get('lv') or {}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
-            'active': active_view(), 'me': lab(''), 'ph': per_hour(),
+            'active': active_view(), 'me': lab(''), 'ph': per_hour(), 'sys': sys_now(E),
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
 
