@@ -101,7 +101,7 @@ class LiteWin(QWidget):
         sp = lambda x: f"{x['x']}×・{x['mb']} MB/s" if x else '還在量'
         X = L.get('mpx') or {}
         self.l_spd.setText(f"⚡ 這台 {sp(L.get('spd'))}　｜　主電腦 {sp(L.get('mspd'))}"
-                           + (f"\n🔵 主電腦轉 480p：" + (f"這支 {X.get('pct', 0)}%" if X.get('on') else '沒在轉') + f"・待傳 {X.get('ready', 0)}・已轉 {X.get('done', 0)}" if X else ''))
+                           + (f"\n🔵 主電腦轉 480p：" + (f"同時轉 {X.get('n', 1)} 支・平均 {X.get('pct', 0)}%" if X.get('on') else '沒在轉') + f"・待傳 {X.get('ready', 0)}・已轉 {X.get('done', 0)}" if X else ''))
         r = getattr(self.E, 'cloud_upd', None) or {}; I2 = r.get('info') or {}
         newer = bool(r.get('ok') and r.get('newer') and I2.get('version') != self.ver)
         ck = getattr(self, '_ck', None); busy = bool(getattr(self.win, '_cloud_busy', False))

@@ -268,13 +268,14 @@ def helpers_busy():
 
 def px_brief():
     """給幫手小視窗看的 3060 轉檔進度（不含檔名）."""
-    return {'on': bool(PXS.get('cur')), 'pct': PXS.get('pct', 0) if PXS.get('cur') else 0, 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0)}
+    J_ = list(PXJ.values())
+    return {'on': bool(J_), 'n': len(J_), 'pct': round(sum(x.get('pct', 0) for x in J_) / len(J_), 1) if J_ else 0, 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0)}
 
 
 def ai_cap(E):
     """V0.7.74 本機 AI 用的 %＝總效能 −（有幫手在時）轉 480p 用的 %；最少 10%."""
     c = _cfg(E); tot = max(10, min(100, int(c.get('cap') or 50))); px = int(c.get('pxcap') or 0)
-    if px > 0 and c.get('helpers', True) and helpers_busy() and PXS.get('cur'): tot -= px   # V0.7.76 正在轉才分給轉檔；轉夠了 AI 全速
+    if px > 0 and c.get('helpers', True) and helpers_busy() and PXJ: tot -= px   # V0.7.76 正在轉才分給轉檔；轉夠了 AI 全速
     return max(10, tot)
 
 
@@ -537,7 +538,7 @@ def _px_make(E, p, dst, st=None):
         r0 = subprocess.run([getattr(E, 'ffprobe', '') or 'ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', p], capture_output=True, timeout=60, creationflags=NOWIN)
         dur = float((r0.stdout or b'0').decode().strip() or 0)
     except Exception: pass
-    th = str(max(1, round((os.cpu_count() or 4) * int(_cfg(E).get('pxcap') or 40) / 100)))   # V0.7.74 用幾 % 的 CPU＝開幾條線
+    th = str(max(1, round((os.cpu_count() or 4) * int(_cfg(E).get('pxcap') or 40) / 100 / max(1, int(_cfg(E).get('pxn') or 3)))))   # V0.7.83 幾支同時轉就分一分   # V0.7.74 用幾 % 的 CPU＝開幾條線
     tail = ['-threads', th, '-filter_threads', th, '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-f', 'matroska', part]
     best = 0.0
     nv = ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '32']
@@ -576,6 +577,24 @@ def _px_make(E, p, dst, st=None):
     return False
 
 
+PXJ = S.setdefault('pxj', {})                                                   # V0.7.83 正在轉的每一支：{原檔: {'n', 'pct', 't', 'z'}}
+
+
+def _px_one(E, p):
+    dst = pxdir(E) / (hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16] + '.mkv')
+    st = PXJ[p] = {'n': os.path.basename(p), 'pct': 0, 't': time.time(), 'z': os.path.getsize(p) if os.path.exists(p) else 0}
+    try:
+        ok = _px_make(E, p, dst, st)
+        if ok:
+            PX[p] = str(dst); Q[p] = {'who': RSV, 't': time.time()}; PXS['done'] = PXS.get('done', 0) + 1
+            if ok == 'part': PXP[p] = st.get('part')                            # 只有前面好的一段：結果會註明
+        else: finish(E, p, {'_err': '轉 480p 失敗（可能是壞檔）', '_bad': True})  # 轉不了：多半是壞檔，記下來（之後修），不給幫手
+    except Exception as ex:
+        release(p); PXS['msg'] = f'轉 480p 出錯：{ex}'[:160]
+    finally:
+        PXJ.pop(p, None)
+
+
 def _px_bg(E):
     """幫手最近有來（10 分鐘內）就先轉好 2 支等著；幫手都不在就停."""
     try:
@@ -583,6 +602,11 @@ def _px_bg(E):
             if '.part.' in f.name or '.best.' in f.name or str(f) not in PX.values():
                 try: f.unlink()
                 except Exception: pass
+        for p in list(PX):                                                      # V0.7.83 修 0.7.78～0.7.82 的錯：轉好的也被記成「轉 480p 失敗」→ 拿掉那筆，讓幫手算完再寫
+            try:
+                rp = _res_path(E, p)
+                if rp and rp.exists() and json.loads(rp.read_text(encoding='utf-8')).get('_err') == '轉 480p 失敗（可能是壞檔）': rp.unlink()
+            except Exception: pass
         idle = 0
         while S.get('gen') is GEN and int(_cfg(E).get('pxcap') or 0) > 0 and _cfg(E).get('helpers', True):
             now = time.time()
@@ -596,21 +620,18 @@ def _px_bg(E):
                     q = Q.get(p)
                     if not os.path.isfile(PX[p]): PX.pop(p, None); continue
                     if not q or (q['who'] == RSV) or now - q['t'] >= LEASE: Q[p] = {'who': RSV, 't': now}
+                for p in list(PXJ): Q[p] = {'who': RSV, 't': now}                 # 轉到一半的也保留著
                 ready = sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV)
             hi = int(_cfg(E).get('pxbuf') or 50); lo = int(_cfg(E).get('pxlow') or 35)   # V0.7.76 先轉好 50 支；掉到 35 支以下才再開始轉（中間這段 AI 全速）
             if ready >= hi: PXS['fill'] = False
             elif ready <= lo: PXS['fill'] = True
             PXS['ready'] = ready
             if not PXS.get('fill', True): time.sleep(5); continue
+            n = max(1, min(6, int(_cfg(E).get('pxn') or 3)))                   # V0.7.83 同時轉幾支（像格式工廠一次轉好幾個；顯示卡一次可以壓好幾支）
+            if len(PXJ) >= n or ready + len(PXJ) >= hi: time.sleep(2); continue
             p = claim(E, RSV)
             if not p: time.sleep(30); continue
-            dst = pxdir(E) / (hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16] + '.mkv')
-            PXS['cur'] = os.path.basename(p); PXS['msg'] = '轉 480p 給幫手'; PXS['t'] = time.time(); PXS['z'] = os.path.getsize(p)
-            ok = _px_make(E, p, dst); PXS['cur'] = ''
-            if ok: PX[p] = str(dst); Q[p] = {'who': RSV, 't': time.time()}; PXS['done'] = PXS.get('done', 0) + 1
-            if ok == 'part': PXP[p] = PXS.get('part')                           # 只有前面好的一段：結果會註明，之後修檔清單看得到
-            else:                                                               # 轉不了：多半是壞檔，記下來（之後修），不給幫手
-                finish(E, p, {'_err': '轉 480p 失敗（可能是壞檔）', '_bad': True})
+            threading.Thread(target=_px_one, args=(E, p), daemon=True).start(); time.sleep(1)
     finally:
         PXS['run'] = False; PXS['msg'] = ''
 
@@ -836,7 +857,7 @@ def lab(n):
 def active_view():
     """V0.7.80 正在做的：3060 轉 480p、3060 AI 在看、送去幫手（排隊／在算），每支一筆."""
     A = {}; me = lab('')
-    if PXS.get('cur'): A[PXS['cur']] = {'n': PXS['cur'], 'who': me, 'what': '轉 480p', 'pct': PXS.get('pct', 0), 'k': 0}
+    for x in list(PXJ.values()): A[x['n']] = {'n': x['n'], 'who': me, 'what': '轉 480p', 'pct': x.get('pct', 0), 'k': 0}
     J = S['job']
     if J.get('run') and J.get('cur'): A[J['cur']] = {'n': J['cur'], 'who': me, 'what': 'AI 看', 'pct': J.get('pct', 0), 'k': 1}
     now = time.time()
@@ -875,7 +896,7 @@ def state(E):
     c = dict(c); c.pop('key', None)
     return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': c.get('lv') or {}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
-            'px': {'run': PXS.get('run'), 'cur': PXS.get('cur', ''), 'pct': PXS.get('pct', 0), 'sec': round(time.time() - PXS.get('t', time.time())) if PXS.get('cur') else 0, 'z': PXS.get('z', 0), 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
+            'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
             'active': active_view(), 'me': lab(''),
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 

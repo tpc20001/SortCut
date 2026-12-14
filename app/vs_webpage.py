@@ -313,7 +313,7 @@ function liteDraw(L){const d=$('#liteV');if(!d||!L)return;const I=L.inst||{},dl=
     <div>🧠 ${sc.on?`${fmtB(sc.z)}　${Math.round(sc.pct||0)}%`+(L.paused?'　⏸ 喘口氣':''):'—'}</div>${bar(sc.on?sc.pct:0,'#ff7eb6')}
     <div class="mu" style="font-size:13px">${msg}</div>
     <div style="margin-top:10px">⚡ 這台：${sp(L.spd)}　｜　主電腦：${sp(L.mspd)}</div>
-    ${X?`<div class="mu" style="font-size:13px;margin-top:4px">🔵 主電腦轉 480p：${X.on?`這支 ${X.pct}%`:'沒在轉'}・轉好待傳 ${X.ready} 支・已轉好 ${X.done} 支</div>`:''}
+    ${X?`<div class="mu" style="font-size:13px;margin-top:4px">🔵 主電腦轉 480p：${X.on?`同時轉 ${X.n||1} 支・平均 ${X.pct}%`:'沒在轉'}・轉好待傳 ${X.ready} 支・已轉好 ${X.done} 支</div>`:''}
     <div style="display:flex;align-items:center;gap:8px;margin-top:12px">⚡ 效能<input type="range" id="ltCap" min="10" max="100" step="10" value="${L.cap||50}" class="grow"><b id="ltCapV">${L.cap||50}%</b></div>
     <div style="display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;font-size:13px">限速 MB/s<span>⬆ <input id="ltU" type="number" min="0" step="0.5" value="${+L.upmb||0}" style="width:60px"></span><span>⬇ <input id="ltD" type="number" min="0" step="0.5" value="${+L.dlmb||0}" style="width:60px"></span><span class="mu">0＝不限</span></div>
     <div style="display:flex;align-items:center;gap:8px;margin-top:12px"><span class="mu grow" id="ltUp">☁ V${esc(L.ver||'')}</span><button class="pill" id="ltCk">檢查更新</button><button class="pill acc" id="ltGo" style="display:none">⬇ 更新</button></div>
@@ -1592,7 +1592,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
       const sn=$('#dnSn');sn.oninput=()=>$('#dnSnV').textContent=(+sn.value).toFixed(1);sn.onchange=()=>post({a:'setup',sens:+sn.value});
       $('#dnMin').onchange=e=>post({a:'setup',min:+e.target.value});$('#dnAuto').onchange=e=>post({a:'setup',auto:e.target.checked})}
     $('#dnJob').innerHTML=(I.run||I.msg&&!ST.installed?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;margin:4px 0;padding:8px">🤖 ${esc(I.msg||'')}${I.run&&I.pct?`<div class="pg" style="margin-top:5px"><i style="width:${I.pct}%"></i></div>`:''}</div>`:'')
-      +((ST.px&&ST.px.busy&&c.pxcap)?`<div class="mu" style="font-size:12.5px;margin:4px 0">🔵 轉 480p 給幫手：${ST.px.cur?esc(ST.px.cur)+`　${ST.px.pct||0}%（${sec(ST.px.sec)}）`:'等著'}・準備好 ${ST.px.ready} 支・轉好過 ${ST.px.done} 支　🩷 本機 AI 用 ${ST.px.aicap}%</div>`:'')
+      +((ST.px&&ST.px.busy&&c.pxcap)?`<div class="mu" style="font-size:12.5px;margin:4px 0">🔵 轉 480p 給幫手：${(ST.px.jobs||[]).length?`同時轉 ${ST.px.jobs.length} 支（${ST.px.jobs.map(j=>Math.round(j.pct)+'%').join('、')}）`:'等著'}・準備好 ${ST.px.ready} 支・轉好過 ${ST.px.done} 支　🩷 本機 AI 用 ${ST.px.aicap}%</div>`:'')
       +(J.run?`<div class="si" style="display:block;border:1px solid var(--vline);border-radius:10px;margin:4px 0;padding:8px">💃 ${N(J.done)}／${N(J.total)}　${esc(J.cur||'')}<div class="mu" style="font-size:12px">${esc(J.msg||'')}${J.paused?'・⏸ 讓電腦喘口氣（效能上限）':''}</div><div class="pg" style="margin-top:5px"><i style="width:${Math.round(+J.pct||0)}%"></i></div></div>`:(J.msg?`<div class="mu" style="margin:4px 0">${esc(J.msg)}</div>`:''))
       +(()=>{const sp=x=>x?`${x.x}× 倍速（每秒看 ${x.x} 秒影片）・${x.mb} MB/s`:'還在量';const H=(ST.helpers||[]).filter(h=>h.on&&h.spd);   // V0.7.61 速度＋大概什麼時候看完
         const mb=(ST.spd&&ST.cfg.local!==false?ST.spd.mb:0)+H.reduce((s,h)=>s+(h.spd.mb||0),0),todo=(ST.rows||[]).filter(r=>r.st==='todo'),tz=todo.reduce((s,r)=>s+r.z,0);

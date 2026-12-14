@@ -152,7 +152,7 @@ class DancePage(QWidget):
             tz = sum(r['z'] for r in S['rows'] if r['st'] == 'todo'); eta = tz / 1e6 / mb if mb else 0
             m.append(f"⚡ 本機：{sp(S.get('spd'))}" + ''.join(f"｜{h['name']}：{sp(h['spd'])}" for h in H) + (f"　⏳ 大約 {eta / 3600:.1f} 小時看完" if eta else ''))
         X = S.get('px') or {}
-        if X.get('busy') and S['cfg'].get('pxcap'): m.append(f"🔵 轉 480p 給幫手：" + (f"{X['cur']}　{X.get('pct', 0)}%（{_fb(X['z'])}，轉了 {_sec(X['sec'])}）" if X.get('cur') else '等著') + f"・準備好 {X.get('ready', 0)} 支・轉好過 {X.get('done', 0)} 支　🩷 本機 AI 用 {X.get('aicap')}%")
+        if X.get('busy') and S['cfg'].get('pxcap'): m.append(f"🔵 轉 480p 給幫手：" + ('、'.join(f"{round(j_['pct'])}%" for j_ in X.get('jobs') or []) and f"同時轉 {len(X['jobs'])} 支（" + '、'.join(f"{round(j_['pct'])}%" for j_ in X['jobs']) + '）' or '等著') + f"・準備好 {X.get('ready', 0)} 支・轉好過 {X.get('done', 0)} 支　🩷 本機 AI 用 {X.get('aicap')}%")
         if Sm['n']: m.append(f"共 {Sm['n']:,} 支（{_fb(Sm['z'])}）・看過 {Sm['done']:,}・有跳舞 {Sm['dance']:,}・精華共 {_fb(Sm['oz'])}")
         self.msg.setText('\n'.join(m))
         self.l_key.setText(f"這台是主電腦：在幫手電腦填「主電腦網址」＝這台 SortCut 的手機網址（Tailscale，例如 https://…ts.net:9461），配對碼＝ <b>{S['key']}</b>")
