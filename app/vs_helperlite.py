@@ -19,13 +19,14 @@ def _fb(b):
 class LiteWin(QWidget):
     def __init__(self, win, eng, version):
         super().__init__(None, Qt.Tool | Qt.WindowStaysOnTopHint); self.win = win; self.E = eng; self.ver = version
-        self.setWindowTitle('🤝 SortCut 幫手'); self.setFixedWidth(380)
+        mk = eng.pc_mark() if hasattr(eng, 'pc_mark') else ''; col = eng.pc_color() if hasattr(eng, 'pc_color') else '#888'   # V0.7.79 共用規則 1：小視窗也帶電腦編號顏色
+        self.setWindowTitle(f'{mk}｜SortCut 幫手' if mk else '🤝 SortCut 幫手'); self.setFixedWidth(380)
         self.setStyleSheet('QWidget{background:#11151b;color:#e8ecf2;font-size:13px} QLineEdit{background:#1b212b;border:1px solid #2f3846;border-radius:6px;padding:4px}'
                            'QPushButton{background:#1f2631;border:1px solid #333d4b;border-radius:7px;padding:5px 10px} QPushButton:hover{background:#283140}'
                            'QProgressBar{background:#1b212b;border:none;border-radius:5px;height:10px;text-align:center;font-size:10px} QProgressBar::chunk{background:#ff7eb6;border-radius:5px}'
                            'QLabel#m{color:#8a96a8;font-size:12px}')
         v = QVBoxLayout(self); v.setContentsMargins(12, 10, 12, 10); v.setSpacing(5)          # V0.7.77 版面縮緊：按鈕放最上面、進度條裡面直接寫數字
-        r = QHBoxLayout(); self.dot = QLabel('⚪'); r.addWidget(self.dot); t = QLabel('<b>SortCut 幫手</b>'); r.addWidget(t, 1)
+        r = QHBoxLayout(); self.dot = QLabel('⚪'); r.addWidget(self.dot); t = QLabel((f'<b style="color:#0b0e13;background:{col};border-radius:9px;padding:0 6px">{mk}</b> ' if mk else '') + '<b>SortCut 幫手</b>'); r.addWidget(t, 1)
         b = QPushButton('完整版'); b.setToolTip('暫時打開完整的 SortCut；關掉後一樣是這個小視窗'); b.clicked.connect(self._full); r.addWidget(b)
         self.b_on = QPushButton(''); self.b_on.clicked.connect(self._toggle); r.addWidget(self.b_on)
         b = QPushButton('✕'); b.setFixedWidth(30); b.clicked.connect(self.hide); r.addWidget(b); v.addLayout(r)

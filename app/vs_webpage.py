@@ -307,7 +307,7 @@ function liteDraw(L){const d=$('#liteV');if(!d||!L)return;const I=L.inst||{},dl=
   const msg=`已算完 ${L.done} 支`+(L.wait?`・等著算 ${L.wait} 支`:'')+(L.msg&&!String(L.msg).startsWith('✔')?'・'+esc(L.msg):'');
   const ae=document.activeElement,keep=ae&&['ltCap','ltU','ltD'].includes(ae.id);
   const html=`<div style="max-width:520px;margin:0 auto;font-size:15px;line-height:1.5">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><span style="font-size:18px">${L.run?'🟢':'⚪'}</span><b style="font-size:18px">SortCut 幫手</b><span class="grow"></span><button class="pill" id="ltFull">完整版</button></div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><span style="font-size:18px">${L.run?'🟢':'⚪'}</span>${L.mk?`<b style="background:${esc(L.col||'#888')};color:#0b0e13;border-radius:10px;padding:0 7px">${esc(L.mk)}</b>`:''}<b style="font-size:18px">SortCut 幫手</b><span class="grow"></span><button class="pill" id="ltFull">完整版</button></div>
     ${(I.run||!L.ai)?`<div class="mu">${ai}</div>`:''}
     <div style="margin-top:8px">📥 ${dl.on?`${fmtB(dl.got)}／${fmtB(dl.z)}`:(L.on?'等下一支':'—')}</div>${bar(dl.on?dl.got*100/Math.max(1,dl.z):0,'#ff7eb6')}
     <div>🧠 ${sc.on?`${fmtB(sc.z)}　${Math.round(sc.pct||0)}%`+(L.paused?'　⏸ 喘口氣':''):'—'}</div>${bar(sc.on?sc.pct:0,'#ff7eb6')}
