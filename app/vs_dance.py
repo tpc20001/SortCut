@@ -37,7 +37,8 @@ def setup(E, **kw):
     c = _cfg(E)
     for k in ('src', 'out'):
         if kw.get(k) is not None: c[k] = str(kw[k]).strip().strip('"')
-    if kw.get('cap') is not None: c['cap'] = max(10, min(100, int(kw['cap'])))
+    if kw.get('cap') is not None:
+        c['cap'] = max(10, min(100, int(kw['cap']))); sb_write(c['cap'])           # V0.7.93 這就是兩邊共用的總上限：寫給 TikLive 看
     for k in ('upmb', 'dlmb'):
         if kw.get(k) is not None: c[k] = max(0.0, min(1000.0, float(kw[k])))
     if kw.get('pxcap') is not None: c['pxcap'] = max(0, min(90, int(kw['pxcap'])))
@@ -292,11 +293,80 @@ def tl_share():
     TLS['v'] = v; return v
 
 
+# ---------------------------------------------------------------- V0.7.93 跟 TikLive 共用效能上限（規格寫在試算表「對接 TikLive×SortCut」六）
+SBS = S.setdefault('sb', {'run': False, 't': 0, 'total': None, 'tl': None, 'rt': 0})
+
+
+def sb_dir():
+    return Path(r'C:\ProgramData\SharedBudget') if os.name == 'nt' else Path(os.environ.get('SB_DIR', '/tmp/SharedBudget'))
+
+
+def _sb_put(name, D):
+    try:
+        d = sb_dir(); d.mkdir(parents=True, exist_ok=True); tmp = d / (name + '.tmp')
+        tmp.write_text(json.dumps(D, ensure_ascii=False), encoding='utf-8'); os.replace(tmp, d / name)
+    except Exception: pass
+
+
+def _sb_get(name):
+    try: return json.loads((sb_dir() / name).read_text(encoding='utf-8-sig'))
+    except Exception: return None
+
+
+def sb_write(total):
+    t = int(time.time()); SBS['total'] = int(total); SBS['t'] = t
+    _sb_put('budget.json', {'v': 1, 'total': int(total), 't': t, 'by': 'SortCut'})
+
+
+def _sb_want():
+    k = []
+    if S['job'].get('run'): k.append('ai')
+    if PXJ: k.append('480p')
+    if HS.get('run') and (HS.get('sc') or {}).get('on'): k.append('ai')
+    return sorted(set(k))
+
+
+def sb_share(E):
+    """這台 SortCut 可以用幾 %：總上限 ÷ 正在忙的程式數（TikLive 60 秒內回報 want 才算）."""
+    tot = int(_cfg(E).get('cap') or 90); tl = SBS.get('tl')
+    if tl and tl.get('want') and time.time() - float(tl.get('t') or 0) <= 60: return max(10, tot // 2)
+    return tot
+
+
+def _sb_bg(E):
+    try:
+        while S.get('gen') is GEN:
+            B = _sb_get('budget.json')                                          # 每 5 秒：TikLive 那邊拉過拉桿 → 跟上
+            if B and isinstance(B.get('total'), (int, float)) and float(B.get('t') or 0) > SBS.get('t', 0):
+                SBS['t'] = float(B['t']); SBS['total'] = int(max(10, min(100, B['total'])))
+                c = _cfg(E)
+                if int(c.get('cap') or 0) != SBS['total']: c['cap'] = SBS['total']; E.cfg.set('dance', c)
+            elif B is None and SBS.get('total') is None: sb_write(int(_cfg(E).get('cap') or 90))   # 還沒有這個檔：用現在的值開一個
+            SBS['tl'] = _sb_get('tiklive.json')
+            if time.time() - SBS['rt'] >= 10:                                    # 每 10 秒：回報自己
+                SBS['rt'] = time.time(); k = _sb_want()
+                _sb_put('sortcut.json', {'v': 1, 't': int(time.time()), 'want': bool(k), 'kinds': k, 'use': sb_share(E) if k else 0})
+            time.sleep(5)
+    finally:
+        SBS['run'] = False
+
+
+def sb_start(E):
+    if not SBS['run']: SBS['run'] = True; threading.Thread(target=_sb_bg, args=(E,), daemon=True).start()
+
+
+def sb_view(E):
+    tl = SBS.get('tl') or {}; on = bool(tl.get('want')) and time.time() - float(tl.get('t') or 0) <= 60
+    return {'total': int(_cfg(E).get('cap') or 90), 'tl_on': on, 'tl_seen': bool(tl) and time.time() - float(tl.get('t') or 0) <= 60, 'tl_kinds': tl.get('kinds') or [], 'share': sb_share(E)}
+
+
 def ai_cap(E):
     """V0.7.74 本機 AI 用的 %＝總效能 −（有幫手在時）轉 480p 用的 %；最少 10%."""
-    c = _cfg(E); tot = max(10, min(100, int(c.get('cap') or 50))); px = int(c.get('pxcap') or 0)
-    T = tl_share()
-    if T: tot = min(tot, max(10, 100 - T['cap']))                               # V0.7.92 TikLive 在用顯示卡：SortCut 退到剩下的
+    c = _cfg(E); tot = max(10, min(100, sb_share(E))); px = int(c.get('pxcap') or 0)   # V0.7.93 總上限跟 TikLive 公平分
+    tl = SBS.get('tl')
+    if not (tl and time.time() - float(tl.get('t') or 0) <= 60):              # TikLive 還沒做新的回報檔：照舊的 gpu_share.json 退
+        T = tl_share()
+        if T: tot = min(tot, max(10, 100 - T['cap']))
     if px > 0 and c.get('helpers', True) and helpers_busy() and PXJ: tot -= min(px, max(0, tot - 10))   # V0.7.76 正在轉才分給轉檔；轉夠了 AI 全速
     return max(10, tot)
 
@@ -318,7 +388,7 @@ def gd_status(E, ver=''):
     return {'ok': True, 'name': 'SortCut', 'ver': ver, 'pc': me, 'state': 'error' if err else ('busy' if busy else 'ok'),
             'msg': err or ('；'.join(f"{j['what']}（剩 {j['left']}）" for j in jobs) if jobs else '閒著'), 'jobs': jobs,
             'queue': {'todo': todo, 'ready480': len(PX), 'converting': len(PXJ), 'helper_wait': HS.get('wait', 0) if h['on'] else 0},
-            'per_hour': per_hour(), 'cap': _cfg(E).get('cap'), 'ai_cap': ai_cap(E), 'yield_to_tiklive': T,
+            'per_hour': per_hour(), 'cap': _cfg(E).get('cap'), 'ai_cap': ai_cap(E), 'yield_to_tiklive': T, 'shared': sb_view(E),
             'sys': {k: X.get(k) for k in ('cpu', 'ram', 'gpu', 'enc', 'dec', 'vram', 'gt', 'ct', 'rx', 'tx')},
             'helpers': [{'pc': lab(k), 'on': time.time() - v.get('seen', 0) < 90, 'pct': v.get('pct', 0), 'x': (v.get('spd') or {}).get('x'), 'sys': v.get('sys')} for k, v in sorted(HL.items())],
             't': int(time.time())}
@@ -1096,12 +1166,12 @@ def state(E):
     return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': c.get('lv') or {}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
-            'active': active_view(), 'me': lab(''), 'ph': per_hour(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E),
+            'active': active_view(), 'me': lab(''), 'ph': per_hour(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E), 'sb': sb_view(E),
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
 
 def kick(E):
-    try: sys_now(E)                                                              # V0.7.88 背景一直記效能紀錄
+    try: sys_now(E); sb_start(E)                                                 # V0.7.88 背景一直記效能紀錄；V0.7.93 跟 TikLive 共用上限
     except Exception: pass
     """程式開著每幾分鐘叫一次：設定好了、AI 裝好了、有還沒看的 → 自己開始（使用者要的：全自動）."""
     c = _cfg(E)
