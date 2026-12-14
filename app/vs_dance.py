@@ -371,8 +371,10 @@ def _has_res(E, p):
 def claim(E, who):
     """拿下一支還沒看、也沒人在看的."""
     now = time.time()
+    L = list_src(E)
+    if _cfg(E).get('srlast', True): L = sorted(L, key=lambda x: 1 if os.path.basename(x).lower().startswith(('screenrecorder', 'screen_recorder', 'screen recorder')) else 0)   # V0.7.91 先看主播的，Screenrecorder 系列放最後（已經轉好排著的照排）
     with S['lock']:
-        for p in list_src(E):
+        for p in L:
             q = Q.get(p)
             if q and now - q['t'] < LEASE: continue                                # 有人在看／剛看完正在剪
             if _has_res(E, p): continue
