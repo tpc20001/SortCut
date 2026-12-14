@@ -765,7 +765,7 @@ def _cpu_temp():
 
 def _sys_bg(E):
     try:
-        while S.get('gen') is GEN and time.time() - SY.get('want', 0) < 120:
+        while S.get('gen') is GEN and (time.time() - SY.get('want', 0) < 120 or HS.get('run') or S['job'].get('run') or PXJ):   # 有人在看、或正在做事就一直記
             P = getattr(E, 'perf', None); g = (getattr(P, 'gpu', None) or {}) if P else {}
             n = _netstat(); now = time.time(); rx = tx = None
             if n and SY['net']:
@@ -776,6 +776,8 @@ def _sys_bg(E):
                  'gt': g.get('temp'), 'vram': round(g['mem'] * 100 / g['mem_t']) if g.get('mem_t') else None, 'ct': SY['ctemp'],
                  'rx': round(rx, 2) if rx is not None else None, 'tx': round(tx, 2) if tx is not None else None, 'gname': g.get('name', '')}
             SY['now'] = X
+            SY['k'] = SY.get('k', 0) + 1
+            if SY['k'] % 10 == 1: perf_log(E, 'sys', X)                         # V0.7.88 每 30 秒記一筆（之後看什麼時候做了什麼、溫度怎麼變）
             A = HS.get('acc')
             if A is not None and HS['sc'].get('on') and not HS.get('paused'):     # 正在算（沒在喘口氣）的時候累計，算完平均
                 A['n'] += 1
@@ -784,6 +786,20 @@ def _sys_bg(E):
             time.sleep(3)
     finally:
         SY['run'] = False
+
+
+def perf_log(E, kind, D):
+    """記到 Data/dance/效能紀錄_YYYY-MM.csv：時間、哪一種、這台在做什麼、數值（Excel 打得開）."""
+    try:
+        d = Path(E.data) / 'dance'; d.mkdir(parents=True, exist_ok=True); f = d / f"效能紀錄_{time.strftime('%Y-%m')}.csv"
+        new = not f.exists()
+        doing = ('AI 看' if HS['sc'].get('on') or S['job'].get('run') else '') + ('・轉 480p×%d' % len(PXJ) if PXJ else '') + ('・下載' if (HS.get('dl') or {}).get('on') else '')
+        with open(f, 'a', encoding='utf-8-sig' if new else 'utf-8') as o:
+            if new: o.write('時間,種類,在做什麼,效能上限,轉檔佔,CPU%,記憶體%,顯卡%,編碼%,解碼%,顯卡記憶體%,顯卡溫度,CPU溫度,網路下MB/s,網路上MB/s,大小MB,傳秒,排隊秒,閒等秒,算秒,說明\n')
+            c = _cfg(E); g = lambda k: '' if D.get(k) is None else D.get(k)
+            o.write(','.join(str(x) for x in [time.strftime('%Y-%m-%d %H:%M:%S'), kind, doing, c.get('cap'), c.get('pxcap'), g('cpu'), g('ram'), g('gpu'), g('enc'), g('dec'), g('vram'), g('gt'), g('ct'), g('rx'), g('tx'),
+                                              round(D['z'] / 1048576) if D.get('z') else '', g('dl'), g('q'), g('idle'), g('scan'), str(D.get('why', '')).replace(',', '，')]) + '\n')
+    except Exception: pass
 
 
 def sys_now(E):
@@ -921,6 +937,7 @@ def _helper_bg(E):
                 for k in ('cpu', 'ram', 'gpu', 'gt', 'ct'):
                     if A.get(k + '_n'): rec[k] = round(A[k] / A[k + '_n'])
                 TL.append(rec); del TL[:-20]; ti = te
+                perf_log(E, '一支', dict(rec, why=(diag(E) or {}).get('why', '')))
                 held.pop(p, None); HS['sc'] = {'z': 0, 'pct': 0, 'on': False}; HS['cur'] = ''
                 try: f.unlink()                                                 # 幫手這邊不留檔（不占空間）
                 except Exception: pass
@@ -1037,6 +1054,8 @@ def state(E):
 
 
 def kick(E):
+    try: sys_now(E)                                                              # V0.7.88 背景一直記效能紀錄
+    except Exception: pass
     """程式開著每幾分鐘叫一次：設定好了、AI 裝好了、有還沒看的 → 自己開始（使用者要的：全自動）."""
     c = _cfg(E)
     if _hcfg(E)['on'] and not HS['run']: helper_start(E)                       # 這台是幫手電腦
