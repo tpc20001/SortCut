@@ -543,10 +543,10 @@ class WebServer:
         except Exception: return data
 
     def manifest(self):
-        nm_ = ''
-        try: nm_ = self.E().pc_name()
+        nm_ = ''; mk_ = ''
+        try: nm_ = self.E().pc_name(); mk_ = str(self.E().pc_mark())[:2]
         except Exception: pass
-        m = {'name': f'SortCut {nm_}'.strip(), 'short_name': f'SortCut {nm_}'.strip()[:24], 'start_url': './', 'scope': './', 'display': 'standalone', 'orientation': 'portrait',
+        m = {'name': f'{mk_}｜SortCut {nm_}'.strip('｜ '), 'short_name': (f'{mk_}｜SortCut' if mk_ else 'SortCut'),   # V0.7.78 共用規則 1：桌面捷徑也帶電腦編號 'start_url': './', 'scope': './', 'display': 'standalone', 'orientation': 'portrait',
              'background_color': '#0b0f14', 'theme_color': '#0b0f14', 'id': 'videosift-phone', 'lang': 'zh-TW',
              'icons': [{'src': 'icon-192.png', 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'}, {'src': 'icon-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
                        {'src': 'icon-mask.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'}]}
@@ -569,7 +569,7 @@ class WebServer:
             E = self.E(); nm_ = re.sub(r'[`$\\\'"]', '', str(E.pc_name())).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'); col = E.pc_color()
             tag = f'<span class="pcn" style="color:{col}">● {nm_}</span>'
             html = html.replace('alt="">SortCut</div>', 'alt="">SortCut ' + tag + '</div>').replace('border-radius:11px">SortCut</div>', 'border-radius:11px">SortCut ' + tag + '</div>')
-            html = html.replace('<title>SortCut</title>', f'<title>SortCut {nm_}</title>')
+            mk_ = re.sub(r'[<>&"\']', '', str(E.pc_mark()))[:2]; html = html.replace('<title>SortCut</title>', f'<title>{mk_}｜SortCut {nm_}</title>')   # V0.7.78 共用規則 1：標題也帶電腦編號
         except Exception: pass
         return Resp(200, html.encode('utf-8'), 'text/html; charset=utf-8')
 

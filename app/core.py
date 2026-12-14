@@ -2031,14 +2031,26 @@ class Engine:
     def pc_name(self):
         return str(self.cfg.get('pc_name') or platform.node() or '這台電腦').strip()[:20]
 
+    PC_RULE = {'3': '#ff8a3d', '1': '#45d483', '4': '#b48cff'}                    # V0.7.78 共用規則 1：3060 橘「3」、1060 綠「1」、4080 紫「4」（跟 TikLive 一樣）
+
+    def pc_rule(self):
+        """這台是哪一台（照電腦名稱）：3060／1060／4080 → '3'／'1'／'4'；其他 → ''."""
+        t = ((platform.node() or '') + ' ' + str(self.cfg.get('pc_name') or '')).upper()
+        for k, keys in (('3', ('3060', 'THE_TOWER')), ('1', ('1060', 'DESKTOP-797CHJD')), ('4', ('4080', 'LAPTOP-ACTDRP6N'))):
+            if any(x in t for x in keys): return k
+        return ''
+
     def pc_mark(self):
         """V0.6.80 圖示圓點上的字：自己設的（1～2 個字）；沒設：名稱裡有顯卡型號那種 4 位數（3060、1060）→ 第一個數字，不然名稱第一個字."""
         m = str(self.cfg.get('pc_mark') or '').strip()[:2]
         if m: return m
+        if self.pc_rule(): return self.pc_rule()
         n = self.pc_name() or '?'; d = re.findall(r'(?<!\d)(\d{4})(?!\d)', n)
         return d[-1][0] if d else n[:1].upper()
 
     def pc_color(self):
+        rk = self.pc_rule()
+        if rk and not str(self.cfg.get('pc_mark') or '').strip(): return self.PC_RULE[rk]   # V0.7.78 共用規則 1：這三台固定顏色
         c = str(self.cfg.get('pc_color') or '')
         if c.startswith('#') and len(c) == 7: return c
         n = self.pc_name()                                                          # V0.6.80 使用者：1060（不關機那台）綠、3060 橘

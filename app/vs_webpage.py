@@ -1614,7 +1614,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
     if($('#hSt'))$('#hSt').textContent=hc.on?`${hs.run?'🟢':'⚪'} ${hs.cur?'正在算 '+hs.cur+' '+Math.round(hs.pct||0)+'%・':''}${hs.msg||''}・算完 ${hs.done||0} 支`:'';
     const ic={todo:'⏳ 還沒看',none:'😶 沒找到跳舞',err:'⚠ 出錯',dance:'💃'};
     $('#dnL').innerHTML=(ST.rows||[]).map((r,i)=>`<div style="border-bottom:1px solid #8883;padding:7px 2px"><div class="row" style="gap:6px"><b class="grow" style="min-width:0;word-break:break-all;font-size:13px">${esc(r.n)}</b>${r.out?`<button class="pill acc" data-pl="${i}">▶ 精華</button>`:''}<button class="pill" data-po="${i}">原片</button></div>
-      <div class="mu" style="font-size:12px">${r.st==='dance'?`💃 ${r.segs.length} 段、共 ${sec(r.dl)}／原本 ${sec(r.dur)}・${fmtB(r.z)} → ${fmtB(r.oz)}`:ic[r.st]}${r.err?'：'+esc(r.err):''}</div></div>`).join('')||(ST.cfg.src?'<div class="mu">這個資料夾沒有影片</div>':'');
+      <div class="mu" style="font-size:12px">${r.by?`<b>［${esc(r.by)}］</b>`:''}${r.st==='dance'?`💃 ${r.segs.length} 段、共 ${sec(r.dl)}／原本 ${sec(r.dur)}・${fmtB(r.z)} → ${fmtB(r.oz)}`:ic[r.st]}${r.err?'：'+esc(r.err):''}${r.part?`　⚠ 後面壞掉，只看前 ${sec(r.part)}`:''}</div></div>`).join('')||(ST.cfg.src?'<div class="mu">這個資料夾沒有影片</div>':'');
     return J.run||I.run}
   const RVG={S:['S','無條件保存','#ffc94d'],A:['A','保存','#45d483'],AD:['AD','A-Dance','#56e39f'],AS:['AS','A-Sing','#f78fb3'],B:['B','普通','#2ec4b6'],E:['E','觀察','#4dc9ff'],G:['G','只錄聲音','#b48cff'],F:['F','刪除','#ff4d6d']},RVGK=Object.keys(RVG);   // V0.7.60 跟 TikLive 主播清單同一套等級
   function roster(){   // V0.7.60 👥 主播清單：照檔名「主播-20260111…」分人，每人一張卡（TikLive 主播清單同樣子）；點進去看他的每一場精華

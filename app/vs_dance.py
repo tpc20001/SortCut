@@ -401,6 +401,24 @@ def finish(E, p, R, J=None):
     release(p)
 
 
+def _salvage(E, p, J, R):
+    """AI 看原檔失敗（多半是後面壞掉）→ 把前面還能解的轉成 480p，再看一次；時間軸跟原檔一樣，剪的時候還是剪原檔."""
+    st = {}; d = pxdir(E) / ('salv_' + hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16] + '.mkv')
+    try:
+        J['msg'] = '這支有壞掉的地方：把前面好的轉出來再看'; J['pct'] = 0
+        ok = _px_make(E, p, d, st)
+        if not ok: R['_bad'] = True; return R
+        R2 = _scan(E, str(d), J); R2['_by'] = os.environ.get('COMPUTERNAME') or '本機'; R2['_fix'] = R.get('_err', '')[:200]
+        if ok == 'part': R2['_part'] = st.get('part')
+        return R2
+    except Exception as ex:
+        R['_bad'] = True; R['_err'] = (R.get('_err', '') + '；救前段也失敗：' + str(ex))[:300]; return R
+    finally:
+        for f in (d, Path(str(d) + '.best.mkv'), Path(str(d) + '.part.mkv')):
+            try: f.unlink()
+            except Exception: pass
+
+
 def _job_bg(E):
     J = S['job']
     try:
@@ -411,9 +429,11 @@ def _job_bg(E):
             if not p: break
             J['cur'] = os.path.basename(p); J['pct'] = 0
             try:
-                t0_ = time.time(); R = _scan(E, p, J); R['_by'] = '本機'; spd_add(R.get('dur'), os.path.getsize(p), time.time() - t0_)
+                t0_ = time.time(); R = _scan(E, p, J); R['_by'] = os.environ.get('COMPUTERNAME') or '本機'; spd_add(R.get('dur'), os.path.getsize(p), time.time() - t0_)
             except SystemExit: release(p); break
-            except Exception as ex: R = {'_err': str(ex)[:300]}
+            except Exception as ex:
+                R = {'_err': str(ex)[:300]}
+                if not J['stop']: R = _salvage(E, p, J, R)                      # V0.7.78 後半段壞掉：只看前面好的那段
             if J['stop']: release(p); break
             finish(E, p, R, J); J['done'] += 1
         J['msg'] = '已停止' if J['stop'] else (J['msg'] if J['msg'].startswith('本機不算') else f"✔ 這輪看完 {J['done']} 支")
@@ -456,7 +476,9 @@ def helper_api(E, req_json, who, a):
     if a == 'prog': h['pct'] = req_json.get('pct', 0); h['msg'] = req_json.get('msg', ''); return {'ok': True, 'px': px_brief()}
     if a == 'fail': h['cur'] = ''; _px_drop(p); release(p); return {'ok': True}
     if a == 'done':
-        _px_drop(p); R = req_json.get('r') or {}; R['_by'] = who; h['done'] = h.get('done', 0) + 1; h['cur'] = ''
+        _px_drop(p); R = req_json.get('r') or {}; R['_by'] = who
+        if p in PXP: R['_part'] = PXP.pop(p)
+        h['done'] = h.get('done', 0) + 1; h['cur'] = ''
         threading.Thread(target=finish, args=(E, p, R), daemon=True).start()
         return {'ok': True}
     return {'ok': False, 'message': '不懂'}
@@ -473,6 +495,7 @@ def helper_file(E, p, who):
 # ---------------------------------------------------------------- V0.7.73 給幫手的低畫質版（480p）：主電腦用顯示卡先轉好、排在旁邊等幫手來拿
 PX = S.setdefault('px', {})                                                     # {原檔: 轉好的低畫質檔}
 PXS = S.setdefault('pxs', {'run': False, 'cur': '', 'msg': ''})
+PXP = S.setdefault('pxp', {})                                                   # V0.7.78 {原檔: 前面好的秒數}（後半段壞掉的）
 RSV = '(轉好等幫手)'
 
 
@@ -501,35 +524,48 @@ def _px_start(E):
     PXS['run'] = True; threading.Thread(target=_px_bg, args=(E,), daemon=True).start()
 
 
-def _px_make(E, p, dst):
-    part = str(dst) + '.part.mp4'
-    PXS['pct'] = 0; dur = 0
+def _px_make(E, p, dst, st=None):
+    """轉 480p（mkv：轉到一半壞掉，前面那段一樣能用）. 回傳 True＝整支、'part'＝只有前面好的一段（V0.7.78）、False＝不行."""
+    st = PXS if st is None else st
+    part = str(dst) + '.part.mkv'
+    st['pct'] = 0; dur = 0
     try:
         r0 = subprocess.run([getattr(E, 'ffprobe', '') or 'ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', p], capture_output=True, timeout=60, creationflags=NOWIN)
         dur = float((r0.stdout or b'0').decode().strip() or 0)
     except Exception: pass
     th = str(max(1, round((os.cpu_count() or 4) * int(_cfg(E).get('pxcap') or 40) / 100)))   # V0.7.74 用幾 % 的 CPU＝開幾條線
-    tail = ['-threads', th, '-filter_threads', th, '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-movflags', '+faststart', part]
+    tail = ['-threads', th, '-filter_threads', th, '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-f', 'matroska', part]
+    best = 0.0
     for hw, v in ((['-hwaccel', 'auto'], ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '32']), ([], ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '32']), ([], ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30'])):
-        base = [E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-err_detect', 'ignore_err', '-threads', th] + hw + ['-i', p, '-map', '0:v:0', '-map', '0:a?', '-vf', 'scale=-2:480']
-        pf = str(dst) + '.prog'
+        base = [E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-err_detect', 'ignore_err', '-fflags', '+discardcorrupt', '-threads', th] + hw + ['-i', p, '-map', '0:v:0', '-map', '0:a?', '-vf', 'scale=-2:480']
+        pf = str(dst) + '.prog'; ot = 0.0
         try:
             pr = subprocess.Popen(base + v + ['-progress', pf, '-nostats'] + tail, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   creationflags=NOWIN | (0x00004000 if os.name == 'nt' else 0))
-            t0 = time.time()
+            t0 = time.time(); last = (0.0, time.time())
             while pr.poll() is None:                                            # V0.7.74 轉到幾 %（幫手小視窗也看得到）
                 time.sleep(1)
                 try:
                     m = re.findall(r'out_time_us=(\d+)', open(pf, encoding='utf-8', errors='ignore').read())
-                    if m and dur: PXS['pct'] = min(99.0, round(int(m[-1]) / 1e6 / dur * 100, 1))
+                    if m: ot = int(m[-1]) / 1e6
+                    if dur: st['pct'] = min(99.0, round(ot / dur * 100, 1))
                 except Exception: pass
+                if ot > last[0]: last = (ot, time.time())
+                elif time.time() - last[1] > 120: pr.kill()                    # 後面壞掉卡住：2 分鐘沒前進就停，前面轉好的留著
                 if time.time() - t0 > 3600: pr.kill()
-            if pr.returncode == 0 and os.path.getsize(part) > 0: os.replace(part, dst); return True
+            pr.wait(30)
+            if pr.returncode == 0 and os.path.getsize(part) > 0 and (not dur or ot >= dur * 0.97): os.replace(part, dst); return True
+            if ot > best and os.path.exists(part) and os.path.getsize(part) > 0:  # 轉到一半：前面好的先留著，再試下一種方式看能不能更完整
+                best = ot; os.replace(part, str(dst) + '.best.mkv')
         except Exception: pass
         finally:
             try: os.remove(pf)
             except Exception: pass
     try: os.remove(part)
+    except Exception: pass
+    bp = str(dst) + '.best.mkv'
+    if best >= 30 and os.path.exists(bp): os.replace(bp, dst); st['part'] = round(best); return 'part'   # V0.7.78 後半段壞掉：只用前面好的那段
+    try: os.remove(bp)
     except Exception: pass
     return False
 
@@ -538,7 +574,7 @@ def _px_bg(E):
     """幫手最近有來（10 分鐘內）就先轉好 2 支等著；幫手都不在就停."""
     try:
         for f in pxdir(E).glob('*'):                                            # 上次留下的
-            if f.name.endswith('.part.mp4') or str(f) not in PX.values():
+            if '.part.' in f.name or '.best.' in f.name or str(f) not in PX.values():
                 try: f.unlink()
                 except Exception: pass
         idle = 0
@@ -562,10 +598,11 @@ def _px_bg(E):
             if not PXS.get('fill', True): time.sleep(5); continue
             p = claim(E, RSV)
             if not p: time.sleep(30); continue
-            dst = pxdir(E) / (hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16] + '.mp4')
+            dst = pxdir(E) / (hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16] + '.mkv')
             PXS['cur'] = os.path.basename(p); PXS['msg'] = '轉 480p 給幫手'; PXS['t'] = time.time(); PXS['z'] = os.path.getsize(p)
             ok = _px_make(E, p, dst); PXS['cur'] = ''
             if ok: PX[p] = str(dst); Q[p] = {'who': RSV, 't': time.time()}; PXS['done'] = PXS.get('done', 0) + 1
+            if ok == 'part': PXP[p] = PXS.get('part')                           # 只有前面好的一段：結果會註明，之後修檔清單看得到
             else:                                                               # 轉不了：多半是壞檔，記下來（之後修），不給幫手
                 finish(E, p, {'_err': '轉 480p 失敗（可能是壞檔）', '_bad': True})
     finally:
@@ -767,7 +804,7 @@ def _summary(rp):
     if c and c[0] == mt: return c[1]
     try: R = json.loads(rp.read_text(encoding='utf-8'))
     except Exception: return None
-    sm = {k: R.get(k) for k in ('_segs', '_out', '_err', '_cut_err', 'dur', '_by', '_like', '_fav')}
+    sm = {k: R.get(k) for k in ('_segs', '_out', '_err', '_cut_err', 'dur', '_by', '_like', '_fav', '_part', '_fix')}
     _RC[str(rp)] = (mt, sm); return sm
 
 
@@ -793,7 +830,8 @@ def results(E):
         w_, dy = who_of(os.path.basename(p))
         out.append({'p': p, 'n': os.path.basename(p), 'who': w_, 'day': dy, 'z': z, 'st': 'todo' if R is None else ('err' if R.get('_err') or R.get('_cut_err') else ('dance' if sg else 'none')),
                     'err': (R or {}).get('_err') or (R or {}).get('_cut_err') or '', 'dur': (R or {}).get('dur') or 0, 'segs': sg, 'dl': round(sum(b - a for a, b, _ in sg), 1),
-                    'out': o if o and os.path.exists(o) else '', 'oz': os.path.getsize(o) if o and os.path.exists(o) else 0, 'like': bool((R or {}).get('_like')), 'fav': bool((R or {}).get('_fav'))})
+                    'out': o if o and os.path.exists(o) else '', 'oz': os.path.getsize(o) if o and os.path.exists(o) else 0, 'like': bool((R or {}).get('_like')), 'fav': bool((R or {}).get('_fav')),
+                    'by': (R or {}).get('_by') or '', 'part': (R or {}).get('_part') or 0})   # V0.7.78 哪台算的（比對 3060／4080）、後段壞掉只算前面幾秒
     return out
 
 

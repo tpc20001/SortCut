@@ -163,10 +163,12 @@ class DancePage(QWidget):
         self.l_hl.setText('\n'.join(L) or '還沒有幫手電腦連上來')
         hs = S['hs']; self.l_hs.setText((f"{'🟢' if hs['run'] else '⚪'} " + (f"正在算 {hs['cur']} {round(hs['pct'] or 0)}%・" if hs['cur'] else '') + f"{hs['msg'] or ''}・算完 {hs['done']} 支") if self.c_hon.isChecked() else '')
         self.pg.setVisible(bool(I['run'] or J['run'])); self.pg.setValue(int(I['pct'] if I['run'] else J['pct'] or 0))
-        sig = str([(r['p'], r['st'], r['oz']) for r in S['rows']])
+        sig = str([(r['p'], r['st'], r['oz'], r.get('by')) for r in S['rows']])
         if sig == self._sig and not force: return
         self._sig = sig; self._rows = S['rows']; self.tb.setRowCount(len(self._rows))
         ic = {'todo': '⏳ 還沒看', 'none': '😶 沒找到跳舞', 'err': '⚠ 出錯', 'dance': ''}
         for i, r in enumerate(self._rows):
             res = (f"💃 {len(r['segs'])} 段、共 {_sec(r['dl'])}／原本 {_sec(r['dur'])}" if r['st'] == 'dance' else ic[r['st']]) + (f"：{r['err']}" if r['err'] else '')
+            if r.get('by'): res = f"［{r['by']}］" + res                       # V0.7.78 哪台算的
+            if r.get('part'): res += f"　⚠ 後面壞掉，只看前 {_sec(r['part'])}"
             for j, x in enumerate([r['n'], res, f"{_fb(r['z'])}" + (f" → {_fb(r['oz'])}" if r['oz'] else ''), '▶ 精華' if r['out'] else '']): self.tb.setItem(i, j, QTableWidgetItem(x))
