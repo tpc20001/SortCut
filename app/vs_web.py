@@ -331,6 +331,10 @@ class WebServer:
                 chunk = fh.read(min(256 * 1024, left))
                 if not chunk: break
                 c.sendall(chunk); left -= len(chunk)
+                cb_ = getattr(r, 'onsend', None)
+                if cb_:
+                    try: cb_(b - a + 1 - left)
+                    except Exception: pass
                 rt = getattr(r, 'rate', 0)                                      # V0.7.77 限速（例如給幫手電腦的上傳）
                 if rt:
                     sent_ = b - a + 1 - left; w_ = sent_ / rt - (time.time() - t_)
@@ -703,7 +707,7 @@ class WebServer:
             if m: a_ = min(int(m.group(1)), total)
             if a_ >= total: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
             r_ = Resp(206 if m else 200, b'', 'application/octet-stream', {}, file=(p, a_, total - 1, total))
-            r_.rate = float(DN._cfg(E).get('upmb') or 0) * 1048576; return r_
+            r_.rate = float(DN._cfg(E).get('upmb') or 0) * 1048576; r_.onsend = lambda n_, p_=req.q('p', ''), w_=who, a0=a_, t_=total: DN.dl_prog(w_, p_, a0 + n_, t_); return r_
         d = req.json() or {}
         return jresp(DN.helper_api(E, d, who, d.get('a')))
 

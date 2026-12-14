@@ -352,14 +352,16 @@ SPD = S.setdefault('spd', [])                                                 # 
 
 
 def spd_add(dur, z, wall):
-    if wall > 0.5: SPD.append((float(dur or 0), float(z or 0), float(wall))); del SPD[:-10]
+    if wall > 0.5 and float(dur or 0) > 0: SPD.append((float(dur or 0), float(z or 0), float(wall))); del SPD[:-12]
 
 
 def spd_view():
     """回 {'x': 每秒處理幾秒影片（倍速）, 'mb': 每秒幾 MB, 'n': 幾支算的}；還沒有資料回 None."""
-    if not SPD: return None
-    w = sum(x[2] for x in SPD)
-    return {'x': round(sum(x[0] for x in SPD) / w, 2), 'mb': round(sum(x[1] for x in SPD) / w / 1e6, 2), 'n': len(SPD)}
+    L = [x for x in SPD if x[0] > 0 and x[2] > 0]                               # V0.7.84 只算有算完的；去掉最快、最慢的（卡住、失敗那種），剩下的才是顯示卡真正的速度
+    if not L: return None
+    if len(L) >= 4: L = sorted(L, key=lambda x: x[0] / x[2])[1:-1]
+    w = sum(x[2] for x in L)
+    return {'x': round(sum(x[0] for x in L) / w, 2), 'mb': round(sum(x[1] for x in L) / w / 1e6, 2), 'n': len(L)}
 
 
 def _has_res(E, p):
@@ -854,6 +856,13 @@ def lab(n):
     return str(n or '本機')
 
 
+DLP = S.setdefault('dlp', {})                                                   # V0.7.84 {幫手: {'n', 'got', 'z', 't'}} 主電腦這邊看傳到哪
+
+
+def dl_prog(who, p, got, z):
+    DLP[who] = {'n': os.path.basename(p), 'got': got, 'z': z, 't': time.time()}
+
+
 def active_view():
     """V0.7.80 正在做的：3060 轉 480p、3060 AI 在看、送去幫手（排隊／在算），每支一筆."""
     A = {}; me = lab('')
@@ -867,7 +876,9 @@ def active_view():
         if q['who'] == RSV: A[n] = {'n': n, 'who': me, 'what': '轉好 480p，等幫手拿', 'pct': 100, 'k': 3}; continue
         if q['who'] in ('本機', RSV) or q['who'] == me: continue
         h = HL.get(q['who']) or {}
+        d_ = DLP.get(q['who']) or {}
         if h.get('cur') == n: A[n] = {'n': n, 'who': lab(q['who']), 'what': 'AI 看', 'pct': h.get('pct', 0), 'k': 1}
+        elif d_.get('n') == n and d_.get('got', 0) < d_.get('z', 0) and now - d_.get('t', 0) < 60: A[n] = {'n': n, 'who': lab(q['who']), 'what': f"傳送中 {round(d_['got'] / 1048576)}／{round(d_['z'] / 1048576)} MB", 'pct': d_['got'] * 100 / max(1, d_['z']), 'k': 1}
         else: A[n] = {'n': n, 'who': lab(q['who']), 'what': '已送去，排隊中', 'pct': 0, 'k': 2}
     return sorted(A.values(), key=lambda x: (x['k'], x['n']))
 
