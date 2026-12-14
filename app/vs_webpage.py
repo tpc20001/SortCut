@@ -305,21 +305,23 @@ function liteDraw(L){const d=$('#liteV');if(!d||!L)return;const I=L.inst||{},dl=
   const bar=(p,c)=>`<div style="height:8px;border-radius:4px;background:#2a303a;margin:6px 0 14px"><i style="display:block;height:100%;border-radius:4px;width:${Math.max(0,Math.min(100,p))}%;background:${c}"></i></div>`;
   const ai=(I.run||!L.ai)?('🤖 AI：'+esc(I.msg||'下載中…')+(I.run&&I.pct?` ${I.pct}%`:'')):'🤖 AI：裝好了';
   const msg=`已算完 ${L.done} 支`+(L.wait?`・等著算 ${L.wait} 支`:'')+(L.msg&&!String(L.msg).startsWith('✔')?'・'+esc(L.msg):'');
-  const keep=$('#ltCap')&&document.activeElement===$('#ltCap');
+  const ae=document.activeElement,keep=ae&&['ltCap','ltU','ltD'].includes(ae.id);
   const html=`<div style="max-width:520px;margin:0 auto;font-size:15px;line-height:1.5">
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><span style="font-size:18px">${L.run?'🟢':'⚪'}</span><b style="font-size:18px">SortCut 幫手</b><span class="grow"></span><button class="pill" id="ltFull">完整版</button></div>
-    <div class="mu">${ai}</div>
-    <div style="margin-top:12px">📥 傳輸：${dl.on?`${fmtB(dl.got)}／${fmtB(dl.z)}`:(L.on?'等下一支':'—')}</div>${bar(dl.on?dl.got*100/Math.max(1,dl.z):0,'#ff7eb6')}
-    <div>🧠 辨識：${sc.on?`${fmtB(sc.z)}　${Math.round(sc.pct||0)}%`+(L.paused?'　⏸ 喘口氣':''):'—'}</div>${bar(sc.on?sc.pct:0,'#ff7eb6')}
+    ${(I.run||!L.ai)?`<div class="mu">${ai}</div>`:''}
+    <div style="margin-top:8px">📥 ${dl.on?`${fmtB(dl.got)}／${fmtB(dl.z)}`:(L.on?'等下一支':'—')}</div>${bar(dl.on?dl.got*100/Math.max(1,dl.z):0,'#ff7eb6')}
+    <div>🧠 ${sc.on?`${fmtB(sc.z)}　${Math.round(sc.pct||0)}%`+(L.paused?'　⏸ 喘口氣':''):'—'}</div>${bar(sc.on?sc.pct:0,'#ff7eb6')}
     <div class="mu" style="font-size:13px">${msg}</div>
     <div style="margin-top:10px">⚡ 這台：${sp(L.spd)}　｜　主電腦：${sp(L.mspd)}</div>
     ${X?`<div class="mu" style="font-size:13px;margin-top:4px">🔵 主電腦轉 480p：${X.on?`這支 ${X.pct}%`:'沒在轉'}・轉好待傳 ${X.ready} 支・已轉好 ${X.done} 支</div>`:''}
     <div style="display:flex;align-items:center;gap:8px;margin-top:12px">⚡ 效能<input type="range" id="ltCap" min="10" max="100" step="10" value="${L.cap||50}" class="grow"><b id="ltCapV">${L.cap||50}%</b></div>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;font-size:13px">限速 MB/s<span>⬆ <input id="ltU" type="number" min="0" step="0.5" value="${+L.upmb||0}" style="width:60px"></span><span>⬇ <input id="ltD" type="number" min="0" step="0.5" value="${+L.dlmb||0}" style="width:60px"></span><span class="mu">0＝不限</span></div>
     <div style="display:flex;align-items:center;gap:8px;margin-top:12px"><span class="mu grow" id="ltUp">☁ V${esc(L.ver||'')}</span><button class="pill" id="ltCk">檢查更新</button><button class="pill acc" id="ltGo" style="display:none">⬇ 更新</button></div>
     <div style="display:flex;gap:8px;margin-top:16px"><button class="pill acc grow" id="ltOn" style="padding:10px">${L.on?'⏸ 暫停幫忙':'▶ 開始幫忙'}</button></div></div>`;
   if(keep)return;d.innerHTML=html;
   $('#ltFull').onclick=()=>{sessionStorage.setItem('sc_full','1');clearInterval(LITE_T);d.remove()};
   const c=$('#ltCap');c.oninput=()=>$('#ltCapV').textContent=c.value+'%';c.onchange=()=>api('/api/dance',{a:'setup',cap:+c.value});
+  $('#ltU').onchange=e=>api('/api/dance',{a:'setup',upmb:+e.target.value});$('#ltD').onchange=e=>api('/api/dance',{a:'setup',dlmb:+e.target.value});
   $('#ltOn').onclick=async()=>{await api('/api/dance',{a:'hsetup',on:!L.on});toast(L.on?'暫停了':'開始幫忙')};
   $('#ltCk').onclick=async()=>{$('#ltUp').textContent='檢查中…';const r=await api('/api/cloud_upd',{a:'check'}).catch(()=>null);liteUp(r)};
   $('#ltGo').onclick=async()=>{const r=await api('/api/cloud_upd',{a:'go'}).catch(()=>null);$('#ltUp').textContent=(r&&r.message)||'更新中…（好了會自己換新版）'};
@@ -1597,16 +1599,17 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
         if(!ST.spd&&!H.length)return '';const eta=mb?tz/1e6/mb:0;
         return `<div class="mu" style="font-size:12.5px;margin:4px 0;line-height:1.6">⚡ 本機：${sp(ST.spd)}${H.map(h=>`<br>⚡ ${esc(h.name)}：${sp(h.spd)}`).join('')}${todo.length?`<br>⏳ 還有 ${N(todo.length)} 支（${fmtB(tz)}）${eta?`，照現在速度大約 <b>${eta>=3600?(eta/3600).toFixed(1)+' 小時':Math.ceil(eta/60)+' 分鐘'}</b> 看完`:''}`:''}</div>`})()
       +(Sm.n?`<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="mu grow" style="font-size:12.5px">共 ${N(Sm.n)} 支（${fmtB(Sm.z)}）・看過 ${N(Sm.done)}・有跳舞 ${N(Sm.dance)}・精華共 ${fmtB(Sm.oz)}</span>${Sm.dance?'<button class="pill acc" data-feed>▶ 連播全部精華</button>':''}${(ST.rows||[]).some(r=>r.fav&&r.out)?'<button class="pill" data-feedf>⭐ 連播最愛</button>':''}${Sm.dance?'<button class="pill" data-rv>👥 主播清單</button>':''}</div>`:'');
-    const H=ST.helpers||[],hc=ST.hcfg||{},hs=ST.hs||{};const h2=JSON.stringify([ST.key,ST.murl,c.local,c.helpers,hc]);   // V0.7.48 🤝 幫手電腦
+    const H=ST.helpers||[],hc=ST.hcfg||{},hs=ST.hs||{};const h2=JSON.stringify([ST.key,ST.murl,c.local,c.helpers,hc,c.upmb,c.dlmb]);   // V0.7.48 🤝 幫手電腦
     if(h2!==hsig){hsig=h2;$('#dnHelp').innerHTML=`<details style="border:1px solid var(--vline);border-radius:12px;padding:8px;margin:6px 0"${H.length||hc.on?' open':''}><summary><b>🤝 幫手電腦</b> <span class="mu" style="font-size:12px">（4080、第三台、第四台…一起算，有空就來拿下一支）</span></summary>
       <div style="margin-top:8px"><b>這台是主電腦（影片在這台）</b><div class="mu" style="font-size:12px;margin:4px 0">在幫手電腦的 SortCut → 💃 跳舞精華 → 「這台當幫手」填：<br>主電腦網址 <b style="user-select:all">${esc(ST.murl||'（先在設定打開手機網頁＋Tailscale）')}</b><br>配對碼 <b style="user-select:all;font-size:15px">${esc(ST.key)}</b></div>
         <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="dnLoc"${c.local!==false?' checked':''}>這台自己也算</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="dnHlp"${c.helpers!==false?' checked':''}>讓幫手電腦來拿</label>
+        <div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap;font-size:13px">限速（MB/s，0＝不限）<span>⬆ 上傳 <input id="dnUp" type="number" min="0" step="0.5" value="${+c.upmb||0}" style="width:64px"></span><span>⬇ 下載 <input id="dnDn" type="number" min="0" step="0.5" value="${+c.dlmb||0}" style="width:64px"></span></div>
         <div id="dnHL" style="margin-top:6px"></div></div>
       <div style="margin-top:10px;border-top:1px solid #8883;padding-top:8px"><b>這台當幫手</b>（例如這台是 4080）<div class="mu" style="font-size:12px;margin:2px 0">去主電腦拿影片 → 自己算 → 只把結果（文字）傳回去 → 暫存檔馬上刪。效能用上面的 ⚡ 效能上限。</div>
         <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="hOn"${hc.on?' checked':''}>打開幫手模式</label><label style="display:flex;gap:6px;align-items:center;font-size:12.5px"><input type="checkbox" id="hLite"${hc.lite!==false?' checked':''}>精簡模式：那台電腦的大視窗藏起來，只留右下角小圖示（看不到檔名、圖片、影片）</label>
         <input id="hM" class="ssearch" placeholder="主電腦網址（https://…ts.net:9461）" value="${esc(hc.master||'')}" style="width:100%;margin:4px 0"><div class="row" style="gap:6px"><input id="hK" class="ssearch grow" placeholder="${hc.key_set?'配對碼（已存，要換再填）':'配對碼'}" style="min-width:0"><input id="hN" class="ssearch" placeholder="這台的名字" value="${esc(hc.name||'')}" style="width:130px"><button class="pill acc" data-hsave>存</button></div>
         <div id="hSt" class="mu" style="font-size:12px;margin-top:4px"></div><div id="hUp" style="margin-top:6px"></div></div></details>`;
-      $('#dnLoc').onchange=e=>post({a:'local',on:e.target.checked});$('#dnHlp').onchange=e=>post({a:'helpers',on:e.target.checked});$('#hOn').onchange=e=>post({a:'hsetup',on:e.target.checked});upd()}
+      $('#dnLoc').onchange=e=>post({a:'local',on:e.target.checked});$('#dnHlp').onchange=e=>post({a:'helpers',on:e.target.checked});$('#hOn').onchange=e=>post({a:'hsetup',on:e.target.checked});$('#dnUp').onchange=e=>post({a:'setup',upmb:+e.target.value});$('#dnDn').onchange=e=>post({a:'setup',dlmb:+e.target.value});upd()}
     $('#dnHL').innerHTML=H.length?H.map(h=>`<div style="font-size:12.5px;padding:3px 0;border-bottom:1px solid #8882">${h.on?'🟢':'⚪'} <b>${esc(h.name)}</b>　${h.cur?`算 ${esc(h.cur)} ${Math.round(h.pct||0)}%`:(h.on?'等下一支':`${sec(h.ago)} 前`)}・算完 ${N(h.done)} 支${h.cap?`・效能 ${h.cap}%`:''}${h.spd?`・⚡ ${h.spd.x}×・${h.spd.mb} MB/s`:''}${h.ver?`・V${esc(h.ver)}`:''}</div>`).join(''):'<div class="mu" style="font-size:12px">還沒有幫手電腦連上來</div>';
     if($('#hSt'))$('#hSt').textContent=hc.on?`${hs.run?'🟢':'⚪'} ${hs.cur?'正在算 '+hs.cur+' '+Math.round(hs.pct||0)+'%・':''}${hs.msg||''}・算完 ${hs.done||0} 支`:'';
     const ic={todo:'⏳ 還沒看',none:'😶 沒找到跳舞',err:'⚠ 出錯',dance:'💃'};

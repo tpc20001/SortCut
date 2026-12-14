@@ -324,13 +324,17 @@ class WebServer:
         c.sendall(head_b.encode('latin-1', 'replace'))
         if head: return
         if r.file is None: c.sendall(r.body); return
-        p, a, b, total = r.file; left = b - a + 1
+        p, a, b, total = r.file; left = b - a + 1; t_ = time.time()
         with open(p, 'rb') as fh:
             fh.seek(a)
             while left > 0 and not self.stop:
                 chunk = fh.read(min(256 * 1024, left))
                 if not chunk: break
                 c.sendall(chunk); left -= len(chunk)
+                rt = getattr(r, 'rate', 0)                                      # V0.7.77 限速（例如給幫手電腦的上傳）
+                if rt:
+                    sent_ = b - a + 1 - left; w_ = sent_ / rt - (time.time() - t_)
+                    if w_ > 0: time.sleep(min(w_, 5))
 
     # ---- 登入
     def authed(self, req):
@@ -698,7 +702,8 @@ class WebServer:
             m = re.match(r'bytes=(\d+)-', req.headers.get('range') or '')
             if m: a_ = min(int(m.group(1)), total)
             if a_ >= total: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
-            return Resp(206 if m else 200, b'', 'application/octet-stream', {}, file=(p, a_, total - 1, total))
+            r_ = Resp(206 if m else 200, b'', 'application/octet-stream', {}, file=(p, a_, total - 1, total))
+            r_.rate = float(DN._cfg(E).get('upmb') or 0) * 1048576; return r_
         d = req.json() or {}
         return jresp(DN.helper_api(E, d, who, d.get('a')))
 
@@ -734,7 +739,7 @@ class WebServer:
                     code = 206
                 return Resp(code, b'', CT.get(Path(p).suffix.lower()) or 'video/mp4', {'Cache-Control': 'private, max-age=3600'}, file=(p, a_, b_, total))
             if req.q('a') == 'lite':                                            # V0.7.75 幫手電腦：手機打開也先顯示小視窗那些（不給檔名）
-                h_ = DN._hcfg(E); return jresp(dict(DN.lite_state(E), lite=bool(h_['on'] and h_['lite']), ver=str(getattr(self.app_mod(), 'APP_VERSION', ''))))
+                h_ = DN._hcfg(E); return jresp(dict(DN.lite_state(E), lite=bool(h_['on'] and h_['lite']), upmb=DN._cfg(E).get('upmb'), dlmb=DN._cfg(E).get('dlmb'), ver=str(getattr(self.app_mod(), 'APP_VERSION', ''))))
             st = DN.state(E); c_ = self.__dict__.setdefault('_murl', {'t': 0, 'u': ''})
             if time.time() - c_['t'] > 120:
                 c_['t'] = time.time()
@@ -742,7 +747,7 @@ class WebServer:
                 except Exception: c_['u'] = ''
             st['murl'] = c_['u']; return jresp(st)
         d = req.json() or {}; a = d.get('a')
-        if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), pxcap=d.get('pxcap'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto')))
+        if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), pxcap=d.get('pxcap'), upmb=d.get('upmb'), dlmb=d.get('dlmb'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto')))
         if a == 'install': return jresp(DN.install(E))
         if a == 'start': return jresp(DN.start(E))
         if a == 'stop': return jresp(DN.stop(E))

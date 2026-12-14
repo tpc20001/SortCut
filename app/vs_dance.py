@@ -28,7 +28,7 @@ S = sys.__dict__.setdefault('_sortcut_dance', {'inst': {'run': False, 'msg': '',
 def _cfg(E):
     c = dict(E.cfg.get('dance') or {})
     c.setdefault('src', ''); c.setdefault('out', ''); c.setdefault('cap', 50); c.setdefault('sens', 1.0); c.setdefault('min', 6); c.setdefault('auto', True); c.setdefault('local', True); c.setdefault('helpers', True)
-    c.setdefault('pxcap', 40)                                                   # V0.7.74 總效能裡先給「轉 480p 給幫手」用幾 %，剩下的給本機 AI
+    c.setdefault('pxcap', 40); c.setdefault('upmb', 0); c.setdefault('dlmb', 4)   # V0.7.77 限速（MB/s，0＝不限）：上傳＝主電腦傳給幫手、下載＝幫手從主電腦拿                                                   # V0.7.74 總效能裡先給「轉 480p 給幫手」用幾 %，剩下的給本機 AI
     return c
 
 
@@ -37,6 +37,8 @@ def setup(E, **kw):
     for k in ('src', 'out'):
         if kw.get(k) is not None: c[k] = str(kw[k]).strip().strip('"')
     if kw.get('cap') is not None: c['cap'] = max(10, min(100, int(kw['cap'])))
+    for k in ('upmb', 'dlmb'):
+        if kw.get(k) is not None: c[k] = max(0.0, min(1000.0, float(kw[k])))
     if kw.get('pxcap') is not None: c['pxcap'] = max(0, min(90, int(kw['pxcap'])))
     c['pxcap'] = min(c['pxcap'], c['cap'] - 10)
     if kw.get('sens') is not None: c['sens'] = max(0.3, min(3.0, float(kw['sens'])))
@@ -680,9 +682,9 @@ def _helper_bg(E):
                                 b = r.read(1 << 18)
                                 if not b: break
                                 o.write(b); got += len(b); HS['dl']['got'] = got; HS['bytes'] += len(b); gq += len(b)
-                                mb = float(_hcfg(E).get('mbps') or 30)          # V0.7.73 傳輸上限（預設 30 Mbps，不塞爆網路）
+                                mb = float(_cfg(E).get('dlmb') or 0)            # V0.7.77 下載限速 MB/s（0＝不限）
                                 if mb > 0:
-                                    w = gq * 8 / (mb * 1e6) - (time.time() - tq)
+                                    w = gq / (mb * 1048576) - (time.time() - tq)
                                     if w > 0: time.sleep(min(w, 5))
                     except Exception as ex:                                     # 斷線：等一下接著下載
                         HS['msg'] = f'傳輸中斷，10 秒後接著傳（{ex}）'[:160]; time.sleep(10)

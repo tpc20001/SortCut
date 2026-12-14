@@ -4,7 +4,7 @@ import time
 import os
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QLineEdit, QSlider, QProgressBar, QFileDialog, QFrame)
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QLineEdit, QSlider, QProgressBar, QFileDialog, QFrame, QDoubleSpinBox)
 
 import vs_dance as DN
 
@@ -24,8 +24,10 @@ class LiteWin(QWidget):
                            'QPushButton{background:#1f2631;border:1px solid #333d4b;border-radius:7px;padding:5px 10px} QPushButton:hover{background:#283140}'
                            'QProgressBar{background:#1b212b;border:none;border-radius:5px;height:10px;text-align:center;font-size:10px} QProgressBar::chunk{background:#ff7eb6;border-radius:5px}'
                            'QLabel#m{color:#8a96a8;font-size:12px}')
-        v = QVBoxLayout(self); v.setContentsMargins(12, 10, 12, 10); v.setSpacing(6)
+        v = QVBoxLayout(self); v.setContentsMargins(12, 10, 12, 10); v.setSpacing(5)          # V0.7.77 版面縮緊：按鈕放最上面、進度條裡面直接寫數字
         r = QHBoxLayout(); self.dot = QLabel('⚪'); r.addWidget(self.dot); t = QLabel('<b>SortCut 幫手</b>'); r.addWidget(t, 1)
+        b = QPushButton('完整版'); b.setToolTip('暫時打開完整的 SortCut；關掉後一樣是這個小視窗'); b.clicked.connect(self._full); r.addWidget(b)
+        self.b_on = QPushButton(''); self.b_on.clicked.connect(self._toggle); r.addWidget(self.b_on)
         b = QPushButton('✕'); b.setFixedWidth(30); b.clicked.connect(self.hide); r.addWidget(b); v.addLayout(r)
         # 連線設定（沒填好才展開）
         self.setf = QFrame(); sv = QVBoxLayout(self.setf); sv.setContentsMargins(0, 0, 0, 0)
@@ -33,22 +35,26 @@ class LiteWin(QWidget):
         self.e_m = QLineEdit(h['master']); self.e_m.setPlaceholderText('主電腦網址（https://…ts.net:9461）'); sv.addWidget(self.e_m)
         r = QHBoxLayout(); self.e_k = QLineEdit(); self.e_k.setPlaceholderText('配對碼' + ('（已存）' if h['key'] else '')); r.addWidget(self.e_k, 1)
         b = QPushButton('連上'); b.clicked.connect(self._save); r.addWidget(b); sv.addLayout(r); v.addWidget(self.setf)
-        self.l_ai = QLabel(''); self.l_ai.setObjectName('m'); v.addWidget(self.l_ai)
-        self.l_dl = QLabel('📥 傳輸：—'); v.addWidget(self.l_dl); self.p_dl = QProgressBar(); self.p_dl.setTextVisible(False); v.addWidget(self.p_dl)
-        self.l_sc = QLabel('🧠 辨識：—'); v.addWidget(self.l_sc); self.p_sc = QProgressBar(); self.p_sc.setTextVisible(False); v.addWidget(self.p_sc)
+        self.l_ai = QLabel(''); self.l_ai.setObjectName('m'); v.addWidget(self.l_ai)                         # AI 裝好了就藏起來
+        def bar(ic):
+            r_ = QHBoxLayout(); l_ = QLabel(ic); l_.setFixedWidth(22); r_.addWidget(l_); p_ = QProgressBar(); p_.setTextVisible(True); p_.setFixedHeight(18); r_.addWidget(p_, 1); v.addLayout(r_); return p_
+        self.p_dl = bar('📥'); self.p_dl.setToolTip('傳輸：從主電腦拿影片'); self.p_sc = bar('🧠'); self.p_sc.setToolTip('辨識：AI 在看')
         self.l_msg = QLabel(''); self.l_msg.setObjectName('m'); self.l_msg.setWordWrap(True); v.addWidget(self.l_msg)
-        self.l_spd = QLabel(''); self.l_spd.setToolTip('×＝每秒看幾秒影片（倍速）；MB/s＝每秒處理多少檔案'); v.addWidget(self.l_spd)
-        self.l_px = QLabel(''); self.l_px.setObjectName('m'); self.l_px.setToolTip('主電腦先把影片轉成 480p 再傳過來（傳得快）'); v.addWidget(self.l_px)   # V0.7.74
-        r = QHBoxLayout(); r.addWidget(QLabel('📁 暫存')); self.l_tmp = QLabel(''); self.l_tmp.setObjectName('m'); r.addWidget(self.l_tmp, 1)
-        b = QPushButton('選'); b.clicked.connect(self._tmp); r.addWidget(b); v.addLayout(r)
-        r = QHBoxLayout(); r.addWidget(QLabel('⚡ 效能')); self.cap = QSlider(Qt.Horizontal); self.cap.setRange(1, 10); self.cap.setValue(int(DN._cfg(eng)['cap']) // 10)
-        self.l_cap = QLabel(f"{DN._cfg(eng)['cap']}%"); self.l_cap.setFixedWidth(40)
+        self.l_spd = QLabel(''); self.l_spd.setObjectName('m'); self.l_spd.setWordWrap(True); self.l_spd.setToolTip('×＝每秒看幾秒影片（倍速）；🔵＝主電腦先把影片轉成 480p 再傳過來'); v.addWidget(self.l_spd)
+        r = QHBoxLayout(); r.addWidget(QLabel('⚡')); self.cap = QSlider(Qt.Horizontal); self.cap.setRange(1, 10); self.cap.setValue(int(DN._cfg(eng)['cap']) // 10)
+        self.l_cap = QLabel(f"{DN._cfg(eng)['cap']}%"); self.l_cap.setFixedWidth(36)
         self.cap.valueChanged.connect(lambda x: (self.l_cap.setText(f'{x * 10}%'), DN.setup(self.E, cap=x * 10))); r.addWidget(self.cap, 1); r.addWidget(self.l_cap); v.addLayout(r)
+        r = QHBoxLayout(); r.addWidget(QLabel('限速'))
+        c = DN._cfg(eng); self.s_up = QDoubleSpinBox(); self.s_dn = QDoubleSpinBox()
+        for sp_, k, ic in ((self.s_up, 'upmb', '⬆'), (self.s_dn, 'dlmb', '⬇')):
+            sp_.setRange(0, 1000); sp_.setDecimals(1); sp_.setSingleStep(1); sp_.setSpecialValueText(f'{ic} 不限'); sp_.setPrefix(f'{ic} '); sp_.setSuffix(' MB/s'); sp_.setValue(float(c.get(k) or 0))
+            sp_.setToolTip('上傳：這台當主電腦時傳給幫手的速度' if k == 'upmb' else '下載：這台當幫手時從主電腦拿影片的速度'); sp_.editingFinished.connect(lambda s_=sp_, k_=k: DN.setup(self.E, **{k_: s_.value()})); r.addWidget(sp_, 1)
+        v.addLayout(r)
+        r = QHBoxLayout(); r.addWidget(QLabel('📁')); self.l_tmp = QLabel(''); self.l_tmp.setObjectName('m'); r.addWidget(self.l_tmp, 1)
+        b = QPushButton('選'); b.clicked.connect(self._tmp); r.addWidget(b); v.addLayout(r)
         r = QHBoxLayout(); self.l_up = QLabel(''); self.l_up.setObjectName('m'); r.addWidget(self.l_up, 1)
         self.b_ck = QPushButton('檢查'); self.b_ck.clicked.connect(self._check); r.addWidget(self.b_ck)
         self.b_up = QPushButton('⬇ 更新'); self.b_up.clicked.connect(self._update); r.addWidget(self.b_up); v.addLayout(r)
-        r = QHBoxLayout(); b = QPushButton('完整版'); b.setToolTip('暫時打開完整的 SortCut；關掉後點右下角一樣是這個小視窗'); b.clicked.connect(self._full); r.addWidget(b); r.addStretch(1)
-        self.b_on = QPushButton(''); self.b_on.clicked.connect(self._toggle); r.addWidget(self.b_on); v.addLayout(r)
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1000); self.refresh()
 
     def _save(self):
@@ -83,18 +89,18 @@ class LiteWin(QWidget):
         L = DN.lite_state(self.E); h = DN._hcfg(self.E)
         ok = bool(h['master'] and h['key']); self.setf.setVisible(not ok or not L['on'])
         self.dot.setText('🟢' if L['run'] else '⚪'); self.b_on.setText('⏸ 暫停幫忙' if L['on'] else '▶ 開始幫忙')
-        I = L['inst']; self.l_ai.setText(('🤖 AI：' + (I.get('msg') or '下載中…') + (f" {I.get('pct')}%" if I.get('run') and I.get('pct') else '')) if (I.get('run') or not L['ai']) else '🤖 AI：裝好了')
-        d = L['dl']; self.l_dl.setText(f"📥 傳輸：{_fb(d['got'])}／{_fb(d['z'])}" if d['on'] else ('📥 傳輸：等下一支' if L['on'] else '📥 傳輸：—'))
-        self.p_dl.setValue(int(d['got'] * 100 / max(1, d['z'])) if d['on'] else 0)
-        c = L['sc']; self.l_sc.setText((f"🧠 辨識：{_fb(c['z'])}　{round(c['pct'] or 0)}%" + ('　⏸ 喘口氣' if L['paused'] else '')) if c['on'] else '🧠 辨識：—')
-        self.p_sc.setValue(int(c['pct'] or 0) if c['on'] else 0)
+        I = L['inst']; need = bool(I.get('run') or not L['ai'])
+        self.l_ai.setVisible(need); self.l_ai.setText(('🤖 AI：' + (I.get('msg') or '下載中…') + (f" {I.get('pct')}%" if I.get('run') and I.get('pct') else '')) if need else '')
+        d = L['dl']; self.p_dl.setValue(int(d['got'] * 100 / max(1, d['z'])) if d['on'] else 0)
+        self.p_dl.setFormat(f"{_fb(d['got'])}／{_fb(d['z'])}" if d['on'] else ('等下一支' if L['on'] else '—'))
+        c = L['sc']; self.p_sc.setValue(int(c['pct'] or 0) if c['on'] else 0)
+        self.p_sc.setFormat((f"{_fb(c['z'])}　{round(c['pct'] or 0)}%" + ('　⏸ 喘口氣' if L['paused'] else '')) if c['on'] else '—')
         self.l_msg.setText(f"已算完 {L['done']} 支" + (f"・等著算 {L['wait']} 支" if L['wait'] else '') + (f"・{L['msg']}" if L['msg'] and not L['msg'].startswith('✔') else ''))
-        self.l_tmp.setText(L['tmp'])
-        sp = lambda x: f"{x['x']}×・{x['mb']} MB/s" if x else '還在量'                                  # V0.7.61 兩邊速度對照
-        self.l_spd.setText(f"⚡ 這台：{sp(L.get('spd'))}　｜　主電腦：{sp(L.get('mspd'))}")
+        tp = L['tmp']; self.l_tmp.setText(tp if len(tp) <= 42 else '…' + tp[-41:]); self.l_tmp.setToolTip(tp)
+        sp = lambda x: f"{x['x']}×・{x['mb']} MB/s" if x else '還在量'
         X = L.get('mpx') or {}
-        self.l_px.setText((f"🔵 主電腦轉 480p：" + (f"這支 {X.get('pct', 0)}%" if X.get('on') else '沒在轉') + f"・轉好待傳 {X.get('ready', 0)} 支・已轉好 {X.get('done', 0)} 支") if X else '')
-        self.l_px.setVisible(bool(X))
+        self.l_spd.setText(f"⚡ 這台 {sp(L.get('spd'))}　｜　主電腦 {sp(L.get('mspd'))}"
+                           + (f"\n🔵 主電腦轉 480p：" + (f"這支 {X.get('pct', 0)}%" if X.get('on') else '沒在轉') + f"・待傳 {X.get('ready', 0)}・已轉 {X.get('done', 0)}" if X else ''))
         r = getattr(self.E, 'cloud_upd', None) or {}; I2 = r.get('info') or {}
         newer = bool(r.get('ok') and r.get('newer') and I2.get('version') != self.ver)
         ck = getattr(self, '_ck', None); busy = bool(getattr(self.win, '_cloud_busy', False))

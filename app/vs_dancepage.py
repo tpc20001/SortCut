@@ -87,7 +87,12 @@ class DancePage(QWidget):
         g = QGroupBox('🤝 幫手電腦（4080、第三台…一起算；有空就來拿下一支，快的自然拿得多）'); gv = QVBoxLayout(g)
         self.l_key = QLabel(''); self.l_key.setTextInteractionFlags(Qt.TextSelectableByMouse); self.l_key.setWordWrap(True); gv.addWidget(self.l_key)
         r = QHBoxLayout(); self.c_loc = QCheckBox('這台自己也算'); self.c_loc.setChecked(c.get('local', True) is not False); self.c_loc.toggled.connect(lambda x: DN.setup(self.E, local=x)); r.addWidget(self.c_loc)
-        self.c_hlp = QCheckBox('讓幫手電腦來拿'); self.c_hlp.setChecked(c.get('helpers', True) is not False); self.c_hlp.toggled.connect(lambda x: DN.setup(self.E, helpers=x)); r.addWidget(self.c_hlp); r.addStretch(1); gv.addLayout(r)
+        self.c_hlp = QCheckBox('讓幫手電腦來拿'); self.c_hlp.setChecked(c.get('helpers', True) is not False); self.c_hlp.toggled.connect(lambda x: DN.setup(self.E, helpers=x)); r.addWidget(self.c_hlp)
+        r.addWidget(QLabel('　限速'))                                                    # V0.7.77 上傳（這台傳給幫手）／下載（這台當幫手時）MB/s，0＝不限
+        for k, ic, tip in (('upmb', '⬆ 上傳', '這台當主電腦時，傳影片給幫手的速度'), ('dlmb', '⬇ 下載', '這台當幫手時，從主電腦拿影片的速度')):
+            sp_ = QDoubleSpinBox(); sp_.setRange(0, 1000); sp_.setDecimals(1); sp_.setSpecialValueText(f'{ic} 不限'); sp_.setPrefix(f'{ic} '); sp_.setSuffix(' MB/s'); sp_.setValue(float(c.get(k) or 0)); sp_.setToolTip(tip)
+            sp_.editingFinished.connect(lambda s_=sp_, k_=k: DN.setup(self.E, **{k_: s_.value()})); r.addWidget(sp_)
+        r.addStretch(1); gv.addLayout(r)
         self.l_hl = QLabel(''); self.l_hl.setWordWrap(True); gv.addWidget(self.l_hl)
         hc = DN._hcfg(eng); r = QHBoxLayout(); self.c_hon = QCheckBox('這台當幫手'); self.c_hon.setChecked(bool(hc['on'])); r.addWidget(self.c_hon)
         self.e_m = QLineEdit(hc['master']); self.e_m.setPlaceholderText('主電腦網址（https://…ts.net:9461）'); r.addWidget(self.e_m, 2)
