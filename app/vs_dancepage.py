@@ -157,6 +157,10 @@ class DancePage(QWidget):
             left = sum(1 for r in S['rows'] if r['st'] == 'todo'); ph = S.get('ph')
             m.append(f"⏳ 還剩 {left:,} 支　🚀 每小時 " + (f"約 {round(ph)} 支" if ph is not None else '還在量') + (f"　🏁 大約 {round(left / ph) if left / ph >= 1 else '不到 1'} 小時後完成" if ph else '')
                      + f"\n✔ 已完成 {Sm['done']:,}　💃 有跳舞 {Sm['dance']:,}　🎬 精華 {_fb(Sm['oz'])}　（共 {Sm['n']:,} 支，{_fb(Sm['z'])}）")
+        X = S.get('sys') or {}                                                          # V0.7.89 這台電腦狀態＋瓶頸（幫手才有）
+        if X: m.append(f"🖥 CPU {X.get('cpu', '—')}%・記憶體 {X.get('ram', '—')}%・顯卡 {X.get('gpu', '—')}%（編碼 {X.get('enc', '—')}%／解碼 {X.get('dec', '—')}%）・顯卡記憶體 {X.get('vram', '—')}%・顯卡 {X.get('gt', '—')}°・CPU {X.get('ct') if X.get('ct') is not None else '—'}°・網路 ⬇{X.get('rx', '—')} ⬆{X.get('tx', '—')} MB/s")
+        D = (S.get('lite') or {}).get('diag')
+        if D and D.get('who'): m.append(f"🔎 瓶頸：{D['who']}　{D['why']}")
         self.msg.setText('\n'.join(m))
         self.l_key.setText(f"這台是主電腦：在幫手電腦填「主電腦網址」＝這台 SortCut 的手機網址（Tailscale，例如 https://…ts.net:9461），配對碼＝ <b>{S['key']}</b>")
         L = []
