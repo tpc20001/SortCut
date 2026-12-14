@@ -979,7 +979,7 @@ def _summary(rp):
     _RC[str(rp)] = (mt, sm); return sm
 
 
-R_WHO = re.compile(r'^(.+?)-(20\d{2})(\d{2})(\d{2})')
+R_WHO = re.compile(r'^(.+?)[\s_\-]+(20\d{2})[-_.]?(\d{2})[-_.]?(\d{2})')                # V0.7.90 名字＝日期前面那段：「名字-20260111」「名字_20251130」「Screenrecorder-2025-10-30」都認
 
 
 def who_of(name):
