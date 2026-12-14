@@ -275,10 +275,10 @@ def _scan(E, p, J):
             except Exception: pass
             if J['stop']: _ctl(ctl, {'cancel': True})
             if time.time() - t0 > 6 * 3600: pr.kill(); raise RuntimeError('看太久（6 小時）')
-            try: sig = (prog.stat().st_mtime, J['pct'])
-            except Exception: sig = (None, J['pct'])
+            try: sig = (prog.stat().st_mtime, J.get('pct', 0))                # V0.7.73 幫手那邊一開始沒有 pct（以前會出錯「'pct'」）
+            except Exception: sig = (None, J.get('pct', 0))
             if sig != last[0] or pause: last = (sig, time.time())                # 喘口氣的時間不算
-            elif time.time() - last[1] > 120: pr.kill(); raise RuntimeError(f"AI 卡住 2 分鐘沒動（停在 {round(J['pct'])}%），跳過這支")   # V0.7.70 使用者要的：卡 2 分鐘就跳下一支
+            elif time.time() - last[1] > 120: pr.kill(); raise RuntimeError(f"AI 卡住 2 分鐘沒動（停在 {round(J.get('pct', 0))}%），跳過這支")   # V0.7.70 使用者要的：卡 2 分鐘就跳下一支
             time.sleep(1)
         if pr.returncode != 0:
             eh.flush()
@@ -418,18 +418,24 @@ def helper_api(E, req_json, who, a):
         return {'ok': True, 'spd': spd_view()}                                  # 順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
     if a == 'take':
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
-        p = claim(E, who)
-        if not p: h['cur'] = ''; return {'ok': True, 'none': True}
+        if _cfg(E).get('proxy', True):                                          # V0.7.73 先在主電腦轉成 480p 再給幫手（傳得快）；還沒轉好就等一下
+            _px_start(E); p = _px_take(who)
+            if not p: h['cur'] = ''; return {'ok': True, 'none': True, 'message': '主電腦正在轉低畫質給你'}
+            z = os.path.getsize(PX[p])
+        else:
+            p = claim(E, who)
+            if not p: h['cur'] = ''; return {'ok': True, 'none': True}
+            z = os.path.getsize(p)
         h['cur'] = os.path.basename(p); h['pct'] = 0
-        return {'ok': True, 'id': hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16], 'p': p, 'n': os.path.basename(p), 'z': os.path.getsize(p)}
+        return {'ok': True, 'id': hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16], 'p': p, 'n': os.path.basename(p), 'z': z}
     p = req_json.get('p') or ''
     q = Q.get(p)
     if not q or q['who'] != who: return {'ok': False, 'message': '這支不是給你的（可能超時被收回了）'}
     q['t'] = now
     if a == 'prog': h['pct'] = req_json.get('pct', 0); h['msg'] = req_json.get('msg', ''); return {'ok': True}
-    if a == 'fail': h['cur'] = ''; release(p); return {'ok': True}
+    if a == 'fail': h['cur'] = ''; _px_drop(p); release(p); return {'ok': True}
     if a == 'done':
-        R = req_json.get('r') or {}; R['_by'] = who; h['done'] = h.get('done', 0) + 1; h['cur'] = ''
+        _px_drop(p); R = req_json.get('r') or {}; R['_by'] = who; h['done'] = h.get('done', 0) + 1; h['cur'] = ''
         threading.Thread(target=finish, args=(E, p, R), daemon=True).start()
         return {'ok': True}
     return {'ok': False, 'message': '不懂'}
@@ -438,7 +444,88 @@ def helper_api(E, req_json, who, a):
 def helper_file(E, p, who):
     q = Q.get(p or '')
     if not q or q['who'] != who or not os.path.isfile(p): return None
-    q['t'] = time.time(); return p
+    q['t'] = time.time()
+    x = PX.get(p)
+    return x if x and os.path.isfile(x) else p
+
+
+# ---------------------------------------------------------------- V0.7.73 給幫手的低畫質版（480p）：主電腦用顯示卡先轉好、排在旁邊等幫手來拿
+PX = S.setdefault('px', {})                                                     # {原檔: 轉好的低畫質檔}
+PXS = S.setdefault('pxs', {'run': False, 'cur': '', 'msg': ''})
+RSV = '(轉好等幫手)'
+
+
+def pxdir(E):
+    d = Path(E.data) / 'dance' / 'proxy'; d.mkdir(parents=True, exist_ok=True); return d
+
+
+def _px_drop(p):
+    x = PX.pop(p, None)
+    if x:
+        try: os.remove(x)
+        except Exception: pass
+
+
+def _px_take(who):
+    now = time.time()
+    with S['lock']:
+        for p, x in list(PX.items()):
+            q = Q.get(p)
+            if q and q['who'] == RSV and os.path.isfile(x): Q[p] = {'who': who, 't': now}; return p
+    return None
+
+
+def _px_start(E):
+    if PXS['run']: return
+    PXS['run'] = True; threading.Thread(target=_px_bg, args=(E,), daemon=True).start()
+
+
+def _px_make(E, p, dst):
+    part = str(dst) + '.part.mp4'
+    base = [E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-err_detect', 'ignore_err', '-i', p, '-map', '0:v:0', '-map', '0:a?', '-vf', 'scale=-2:480']
+    tail = ['-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-movflags', '+faststart', part]
+    for v in (['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '32'], ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30']):
+        try:
+            r = subprocess.run(base + v + tail, capture_output=True, timeout=3600, creationflags=NOWIN)
+            if r.returncode == 0 and os.path.getsize(part) > 0: os.replace(part, dst); return True
+        except Exception: pass
+    try: os.remove(part)
+    except Exception: pass
+    return False
+
+
+def _px_bg(E):
+    """幫手最近有來（10 分鐘內）就先轉好 2 支等著；幫手都不在就停."""
+    try:
+        for f in pxdir(E).glob('*'):                                            # 上次留下的
+            if f.name.endswith('.part.mp4') or str(f) not in PX.values():
+                try: f.unlink()
+                except Exception: pass
+        idle = 0
+        while S.get('gen') is GEN and _cfg(E).get('proxy', True) and _cfg(E).get('helpers', True):
+            now = time.time()
+            if not any(now - v.get('seen', 0) < 600 for v in HL.values()):
+                idle += 1
+                if idle > 60: break
+                time.sleep(10); continue
+            idle = 0
+            with S['lock']:
+                for p in list(PX):                                              # 轉好的一直保留給幫手（本機不會拿走）
+                    q = Q.get(p)
+                    if not os.path.isfile(PX[p]): PX.pop(p, None); continue
+                    if not q or (q['who'] == RSV) or now - q['t'] >= LEASE: Q[p] = {'who': RSV, 't': now}
+                ready = sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV)
+            if ready >= 2: time.sleep(5); continue
+            p = claim(E, RSV)
+            if not p: time.sleep(30); continue
+            dst = pxdir(E) / (hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16] + '.mp4')
+            PXS['cur'] = os.path.basename(p); PXS['msg'] = '轉 480p 給幫手'
+            ok = _px_make(E, p, dst); PXS['cur'] = ''
+            if ok: PX[p] = str(dst); Q[p] = {'who': RSV, 't': time.time()}
+            else:                                                               # 轉不了：多半是壞檔，記下來（之後修），不給幫手
+                finish(E, p, {'_err': '轉 480p 失敗（可能是壞檔）', '_bad': True})
+    finally:
+        PXS['run'] = False; PXS['msg'] = ''
 
 
 def helpers_view():
@@ -546,10 +633,15 @@ def _helper_bg(E):
                                                 headers={'X-DH-Key': h['key'], 'X-DH-Who': h['name'], 'Range': f'bytes={got}-'})
                     try:
                         with urllib.request.urlopen(rq, timeout=120) as r, open(f, 'ab') as o:
+                            tq = time.time(); gq = 0
                             while live():
-                                b = r.read(1 << 20)
+                                b = r.read(1 << 18)
                                 if not b: break
-                                o.write(b); got += len(b); HS['dl']['got'] = got; HS['bytes'] += len(b)
+                                o.write(b); got += len(b); HS['dl']['got'] = got; HS['bytes'] += len(b); gq += len(b)
+                                mb = float(_hcfg(E).get('mbps') or 30)          # V0.7.73 傳輸上限（預設 30 Mbps，不塞爆網路）
+                                if mb > 0:
+                                    w = gq * 8 / (mb * 1e6) - (time.time() - tq)
+                                    if w > 0: time.sleep(min(w, 5))
                     except Exception as ex:                                     # 斷線：等一下接著下載
                         HS['msg'] = f'傳輸中斷，10 秒後接著傳（{ex}）'[:160]; time.sleep(10)
                 HS['dl']['on'] = False
