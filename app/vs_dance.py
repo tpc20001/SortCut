@@ -402,6 +402,27 @@ def finish(E, p, R, J=None):
         try: rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
         except Exception: pass
     release(p)
+    if R.get('_bad'): move_bad(E, p, R.get('_err', ''))
+
+
+BADDIR = '_待查壞檔'
+
+
+def move_bad(E, p, why=''):
+    """V0.7.85 壞到救不回來的原檔 → 搬到來源資料夾裡的「_待查壞檔」（同顆硬碟、只是換位置），旁邊記一行為什麼；之後一次處理."""
+    try:
+        src = _cfg(E).get('src') or ''
+        if not src or not os.path.isfile(p): return
+        d = Path(src) / BADDIR; d.mkdir(exist_ok=True)
+        rel = os.path.relpath(os.path.dirname(p), src)
+        if rel not in ('.', '') and not rel.startswith('..'): d = d / rel; d.mkdir(parents=True, exist_ok=True)
+        t = d / os.path.basename(p); k = 1
+        while t.exists(): t = d / f"{Path(p).stem}_{k}{Path(p).suffix}"; k += 1
+        os.replace(p, t)
+        with open(Path(src) / BADDIR / '_待查清單.txt', 'a', encoding='utf-8') as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M')}\t{p}\t→ {t}\t{why}\n")
+        R_ = _RC.pop(p, None) if isinstance(globals().get('_RC'), dict) else None
+    except Exception: pass
 
 
 def _salvage(E, p, J, R):
@@ -425,6 +446,13 @@ def _salvage(E, p, J, R):
 def _job_bg(E):
     J = S['job']
     try:
+        for p in list_src(E):                                                   # V0.7.85 以前記成壞檔的，也搬去「_待查壞檔」
+            try:
+                rp = _res_path(E, p)
+                if rp and rp.exists() and rp.stat().st_size < 8192:
+                    R_ = json.loads(rp.read_text(encoding='utf-8'))
+                    if R_.get('_bad'): move_bad(E, p, R_.get('_err', ''))
+            except Exception: pass
         J['total'] = sum(1 for p in list_src(E) if not _has_res(E, p))
         while not J['stop'] and S.get('gen') is GEN:                            # 熱更新後舊版這條自己結束
             if _cfg(E).get('local') is False: J['msg'] = '本機不算（只給幫手電腦算）'; break
