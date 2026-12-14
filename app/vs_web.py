@@ -740,7 +740,7 @@ class WebServer:
                 except Exception: c_['u'] = ''
             st['murl'] = c_['u']; return jresp(st)
         d = req.json() or {}; a = d.get('a')
-        if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto')))
+        if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), pxcap=d.get('pxcap'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto')))
         if a == 'install': return jresp(DN.install(E))
         if a == 'start': return jresp(DN.start(E))
         if a == 'stop': return jresp(DN.stop(E))

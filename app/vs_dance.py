@@ -28,6 +28,7 @@ S = sys.__dict__.setdefault('_sortcut_dance', {'inst': {'run': False, 'msg': '',
 def _cfg(E):
     c = dict(E.cfg.get('dance') or {})
     c.setdefault('src', ''); c.setdefault('out', ''); c.setdefault('cap', 50); c.setdefault('sens', 1.0); c.setdefault('min', 6); c.setdefault('auto', True); c.setdefault('local', True); c.setdefault('helpers', True)
+    c.setdefault('pxcap', 40)                                                   # V0.7.74 總效能裡先給「轉 480p 給幫手」用幾 %，剩下的給本機 AI
     return c
 
 
@@ -36,6 +37,8 @@ def setup(E, **kw):
     for k in ('src', 'out'):
         if kw.get(k) is not None: c[k] = str(kw[k]).strip().strip('"')
     if kw.get('cap') is not None: c['cap'] = max(10, min(100, int(kw['cap'])))
+    if kw.get('pxcap') is not None: c['pxcap'] = max(0, min(90, int(kw['pxcap'])))
+    c['pxcap'] = min(c['pxcap'], c['cap'] - 10)
     if kw.get('sens') is not None: c['sens'] = max(0.3, min(3.0, float(kw['sens'])))
     if kw.get('min') is not None: c['min'] = max(2, min(120, int(kw['min'])))
     if kw.get('auto') is not None: c['auto'] = bool(kw['auto'])
@@ -257,6 +260,22 @@ def _ctl(path, o):
     except Exception: pass
 
 
+def helpers_busy():
+    now = time.time(); return any(now - v.get('seen', 0) < 600 for v in HL.values())
+
+
+def px_brief():
+    """給幫手小視窗看的 3060 轉檔進度（不含檔名）."""
+    return {'on': bool(PXS.get('cur')), 'pct': PXS.get('pct', 0) if PXS.get('cur') else 0, 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0)}
+
+
+def ai_cap(E):
+    """V0.7.74 本機 AI 用的 %＝總效能 −（有幫手在時）轉 480p 用的 %；最少 10%."""
+    c = _cfg(E); tot = max(10, min(100, int(c.get('cap') or 50))); px = int(c.get('pxcap') or 0)
+    if px > 0 and c.get('helpers', True) and helpers_busy(): tot -= px
+    return max(10, tot)
+
+
 def _scan(E, p, J):
     """叫 tlm_ai 看一支；效能上限＝跑一段、停一段（例如 50%：跑 6 秒停 6 秒）."""
     d = jdir(E); k = os.urandom(5).hex(); out = d / f'_{k}.json'; ctl = d / f'_{k}.ctl'; prog = d / f'_{k}.prog'
@@ -267,7 +286,7 @@ def _scan(E, p, J):
     t0 = time.time(); per = 12.0; last = (None, time.time())
     try:
         while pr.poll() is None:
-            cap = max(10, min(100, int(_cfg(E).get('cap') or 50)))
+            cap = ai_cap(E)
             ph = (time.time() - t0) % per; pause = cap < 100 and ph >= per * cap / 100.0
             J['paused'] = pause; _ctl(ctl, {'pause': pause, 'cancel': bool(J['stop'])})
             try:
@@ -415,10 +434,10 @@ def helper_api(E, req_json, who, a):
     h['seen'] = now
     if a == 'hello':
         for k in ('cap', 'dev', 'ver', 'msg', 'spd'): h[k] = req_json.get(k, h.get(k))
-        return {'ok': True, 'spd': spd_view()}                                  # 順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
+        return {'ok': True, 'spd': spd_view(), 'px': px_brief()}                                  # 順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
     if a == 'take':
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
-        if _cfg(E).get('proxy', True):                                          # V0.7.73 先在主電腦轉成 480p 再給幫手（傳得快）；還沒轉好就等一下
+        if int(_cfg(E).get('pxcap') or 0) > 0:                                  # V0.7.73 先在主電腦轉成 480p 再給幫手（傳得快）；還沒轉好就等一下
             _px_start(E); p = _px_take(who)
             if not p: h['cur'] = ''; return {'ok': True, 'none': True, 'message': '主電腦正在轉低畫質給你'}
             z = os.path.getsize(PX[p])
@@ -432,7 +451,7 @@ def helper_api(E, req_json, who, a):
     q = Q.get(p)
     if not q or q['who'] != who: return {'ok': False, 'message': '這支不是給你的（可能超時被收回了）'}
     q['t'] = now
-    if a == 'prog': h['pct'] = req_json.get('pct', 0); h['msg'] = req_json.get('msg', ''); return {'ok': True}
+    if a == 'prog': h['pct'] = req_json.get('pct', 0); h['msg'] = req_json.get('msg', ''); return {'ok': True, 'px': px_brief()}
     if a == 'fail': h['cur'] = ''; _px_drop(p); release(p); return {'ok': True}
     if a == 'done':
         _px_drop(p); R = req_json.get('r') or {}; R['_by'] = who; h['done'] = h.get('done', 0) + 1; h['cur'] = ''
@@ -482,13 +501,32 @@ def _px_start(E):
 
 def _px_make(E, p, dst):
     part = str(dst) + '.part.mp4'
-    base = [E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-err_detect', 'ignore_err', '-i', p, '-map', '0:v:0', '-map', '0:a?', '-vf', 'scale=-2:480']
-    tail = ['-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-movflags', '+faststart', part]
-    for v in (['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '32'], ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30']):
+    PXS['pct'] = 0; dur = 0
+    try:
+        r0 = subprocess.run([getattr(E, 'ffprobe', '') or 'ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', p], capture_output=True, timeout=60, creationflags=NOWIN)
+        dur = float((r0.stdout or b'0').decode().strip() or 0)
+    except Exception: pass
+    th = str(max(1, round((os.cpu_count() or 4) * int(_cfg(E).get('pxcap') or 40) / 100)))   # V0.7.74 用幾 % 的 CPU＝開幾條線
+    tail = ['-threads', th, '-filter_threads', th, '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-movflags', '+faststart', part]
+    for hw, v in ((['-hwaccel', 'auto'], ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '32']), ([], ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '32']), ([], ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30'])):
+        base = [E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-err_detect', 'ignore_err', '-threads', th] + hw + ['-i', p, '-map', '0:v:0', '-map', '0:a?', '-vf', 'scale=-2:480']
+        pf = str(dst) + '.prog'
         try:
-            r = subprocess.run(base + v + tail, capture_output=True, timeout=3600, creationflags=NOWIN)
-            if r.returncode == 0 and os.path.getsize(part) > 0: os.replace(part, dst); return True
+            pr = subprocess.Popen(base + v + ['-progress', pf, '-nostats'] + tail, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  creationflags=NOWIN | (0x00004000 if os.name == 'nt' else 0))
+            t0 = time.time()
+            while pr.poll() is None:                                            # V0.7.74 轉到幾 %（幫手小視窗也看得到）
+                time.sleep(1)
+                try:
+                    m = re.findall(r'out_time_us=(\d+)', open(pf, encoding='utf-8', errors='ignore').read())
+                    if m and dur: PXS['pct'] = min(99.0, round(int(m[-1]) / 1e6 / dur * 100, 1))
+                except Exception: pass
+                if time.time() - t0 > 3600: pr.kill()
+            if pr.returncode == 0 and os.path.getsize(part) > 0: os.replace(part, dst); return True
         except Exception: pass
+        finally:
+            try: os.remove(pf)
+            except Exception: pass
     try: os.remove(part)
     except Exception: pass
     return False
@@ -502,9 +540,9 @@ def _px_bg(E):
                 try: f.unlink()
                 except Exception: pass
         idle = 0
-        while S.get('gen') is GEN and _cfg(E).get('proxy', True) and _cfg(E).get('helpers', True):
+        while S.get('gen') is GEN and int(_cfg(E).get('pxcap') or 0) > 0 and _cfg(E).get('helpers', True):
             now = time.time()
-            if not any(now - v.get('seen', 0) < 600 for v in HL.values()):
+            if not helpers_busy():
                 idle += 1
                 if idle > 60: break
                 time.sleep(10); continue
@@ -519,9 +557,9 @@ def _px_bg(E):
             p = claim(E, RSV)
             if not p: time.sleep(30); continue
             dst = pxdir(E) / (hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16] + '.mp4')
-            PXS['cur'] = os.path.basename(p); PXS['msg'] = '轉 480p 給幫手'
+            PXS['cur'] = os.path.basename(p); PXS['msg'] = '轉 480p 給幫手'; PXS['t'] = time.time(); PXS['z'] = os.path.getsize(p)
             ok = _px_make(E, p, dst); PXS['cur'] = ''
-            if ok: PX[p] = str(dst); Q[p] = {'who': RSV, 't': time.time()}
+            if ok: PX[p] = str(dst); Q[p] = {'who': RSV, 't': time.time()}; PXS['done'] = PXS.get('done', 0) + 1
             else:                                                               # 轉不了：多半是壞檔，記下來（之後修），不給幫手
                 finish(E, p, {'_err': '轉 480p 失敗（可能是壞檔）', '_bad': True})
     finally:
@@ -599,7 +637,7 @@ def _helper_bg(E):
     def beat():                                                                 # 每分鐘：手上每一支都跟主電腦說「我還在」
         while live():
             for p in list(held):
-                try: _hcall(E, 'prog', {'p': p, 'pct': HS['sc']['pct'] if HS['sc']['on'] else 0, 'msg': HS['msg']}, 20)
+                try: HS['mpx'] = _hcall(E, 'prog', {'p': p, 'pct': HS['sc']['pct'] if HS['sc']['on'] else 0, 'msg': HS['msg']}, 20).get('px') or HS.get('mpx')
                 except Exception: pass
             for _ in range(60):
                 if not live(): return
@@ -616,7 +654,7 @@ def _helper_bg(E):
                 ver = ''
                 try: ver = str(E.version)
                 except Exception: pass
-                hr = _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view()}); HS['mspd'] = hr.get('spd')
+                hr = _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view()}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px')
                 t = _hcall(E, 'take')
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
@@ -703,7 +741,7 @@ def lite_state(E):
     h = _hcfg(E); dl = HS.get('dl') or {}; sc = HS.get('sc') or {}
     return {'on': h['on'], 'run': HS['run'], 'msg': HS['msg'], 'done': HS['done'], 'wait': HS.get('wait', 0), 'paused': HS.get('paused', False),
             'dl': {'on': bool(dl.get('on')), 'z': dl.get('z', 0), 'got': dl.get('got', 0)}, 'sc': {'on': bool(sc.get('on')), 'z': sc.get('z', 0), 'pct': sc.get('pct', 0)},
-            'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')}}
+            'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'mpx': HS.get('mpx'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')}}
 
 
 _RC = S.setdefault('rc', {})                                                    # V0.7.54 結果摘要快取（結果檔沒變就不重讀；AI 的結果檔很大，手機一直問會讓整個程式變慢）
@@ -759,6 +797,7 @@ def state(E):
     c = dict(c); c.pop('key', None)
     return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': c.get('lv') or {}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
+            'px': {'run': PXS.get('run'), 'cur': PXS.get('cur', ''), 'pct': PXS.get('pct', 0), 'sec': round(time.time() - PXS.get('t', time.time())) if PXS.get('cur') else 0, 'z': PXS.get('z', 0), 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
 

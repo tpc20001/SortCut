@@ -38,6 +38,7 @@ class LiteWin(QWidget):
         self.l_sc = QLabel('🧠 辨識：—'); v.addWidget(self.l_sc); self.p_sc = QProgressBar(); self.p_sc.setTextVisible(False); v.addWidget(self.p_sc)
         self.l_msg = QLabel(''); self.l_msg.setObjectName('m'); self.l_msg.setWordWrap(True); v.addWidget(self.l_msg)
         self.l_spd = QLabel(''); self.l_spd.setToolTip('×＝每秒看幾秒影片（倍速）；MB/s＝每秒處理多少檔案'); v.addWidget(self.l_spd)
+        self.l_px = QLabel(''); self.l_px.setObjectName('m'); self.l_px.setToolTip('主電腦先把影片轉成 480p 再傳過來（傳得快）'); v.addWidget(self.l_px)   # V0.7.74
         r = QHBoxLayout(); r.addWidget(QLabel('📁 暫存')); self.l_tmp = QLabel(''); self.l_tmp.setObjectName('m'); r.addWidget(self.l_tmp, 1)
         b = QPushButton('選'); b.clicked.connect(self._tmp); r.addWidget(b); v.addLayout(r)
         r = QHBoxLayout(); r.addWidget(QLabel('⚡ 效能')); self.cap = QSlider(Qt.Horizontal); self.cap.setRange(1, 10); self.cap.setValue(int(DN._cfg(eng)['cap']) // 10)
@@ -91,6 +92,9 @@ class LiteWin(QWidget):
         self.l_tmp.setText(L['tmp'])
         sp = lambda x: f"{x['x']}×・{x['mb']} MB/s" if x else '還在量'                                  # V0.7.61 兩邊速度對照
         self.l_spd.setText(f"⚡ 這台：{sp(L.get('spd'))}　｜　主電腦：{sp(L.get('mspd'))}")
+        X = L.get('mpx') or {}
+        self.l_px.setText((f"🔵 主電腦轉 480p：" + (f"這支 {X.get('pct', 0)}%" if X.get('on') else '沒在轉') + f"・轉好待傳 {X.get('ready', 0)} 支・已轉好 {X.get('done', 0)} 支") if X else '')
+        self.l_px.setVisible(bool(X))
         r = getattr(self.E, 'cloud_upd', None) or {}; I2 = r.get('info') or {}
         newer = bool(r.get('ok') and r.get('newer') and I2.get('version') != self.ver)
         ck = getattr(self, '_ck', None); busy = bool(getattr(self.win, '_cloud_busy', False))
