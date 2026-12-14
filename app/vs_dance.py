@@ -352,6 +352,8 @@ def claim(E, who):
             q = Q.get(p)
             if q and now - q['t'] < LEASE: continue                                # 有人在看／剛看完正在剪
             if _has_res(E, p): continue
+            bn = os.path.basename(p)                                            # V0.7.72 保險：本機或任何幫手正在看的，不要再發給別人（同一支兩邊一起算）
+            if (S['job'].get('run') and S['job'].get('cur') == bn and who != '本機') or any(k != who and v.get('cur') == bn and now - v.get('seen', 0) < LEASE for k, v in HL.items()): continue
             Q[p] = {'who': who, 't': now}; return p
     return None
 
