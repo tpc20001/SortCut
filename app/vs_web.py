@@ -725,6 +725,13 @@ class WebServer:
         if a == 'stop': return jresp(YT.stop(E))
         return jresp({'ok': False, 'message': '不懂'})
 
+    def api_griddeck(self, req):
+        """V0.7.92 GET /api/griddeck/status：唯讀狀態（對齊 GridDeck；TikLive 九宮格接這個）。只能讀，不能改."""
+        if req.path.rstrip('/') != '/api/griddeck/status' or req.method != 'GET': return jresp({'ok': False, 'message': '只有 GET /api/griddeck/status（唯讀）'}, 404)
+        import vs_dance as DN
+        try: return jresp(DN.gd_status(self.E(), str(self.version)))
+        except Exception as ex: return jresp({'ok': False, 'name': 'SortCut', 'ver': str(self.version), 'state': 'error', 'msg': str(ex)[:200]})
+
     def api_dance(self, req):
         """V0.7.47 💃 跳舞精華：GET state|f（播影片，支援 Range）；POST setup|install|start|stop."""
         import vs_dance as DN

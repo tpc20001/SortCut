@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.7.92",
+  "date": "2026-12-14",
+  "items": [
+   "🟣 3060 顯示卡讓路：讀 TikLive 的 gpu_share.json，TikLive 在用顯示卡就把 SortCut 的 AI 退到剩下的 %（180 秒沒更新＝當作 TikLive 沒在用）；畫面上會寫",
+   "🗂 唯讀狀態介面 GET /api/griddeck/status：在做什麼、剩幾支、進度、倍速、從哪來／送去哪、佇列、CPU／RAM／GPU／溫度、幫手；給 TikLive 九宮格、GridDeck 接"
+  ]
+ },
+ {
   "version": "0.7.91",
   "date": "2026-12-14",
   "items": [

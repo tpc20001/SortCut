@@ -159,6 +159,7 @@ class DancePage(QWidget):
                      + f"\n✔ 已完成 {Sm['done']:,}　💃 有跳舞 {Sm['dance']:,}　🎬 精華 {_fb(Sm['oz'])}　（共 {Sm['n']:,} 支，{_fb(Sm['z'])}）")
         X = S.get('sys') or {}                                                          # V0.7.89 這台電腦狀態＋瓶頸（幫手才有）
         if X: m.append(f"🖥 CPU {X.get('cpu', '—')}%・記憶體 {X.get('ram', '—')}%・顯卡 {X.get('gpu', '—')}%（編碼 {X.get('enc', '—')}%／解碼 {X.get('dec', '—')}%）・顯卡記憶體 {X.get('vram', '—')}%・顯卡 {X.get('gt', '—')}°・CPU {X.get('ct') if X.get('ct') is not None else '—'}°・網路 ⬇{X.get('rx', '—')} ⬆{X.get('tx', '—')} MB/s")
+        if S.get('tly'): m.append(f"🟣 TikLive 正在用顯示卡（要 {S['tly']['cap']}%）：SortCut 的 AI 先退到 {S.get('aicap')}%")
         D = (S.get('lite') or {}).get('diag')
         if D and D.get('who'): m.append(f"🔎 瓶頸：{D['who']}　{D['why']}")
         self.msg.setText('\n'.join(m))

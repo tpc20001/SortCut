@@ -9,6 +9,7 @@ AI 用 TikLive 同一個元件（tlm_ai：YOLOX 找人＋RTMPose 姿勢＋CLIP�
 """
 import hashlib
 import json
+import urllib.parse
 import os
 import re
 import shutil
@@ -272,11 +273,55 @@ def px_brief():
     return {'on': bool(J_), 'n': len(J_), 'pct': round(sum(x.get('pct', 0) for x in J_) / len(J_), 1) if J_ else 0, 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0)}
 
 
+TLS = S.setdefault('tls', {'t': 0, 'v': None})
+TL_SHARE = r'C:\ProgramData\TikLive\gpu_share.json'
+
+
+def tl_share():
+    """V0.7.92 對接 TikLive「3060 顯示卡讓路」：TikLive 幫手每分鐘寫 gpu_share.json；busy 而且 180 秒內有更新 → 回傳 TikLive 要用的 %（SortCut 退到剩下的）."""
+    now = time.time()
+    if now - TLS['t'] < 15: return TLS['v']
+    TLS['t'] = now; v = None
+    try:
+        if os.path.isfile(TL_SHARE):
+            j = json.loads(open(TL_SHARE, encoding='utf-8-sig').read())
+            t = float(j.get('t') or 0)
+            if t > 1e12: t /= 1000
+            if j.get('busy') and now - t <= 180: v = {'cap': max(0, min(100, int(j.get('cap') or 80))), 'kinds': list(j.get('kinds') or [])[:6]}
+    except Exception: v = None
+    TLS['v'] = v; return v
+
+
 def ai_cap(E):
     """V0.7.74 本機 AI 用的 %＝總效能 −（有幫手在時）轉 480p 用的 %；最少 10%."""
     c = _cfg(E); tot = max(10, min(100, int(c.get('cap') or 50))); px = int(c.get('pxcap') or 0)
-    if px > 0 and c.get('helpers', True) and helpers_busy() and PXJ: tot -= px   # V0.7.76 正在轉才分給轉檔；轉夠了 AI 全速
+    T = tl_share()
+    if T: tot = min(tot, max(10, 100 - T['cap']))                               # V0.7.92 TikLive 在用顯示卡：SortCut 退到剩下的
+    if px > 0 and c.get('helpers', True) and helpers_busy() and PXJ: tot -= min(px, max(0, tot - 10))   # V0.7.76 正在轉才分給轉檔；轉夠了 AI 全速
     return max(10, tot)
+
+
+def gd_status(E, ver=''):
+    """V0.7.92 唯讀狀態（GridDeck／TikLive 九宮格用）：在做什麼、佇列、進度、倍速、從哪來／送去哪、CPU／RAM／GPU。不含檔名、路徑、密碼."""
+    me = lab(''); J = S['job']; h = _hcfg(E); X = SY.get('now') or sys_now(E) or {}; jobs = []
+    try: todo = sum(1 for p in _list_cached(E) if not _has_res(E, p)) if _cfg(E).get('src') else 0
+    except Exception: todo = 0
+    if J.get('run'): jobs.append({'app': 'SortCut', 'what': 'AI 看跳舞', 'left': todo, 'pct': round(J.get('pct') or 0), 'x': (spd_view() or {}).get('x'), 'from': me, 'to': me})
+    if PXJ or PX: jobs.append({'app': 'SortCut', 'what': '轉 480p 給幫手', 'left': len(PX), 'n': len(PXJ), 'pct': round(sum(x.get('pct', 0) for x in PXJ.values()) / len(PXJ)) if PXJ else 0,
+                               'from': me, 'to': ','.join(sorted({lab(k) for k, v in HL.items() if time.time() - v.get('seen', 0) < 600})) or '幫手'})
+    if h['on'] and HS.get('run'):
+        mk = lab(urllib.parse.urlparse(h.get('master') or '').hostname or '') if h.get('master') else '主電腦'
+        jobs.append({'app': 'SortCut', 'what': '幫忙 AI 看跳舞', 'left': HS.get('wait', 0), 'pct': round((HS.get('sc') or {}).get('pct') or 0), 'x': (spd_view() or {}).get('x'), 'from': mk, 'to': mk})
+    busy = bool(J.get('run') or PXJ or (h['on'] and (HS.get('sc') or {}).get('on')))
+    err = (J.get('msg') or '') if '錯' in (J.get('msg') or '') else ''
+    T = tl_share()
+    return {'ok': True, 'name': 'SortCut', 'ver': ver, 'pc': me, 'state': 'error' if err else ('busy' if busy else 'ok'),
+            'msg': err or ('；'.join(f"{j['what']}（剩 {j['left']}）" for j in jobs) if jobs else '閒著'), 'jobs': jobs,
+            'queue': {'todo': todo, 'ready480': len(PX), 'converting': len(PXJ), 'helper_wait': HS.get('wait', 0) if h['on'] else 0},
+            'per_hour': per_hour(), 'cap': _cfg(E).get('cap'), 'ai_cap': ai_cap(E), 'yield_to_tiklive': T,
+            'sys': {k: X.get(k) for k in ('cpu', 'ram', 'gpu', 'enc', 'dec', 'vram', 'gt', 'ct', 'rx', 'tx')},
+            'helpers': [{'pc': lab(k), 'on': time.time() - v.get('seen', 0) < 90, 'pct': v.get('pct', 0), 'x': (v.get('spd') or {}).get('x'), 'sys': v.get('sys')} for k, v in sorted(HL.items())],
+            't': int(time.time())}
 
 
 def _scan(E, p, J):
@@ -1051,7 +1096,7 @@ def state(E):
     return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': c.get('lv') or {}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
-            'active': active_view(), 'me': lab(''), 'ph': per_hour(), 'sys': sys_now(E),
+            'active': active_view(), 'me': lab(''), 'ph': per_hour(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E),
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
 
