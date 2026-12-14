@@ -276,8 +276,8 @@ def _scan(E, p, J):
             if time.time() - t0 > 6 * 3600: pr.kill(); raise RuntimeError('看太久（6 小時）')
             try: sig = (prog.stat().st_mtime, J['pct'])
             except Exception: sig = (None, J['pct'])
-            if sig != last[0]: last = (sig, time.time())
-            elif time.time() - last[1] > 20 * 60: pr.kill(); raise RuntimeError(f"AI 卡住 20 分鐘沒動（停在 {round(J['pct'])}%），跳過這支")
+            if sig != last[0] or pause: last = (sig, time.time())                # 喘口氣的時間不算
+            elif time.time() - last[1] > 120: pr.kill(); raise RuntimeError(f"AI 卡住 2 分鐘沒動（停在 {round(J['pct'])}%），跳過這支")   # V0.7.70 使用者要的：卡 2 分鐘就跳下一支
             time.sleep(1)
         if pr.returncode != 0:
             eh.flush()
