@@ -540,8 +540,10 @@ def _px_make(E, p, dst, st=None):
     th = str(max(1, round((os.cpu_count() or 4) * int(_cfg(E).get('pxcap') or 40) / 100)))   # V0.7.74 用幾 % 的 CPU＝開幾條線
     tail = ['-threads', th, '-filter_threads', th, '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-f', 'matroska', part]
     best = 0.0
-    for hw, v in ((['-hwaccel', 'auto'], ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '32']), ([], ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '32']), ([], ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30'])):
-        base = [E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-err_detect', 'ignore_err', '-fflags', '+discardcorrupt', '-threads', th] + hw + ['-i', p, '-map', '0:v:0', '-map', '0:a?', '-vf', 'scale=-2:480']
+    nv = ['-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '32']
+    for hw, vf, v in ((['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'], 'scale_cuda=-2:480', nv),   # V0.7.81 解碼、縮小、壓縮全在顯示卡（CPU 幾乎不用）
+                      (['-hwaccel', 'auto'], 'scale=-2:480', nv), ([], 'scale=-2:480', nv), ([], 'scale=-2:480', ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30'])):
+        base = [E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-err_detect', 'ignore_err', '-fflags', '+discardcorrupt', '-threads', th] + hw + ['-i', p, '-map', '0:v:0', '-map', '0:a?', '-vf', vf]
         pf = str(dst) + '.prog'; ot = 0.0
         try:
             pr = subprocess.Popen(base + v + ['-progress', pf, '-nostats'] + tail, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
