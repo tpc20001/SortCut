@@ -461,19 +461,23 @@ def helper_api(E, req_json, who, a):
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
         if int(_cfg(E).get('pxcap') or 0) > 0:                                  # V0.7.73 先在主電腦轉成 480p 再給幫手（傳得快）；還沒轉好就等一下
             _px_start(E); p = _px_take(who)
-            if not p: h['cur'] = ''; return {'ok': True, 'none': True, 'message': '主電腦正在轉低畫質給你'}
+            if not p: return {'ok': True, 'none': True, 'message': '主電腦正在轉低畫質給你'}
             z = os.path.getsize(PX[p])
         else:
             p = claim(E, who)
-            if not p: h['cur'] = ''; return {'ok': True, 'none': True}
+            if not p: return {'ok': True, 'none': True}
             z = os.path.getsize(p)
-        h['cur'] = os.path.basename(p); h['pct'] = 0
+        if not h.get('cur'): h['cur'] = os.path.basename(p); h['pct'] = 0     # 只是先給（之後幫手回報「正在算」才算數）
         return {'ok': True, 'id': hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16], 'p': p, 'n': os.path.basename(p), 'z': z}
     p = req_json.get('p') or ''
     q = Q.get(p)
     if not q or q['who'] != who: return {'ok': False, 'message': '這支不是給你的（可能超時被收回了）'}
     q['t'] = now
-    if a == 'prog': h['pct'] = req_json.get('pct', 0); h['msg'] = req_json.get('msg', ''); return {'ok': True, 'px': px_brief()}
+    if a == 'prog':
+        h['msg'] = req_json.get('msg', '')
+        if req_json.get('scan'): h['cur'] = os.path.basename(p); h['pct'] = req_json.get('pct', 0)
+        elif h.get('cur') == os.path.basename(p) and 'scan' in req_json: h['cur'] = ''
+        return {'ok': True, 'px': px_brief()}
     if a == 'fail': h['cur'] = ''; _px_drop(p); release(p); return {'ok': True}
     if a == 'done':
         _px_drop(p); R = req_json.get('r') or {}; R['_by'] = who
@@ -611,7 +615,7 @@ def _px_bg(E):
 
 def helpers_view():
     now = time.time()
-    return [{'name': k, 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
+    return [{'name': k, 'lab': lab(k), 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
              'ver': v.get('ver', ''), 'msg': v.get('msg', ''), 'spd': v.get('spd')} for k, v in sorted(HL.items())]
 
 
@@ -680,7 +684,8 @@ def _helper_bg(E):
     def beat():                                                                 # 每分鐘：手上每一支都跟主電腦說「我還在」
         while live():
             for p in list(held):
-                try: HS['mpx'] = _hcall(E, 'prog', {'p': p, 'pct': HS['sc']['pct'] if HS['sc']['on'] else 0, 'msg': HS['msg']}, 20).get('px') or HS.get('mpx')
+                sc_ = HS['sc']['on'] and HS.get('curp') == p                   # V0.7.80 告訴主電腦：這支是正在算的（其他是排隊中）
+                try: HS['mpx'] = _hcall(E, 'prog', {'p': p, 'pct': HS['sc']['pct'] if sc_ else 0, 'scan': sc_, 'msg': HS['msg']}, 20).get('px') or HS.get('mpx')
                 except Exception: pass
             for _ in range(60):
                 if not live(): return
@@ -746,7 +751,7 @@ def _helper_bg(E):
         while live():
             try: t, p, f = QQ.get(timeout=5)
             except queue.Empty: continue
-            HS['wait'] = QQ.qsize(); HS['cur'] = t['n']; HS['sc'] = {'z': t['z'], 'pct': 0, 'on': True}
+            HS['wait'] = QQ.qsize(); HS['cur'] = t['n']; HS['curp'] = p; HS['sc'] = {'z': t['z'], 'pct': 0, 'on': True}
 
             class _J(dict):                                                     # _scan 回報進度：記在 HS（畫面看得到）
                 def __getitem__(s_, k): return HS['stop'] if k == 'stop' else dict.__getitem__(s_, k)
@@ -817,6 +822,33 @@ def who_of(name):
     return (m.group(1).strip(), f'{m.group(2)}-{m.group(3)}-{m.group(4)}') if m else ('', '')
 
 
+def lab(n):
+    """V0.7.80 電腦名稱 → 使用者叫的名字（3060／4080／1060）."""
+    t = str(n or '').upper()
+    if t in ('', '本機'): t = (os.environ.get('COMPUTERNAME') or '').upper()
+    for k, keys in (('3060', ('3060', 'THE_TOWER')), ('4080', ('4080', 'LAPTOP-ACTDRP6N')), ('1060', ('1060', 'DESKTOP-797CHJD'))):
+        if any(x in t for x in keys): return k
+    return str(n or '本機')
+
+
+def active_view():
+    """V0.7.80 正在做的：3060 轉 480p、3060 AI 在看、送去幫手（排隊／在算），每支一筆."""
+    A = {}; me = lab('')
+    if PXS.get('cur'): A[PXS['cur']] = {'n': PXS['cur'], 'who': me, 'what': '轉 480p', 'pct': PXS.get('pct', 0), 'k': 0}
+    J = S['job']
+    if J.get('run') and J.get('cur'): A[J['cur']] = {'n': J['cur'], 'who': me, 'what': 'AI 看', 'pct': J.get('pct', 0), 'k': 1}
+    now = time.time()
+    for p, q in list(Q.items()):
+        n = os.path.basename(p)
+        if n in A or now - q.get('t', 0) >= LEASE: continue
+        if q['who'] == RSV: A[n] = {'n': n, 'who': me, 'what': '轉好 480p，等幫手拿', 'pct': 100, 'k': 3}; continue
+        if q['who'] in ('本機', RSV) or q['who'] == me: continue
+        h = HL.get(q['who']) or {}
+        if h.get('cur') == n: A[n] = {'n': n, 'who': lab(q['who']), 'what': 'AI 看', 'pct': h.get('pct', 0), 'k': 1}
+        else: A[n] = {'n': n, 'who': lab(q['who']), 'what': '已送去，排隊中', 'pct': 0, 'k': 2}
+    return sorted(A.values(), key=lambda x: (x['k'], x['n']))
+
+
 def results(E):
     """每支影片：看了沒、幾段跳舞、多長、精華檔在哪."""
     out = []
@@ -831,7 +863,7 @@ def results(E):
         out.append({'p': p, 'n': os.path.basename(p), 'who': w_, 'day': dy, 'z': z, 'st': 'todo' if R is None else ('err' if R.get('_err') or R.get('_cut_err') else ('dance' if sg else 'none')),
                     'err': (R or {}).get('_err') or (R or {}).get('_cut_err') or '', 'dur': (R or {}).get('dur') or 0, 'segs': sg, 'dl': round(sum(b - a for a, b, _ in sg), 1),
                     'out': o if o and os.path.exists(o) else '', 'oz': os.path.getsize(o) if o and os.path.exists(o) else 0, 'like': bool((R or {}).get('_like')), 'fav': bool((R or {}).get('_fav')),
-                    'by': (R or {}).get('_by') or '', 'part': (R or {}).get('_part') or 0})   # V0.7.78 哪台算的（比對 3060／4080）、後段壞掉只算前面幾秒
+                    'by': lab((R or {}).get('_by')) if R else '', 'part': (R or {}).get('_part') or 0})   # V0.7.78 哪台算的（比對 3060／4080）、後段壞掉只算前面幾秒
     return out
 
 
@@ -842,6 +874,7 @@ def state(E):
     return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': c.get('lv') or {}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
             'px': {'run': PXS.get('run'), 'cur': PXS.get('cur', ''), 'pct': PXS.get('pct', 0), 'sec': round(time.time() - PXS.get('t', time.time())) if PXS.get('cur') else 0, 'z': PXS.get('z', 0), 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
+            'active': active_view(), 'me': lab(''),
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
 

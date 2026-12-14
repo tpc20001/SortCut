@@ -159,15 +159,22 @@ class DancePage(QWidget):
         L = []
         for h in S['helpers']:
             now = f"算 {h['cur']} {round(h['pct'] or 0)}%" if h['cur'] else ('等下一支' if h['on'] else f"{h['ago']} 秒前")
-            L.append(f"{'🟢' if h['on'] else '⚪'} {h['name']}　{now}・算完 {h['done']} 支" + (f"・效能 {h['cap']}%" if h['cap'] else ''))
+            L.append(f"{'🟢' if h['on'] else '⚪'} {h.get('lab') or h['name']}　{now}・算完 {h['done']} 支" + (f"・效能 {h['cap']}%" if h['cap'] else ''))
         self.l_hl.setText('\n'.join(L) or '還沒有幫手電腦連上來')
         hs = S['hs']; self.l_hs.setText((f"{'🟢' if hs['run'] else '⚪'} " + (f"正在算 {hs['cur']} {round(hs['pct'] or 0)}%・" if hs['cur'] else '') + f"{hs['msg'] or ''}・算完 {hs['done']} 支") if self.c_hon.isChecked() else '')
         self.pg.setVisible(bool(I['run'] or J['run'])); self.pg.setValue(int(I['pct'] if I['run'] else J['pct'] or 0))
-        sig = str([(r['p'], r['st'], r['oz'], r.get('by')) for r in S['rows']])
+        AC = S.get('active') or []; byn = {r['n']: r for r in S['rows']}                 # V0.7.80 上面：正在做的；下面：做完的（還沒看的不列）
+        act = [dict(byn.get(a['n']) or {'p': '', 'n': a['n'], 'st': 'todo', 'segs': [], 'dl': 0, 'dur': 0, 'err': '', 'z': 0, 'oz': 0, 'out': ''}, _a=a) for a in AC]
+        done = [r for r in S['rows'] if r['st'] != 'todo']
+        sig = str([(a['n'], a['what'], a['who'], round(a.get('pct') or 0)) for a in AC] + [(r['p'], r['st'], r['oz'], r.get('by')) for r in done])
         if sig == self._sig and not force: return
-        self._sig = sig; self._rows = S['rows']; self.tb.setRowCount(len(self._rows))
-        ic = {'todo': '⏳ 還沒看', 'none': '😶 沒找到跳舞', 'err': '⚠ 出錯', 'dance': ''}
+        self._sig = sig; self._rows = act + done; self.tb.setRowCount(len(self._rows))
+        ic = {'todo': '', 'none': '😶 沒找到跳舞', 'err': '⚠ 出錯', 'dance': ''}
         for i, r in enumerate(self._rows):
+            if r.get('_a'):
+                a = r['_a']; res = f"⏳［{a['who']}］{a['what']}" + (f" {round(a.get('pct') or 0)}%" if a['k'] < 2 else '')
+                for j, x in enumerate([r['n'], res, _fb(r['z']), '']): self.tb.setItem(i, j, QTableWidgetItem(x))
+                continue
             res = (f"💃 {len(r['segs'])} 段、共 {_sec(r['dl'])}／原本 {_sec(r['dur'])}" if r['st'] == 'dance' else ic[r['st']]) + (f"：{r['err']}" if r['err'] else '')
             if r.get('by'): res = f"［{r['by']}］" + res                       # V0.7.78 哪台算的
             if r.get('part'): res += f"　⚠ 後面壞掉，只看前 {_sec(r['part'])}"
