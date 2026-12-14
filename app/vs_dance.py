@@ -272,7 +272,7 @@ def px_brief():
 def ai_cap(E):
     """V0.7.74 本機 AI 用的 %＝總效能 −（有幫手在時）轉 480p 用的 %；最少 10%."""
     c = _cfg(E); tot = max(10, min(100, int(c.get('cap') or 50))); px = int(c.get('pxcap') or 0)
-    if px > 0 and c.get('helpers', True) and helpers_busy(): tot -= px
+    if px > 0 and c.get('helpers', True) and helpers_busy() and PXS.get('cur'): tot -= px   # V0.7.76 正在轉才分給轉檔；轉夠了 AI 全速
     return max(10, tot)
 
 
@@ -553,7 +553,11 @@ def _px_bg(E):
                     if not os.path.isfile(PX[p]): PX.pop(p, None); continue
                     if not q or (q['who'] == RSV) or now - q['t'] >= LEASE: Q[p] = {'who': RSV, 't': now}
                 ready = sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV)
-            if ready >= 2: time.sleep(5); continue
+            hi = int(_cfg(E).get('pxbuf') or 50); lo = int(_cfg(E).get('pxlow') or 35)   # V0.7.76 先轉好 50 支；掉到 35 支以下才再開始轉（中間這段 AI 全速）
+            if ready >= hi: PXS['fill'] = False
+            elif ready <= lo: PXS['fill'] = True
+            PXS['ready'] = ready
+            if not PXS.get('fill', True): time.sleep(5); continue
             p = claim(E, RSV)
             if not p: time.sleep(30); continue
             dst = pxdir(E) / (hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16] + '.mp4')
@@ -631,7 +635,7 @@ def _helper_bg(E):
         if x.name.startswith('sc_'):
             try: x.unlink()
             except Exception: pass
-    QQ = queue.Queue(maxsize=1); held = {}                                      # held：拿到、還沒算完的 {p: t}
+    QQ = queue.Queue(maxsize=max(1, int(_hcfg(E).get('pre') or 50))); held = {}   # V0.7.76 幫手先傳好最多 50 支排著（使用者要的）                                      # held：拿到、還沒算完的 {p: t}
     live = lambda: not HS['stop'] and _hcfg(E)['on'] and S.get('gen') is GEN
 
     def beat():                                                                 # 每分鐘：手上每一支都跟主電腦說「我還在」
