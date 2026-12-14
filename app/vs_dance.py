@@ -261,8 +261,9 @@ def _scan(E, p, J):
     d = jdir(E); k = os.urandom(5).hex(); out = d / f'_{k}.json'; ctl = d / f'_{k}.ctl'; prog = d / f'_{k}.prog'
     cmd = [str(exe(E)), 'scan', '--ff', str(E.ff), '--src', p, '--out', str(out), '--ctl', str(ctl), '--prog', str(prog), '--auto-win', '--auto-max', '600']
     kw = {'creationflags': NOWIN | (0x00004000 if os.name == 'nt' else 0)}     # BELOW_NORMAL：比平常用的程式低一點
-    pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, **kw)
-    t0 = time.time(); per = 12.0
+    erf = d / f'_{k}.err'; eh = open(erf, 'wb')                                # V0.7.69 錯誤訊息寫檔：以前用管子沒人讀，AI 寫多了就塞住、卡在 90% 一整晚
+    pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=eh, **kw)
+    t0 = time.time(); per = 12.0; last = (None, time.time())
     try:
         while pr.poll() is None:
             cap = max(10, min(100, int(_cfg(E).get('cap') or 50)))
@@ -273,13 +274,24 @@ def _scan(E, p, J):
             except Exception: pass
             if J['stop']: _ctl(ctl, {'cancel': True})
             if time.time() - t0 > 6 * 3600: pr.kill(); raise RuntimeError('看太久（6 小時）')
+            try: sig = (prog.stat().st_mtime, J['pct'])
+            except Exception: sig = (None, J['pct'])
+            if sig != last[0]: last = (sig, time.time())
+            elif time.time() - last[1] > 20 * 60: pr.kill(); raise RuntimeError(f"AI 卡住 20 分鐘沒動（停在 {round(J['pct'])}%），跳過這支")
             time.sleep(1)
         if pr.returncode != 0:
-            er = (pr.stderr.read() or b'').decode('utf-8', 'replace')[-300:] if pr.stderr else ''
+            eh.flush()
+            try: er = erf.read_bytes().decode('utf-8', 'replace')[-300:]
+            except Exception: er = ''
             raise RuntimeError(f'AI 沒跑完（{pr.returncode}）{er}')
         return json.loads(out.read_text(encoding='utf-8'))
     finally:
-        for f in (out, ctl, prog, Path(str(ctl) + '.w')):
+        try:
+            if pr.poll() is None: pr.kill()
+        except Exception: pass
+        try: eh.close()
+        except Exception: pass
+        for f in (out, ctl, prog, erf, Path(str(ctl) + '.w')):
             try: f.unlink()
             except Exception: pass
 
