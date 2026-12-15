@@ -302,6 +302,7 @@ class Worker:
             elif ev == 'fatal': self.err = o.get('message') or '工人出錯'; self.ready.set()
             elif ev:
                 G['ev'][ev] = o
+                if ev == 'index': _rate_sample(self.E, o)                     # V0.8.04 右上角的速度估算（最近的為主）
                 if ev == 'index' and not o.get('run') and o.get('stage') == 'done' and len(o.get('models') or []) == 1 and (o.get('done') or 0) >= 30 and o.get('rate') and not o.get('vids'):
                     _speed(self.E, o['models'][0], o['rate'], '建索引', o.get('done'))      # V0.7.28 這台電腦真的跑出來的速度
             elif o.get('id') in self.wait: w = self.wait[o['id']]; w[1] = o; w[0].set()
@@ -325,6 +326,28 @@ class Worker:
             except Exception:
                 try: self.p.kill()
                 except Exception: pass
+
+
+def _rate_sample(E, o):
+    """每次進度回報：這段時間算了幾張 ÷ 幾秒 ＝ 一個樣本（暫停、出錯多的不算）。存最近 3 小時的樣本."""
+    G = _G(E); L = G.setdefault('rs', {'last': None, 'S': E.cfg.get('ai_rate_s') or []})
+    if not o.get('run') or o.get('stage') != 'embed' or o.get('hold'): L['last'] = None; return
+    now = time.time(); d, e = int(o.get('done') or 0), int(o.get('err') or 0); last = L['last']; L['last'] = (now, d, e)
+    if not last or d <= last[1] or now - last[0] < 5: return
+    dn, de, dt = d - last[1], e - last[2], now - last[0]
+    if dt > 120 or de > dn * 0.2: return                                         # 中間停很久、出錯一堆的：不算
+    L['S'].append([round(now), round(dn / dt, 2), 'v' if o.get('vids') else 'p']); L['S'] = [x for x in L['S'] if now - x[0] < 3 * 3600][-600:]
+    if len(L['S']) % 10 == 0: E.cfg.set('ai_rate_s', L['S'])
+
+
+def rate_est(E):
+    """V0.8.04 估算速度（張/秒）：最近的樣本比較重（半衰期 20 分鐘）、去掉最快最慢各 10%，舊的不會把新的拉住."""
+    G = _G(E); S = (G.get('rs') or {}).get('S') or E.cfg.get('ai_rate_s') or []
+    now = time.time(); X = sorted((x[1], 0.5 ** ((now - x[0]) / 1200)) for x in S if now - x[0] < 3 * 3600)
+    if len(X) < 3: return None
+    k = len(X) // 10; X = X[k:len(X) - k] or X
+    w = sum(b for _a, b in X)
+    return round(sum(a * b for a, b in X) / w, 1) if w > 0 else None
 
 
 def worker(E):
@@ -431,9 +454,15 @@ def _extract(E, vp, d):
     for f in d.glob('s*.jpg'):
         try: f.unlink()
         except OSError: pass
-    subprocess.run([ff, '-hide_banner', '-loglevel', 'error', '-y', '-threads', '2', '-i', vp, '-vf', f'fps=1/{VSTEP},scale=-2:384', '-q:v', '5', str(d / 's%05d.jpg')],
-                   capture_output=True, timeout=3600, creationflags=(0x08000000 if os.name == 'nt' else 0))
-    if not any(d.glob('s*.jpg')): raise RuntimeError('抽不出畫面')
+    pr = subprocess.Popen([ff, '-hide_banner', '-loglevel', 'error', '-y', '-threads', '2', '-err_detect', 'ignore_err', '-i', vp, '-vf', f'fps=1/{VSTEP},scale=-2:384', '-q:v', '5', str(d / 's%05d.jpg')],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=(0x08000000 if os.name == 'nt' else 0))
+    t0 = time.time(); last = (-1, time.time())
+    while pr.poll() is None:                                                    # V0.8.04 卡住（1 分鐘沒多出一張）就跳過：前面抽到的照用
+        time.sleep(2); n = sum(1 for _ in d.glob('s*.jpg'))
+        if n != last[0]: last = (n, time.time())
+        elif time.time() - last[1] > 60 or time.time() - t0 > 3600: pr.kill(); break
+        if _G(E).get('vstop'): pr.kill(); raise RuntimeError('停了')
+    if not any(d.glob('s*.jpg')): (d / '.ok').write_text('bad'); (d / 'meta.json').write_text(json.dumps({'vp': vp, 'step': VSTEP, 'bad': 1}, ensure_ascii=False), encoding='utf-8'); raise RuntimeError('抽不出畫面（壞檔？跳過）')
     (d / 'meta.json').write_text(json.dumps({'vp': vp, 'step': VSTEP}, ensure_ascii=False), encoding='utf-8'); (d / '.ok').write_text('1')
 
 
@@ -597,7 +626,7 @@ def state(E):
     except Exception: pass
     return {'installed': installed(E), 'win': os.name == 'nt', 'inst': dict(G['inst']), 'models': models(E), 'folders': E.cfg.get('ai_folders') or [], 'sel': E.cfg.get('ai_models') or [],
             'cpu': bool(E.cfg.get('ai_cpu')), 'index': dict(G['ev'].get('index') or {}), 'n_img': n, 'n_vid': nv, 'worker': bool(w and w.alive()), 'winfo': (w.info if w else {}), 'werr': (w.err if w else ''),
-            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS, 'quick': bool(G.get('quick')), 'idx': E.cfg.get('ai_idx') or ['photo'], 'gpu': gpu(E), 'auto': bool(E.cfg.get('ai_auto')), 'mix': E.cfg.get('ai_mix') is not False, 'fvid': _fst(E)}
+            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS, 'quick': bool(G.get('quick')), 'idx': E.cfg.get('ai_idx') or ['photo'], 'gpu': gpu(E), 'auto': bool(E.cfg.get('ai_auto')), 'mix': E.cfg.get('ai_mix') is not False, 'fvid': _fst(E), 'rate_est': rate_est(E)}
 
 
 def thumb(E, iid):
