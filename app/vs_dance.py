@@ -1192,7 +1192,7 @@ def state(E):
 
 
 def kick(E):
-    try: sys_now(E); sb_start(E)                                                 # V0.7.88 背景一直記效能紀錄；V0.7.93 跟 TikLive 共用上限
+    try: sys_now(E); sb_start(E); av_prewarm(E, 30)                              # V0.7.98 順便先做 30 張頭像；V0.7.88 背景一直記效能紀錄；V0.7.93 跟 TikLive 共用上限
     except Exception: pass
     """程式開著每幾分鐘叫一次：設定好了、AI 裝好了、有還沒看的 → 自己開始（使用者要的：全自動）."""
     c = _cfg(E)
@@ -1246,6 +1246,47 @@ def trash(E, p, what='hl'):
     except Exception as ex: return {'ok': False, 'message': f'搬不動：{ex}'}
     _LC['t'] = 0
     return {'ok': True, 'message': f'已移到「_待刪除」：{len(moved)} 個（確認沒問題再自己刪）'}
+
+
+AVS = threading.Semaphore(2)                                                    # V0.7.98 頭像一次最多做 2 張（不搶效能）
+
+
+def avatar(E, p, make=True):
+    """V0.7.98 主播頭像：精華影片第 3 秒的一張小圖（160×160 JPG），做過就存在 Data/dance/av，下次直接給；做不出來不存（下次再試）."""
+    p = file_ok(E, p)
+    if not p: return None
+    try: st = os.stat(p)
+    except Exception: return None
+    d = jdir(E) / 'av'; d.mkdir(exist_ok=True)
+    f = d / (hashlib.sha1(f"{p}|{st.st_size}|{int(st.st_mtime)}".encode('utf-8', 'replace')).hexdigest()[:20] + '.jpg')
+    if f.exists() and f.stat().st_size > 500: return f.read_bytes()
+    if not make or not getattr(E, 'ff', None): return None
+    with AVS:
+        if f.exists() and f.stat().st_size > 500: return f.read_bytes()
+        tmp = str(f) + '.part.jpg'
+        for ss in ('3', '0.5', '0'):
+            try:
+                subprocess.run([E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-ss', ss, '-i', p, '-frames:v', '1', '-vf', 'scale=160:160:force_original_aspect_ratio=increase,crop=160:160', '-q:v', '5', tmp],
+                               capture_output=True, timeout=60, creationflags=NOWIN)
+                if os.path.exists(tmp) and os.path.getsize(tmp) > 500: os.replace(tmp, f); return f.read_bytes()
+            except Exception: pass
+        try: os.remove(tmp)
+        except Exception: pass
+    return None
+
+
+def av_prewarm(E, n=300):
+    """背景先把頭像做好（每個主播最新那支精華），之後打開主播清單就不用等."""
+    try:
+        seen = set(); k = 0
+        for r in results(E)[::-1]:
+            if not r.get('out') or r.get('st') != 'dance': continue
+            u = r.get('who') or ''
+            if u in seen: continue
+            seen.add(u)
+            if avatar(E, r['out'], make=False) is None: avatar(E, r['out']); k += 1
+            if k >= n: break
+    except Exception: pass
 
 
 def file_ok(E, p):
