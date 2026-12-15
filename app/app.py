@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.7.95'
+APP_VERSION = '0.7.96'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -9601,8 +9601,9 @@ class Main(QMainWindow):
                 try:
                     import app_handshake as HS_; idle_ = HS_.idle_seconds()
                 except Exception: idle_ = None
-                if idle_ is None or idle_ >= 60:
-                    upd_log(f'雲端有新版 V{v}：自動熱更新（cloud_auto）'); ENG.log.w(f'☁ 自動熱更新 V{v}'); self._cloud_go(); return
+                lite_ = self._lite_on()                                         # V0.7.96 幫手精簡模式：大視窗本來就藏著，熱更新不會打斷人 → 不用等電腦閒置（4080 白天有人在用也照樣更新）
+                if lite_ or idle_ is None or idle_ >= 60:
+                    upd_log(f'雲端有新版 V{v}：自動熱更新（cloud_auto{"，幫手精簡模式不等閒置" if lite_ else ""}）'); ENG.log.w(f'☁ 自動熱更新 V{v}'); self._cloud_go(); return
                 upd_log(f'雲端有新版 V{v}：你正在用電腦，等 1 分鐘沒碰再自動更新'); return
             if not manual and ENG.cfg.get('cloud_skip') == (f'L{I.get("launcher")}' if I.get('shell_only') else v): return
             if self.ubar.isVisible() and self._ubar_path != 'cloud': return
