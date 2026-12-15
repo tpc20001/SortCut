@@ -768,7 +768,7 @@ class WebServer:
         if a == 'trash': return jresp(DN.trash(E, d.get('p'), d.get('what') or 'hl'))
         if a == 'local': return jresp(DN.setup(E, local=d.get('on')))
         if a == 'helpers': return jresp(DN.setup(E, helpers=d.get('on')))
-        if a == 'hsetup': return jresp(DN.helper_setup(E, on=d.get('on'), master=d.get('master'), key=d.get('key'), name=d.get('name'), lite=d.get('lite'), tmp=d.get('tmp')))
+        if a == 'hsetup': return jresp(DN.helper_setup(E, on=d.get('on'), master=d.get('master'), key=d.get('key'), name=d.get('name'), lite=d.get('lite'), tmp=d.get('tmp'), par=d.get('par')))
         return jresp({'ok': False, 'message': '不懂'})
 
     def api_portal(self, req):

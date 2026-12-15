@@ -4,7 +4,7 @@ import time
 import os
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QLineEdit, QSlider, QProgressBar, QFileDialog, QFrame, QDoubleSpinBox)
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QLineEdit, QSlider, QProgressBar, QFileDialog, QFrame, QDoubleSpinBox, QSpinBox)
 
 import vs_dance as DN
 
@@ -45,6 +45,8 @@ class LiteWin(QWidget):
         r = QHBoxLayout(); r.addWidget(QLabel('⚡')); self.cap = QSlider(Qt.Horizontal); self.cap.setRange(1, 10); self.cap.setValue(int(DN._cfg(eng)['cap']) // 10)
         self.l_cap = QLabel(f"{DN._cfg(eng)['cap']}%"); self.l_cap.setFixedWidth(36)
         self.cap.valueChanged.connect(lambda x: (self.l_cap.setText(f'{x * 10}%'), DN.setup(self.E, cap=x * 10))); r.addWidget(self.cap, 1); r.addWidget(self.l_cap); v.addLayout(r)
+        r0 = QHBoxLayout(); r0.addWidget(QLabel('同時算')); self.s_par = QSpinBox(); self.s_par.setRange(1, 4); self.s_par.setSuffix(' 支'); self.s_par.setValue(int(DN._hcfg(eng).get('par') or 2))   # V0.7.95
+        self.s_par.setToolTip('一次算幾支：2 支通常能讓顯示卡跑得比較滿；太熱就調回 1'); self.s_par.valueChanged.connect(lambda x: DN.helper_setup(self.E, par=x)); r0.addWidget(self.s_par); r0.addStretch(1); v.addLayout(r0)
         r = QHBoxLayout(); r.addWidget(QLabel('限速'))
         c = DN._cfg(eng); self.s_up = QDoubleSpinBox(); self.s_dn = QDoubleSpinBox()
         for sp_, k, ic in ((self.s_up, 'upmb', '⬆'), (self.s_dn, 'dlmb', '⬇')):

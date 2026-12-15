@@ -637,14 +637,17 @@ def helper_api(E, req_json, who, a):
         h['msg'] = req_json.get('msg', '')
         for k in ('sys', 'diag'):
             if req_json.get(k) is not None: h[k] = req_json[k]
-        if req_json.get('scan'): h['cur'] = os.path.basename(p); h['pct'] = req_json.get('pct', 0)
-        elif h.get('cur') == os.path.basename(p) and 'scan' in req_json: h['cur'] = ''
+        bn = os.path.basename(p); sc = h.setdefault('scans', {})
+        if req_json.get('scan'): h['cur'] = bn; h['pct'] = req_json.get('pct', 0); sc[bn] = (req_json.get('pct', 0), time.time())   # V0.7.95 幫手可能同時算好幾支
+        elif 'scan' in req_json:
+            sc.pop(bn, None)
+            if h.get('cur') == bn: h['cur'] = ''
         return {'ok': True, 'px': px_brief()}
-    if a == 'fail': h['cur'] = ''; _px_drop(p); release(p); return {'ok': True}
+    if a == 'fail': (h.get('scans') or {}).pop(os.path.basename(p), None); h['cur'] = ''; _px_drop(p); release(p); return {'ok': True}
     if a == 'done':
         _px_drop(p); R = req_json.get('r') or {}; R['_by'] = who
         if p in PXP: R['_part'] = PXP.pop(p)
-        h['done'] = h.get('done', 0) + 1; h['cur'] = ''
+        h['done'] = h.get('done', 0) + 1; h['cur'] = ''; (h.get('scans') or {}).pop(os.path.basename(p), None)
         threading.Thread(target=finish, args=(E, p, R), daemon=True).start()
         return {'ok': True}
     return {'ok': False, 'message': '不懂'}
@@ -818,7 +821,7 @@ if S['job'].get('run'):                                                       # 
 def _hcfg(E):
     h = dict((_cfg(E).get('helper') or {}))
     h.setdefault('on', False); h.setdefault('master', ''); h.setdefault('key', ''); h.setdefault('name', os.environ.get('COMPUTERNAME') or 'helper')
-    h.setdefault('tmp', ''); h.setdefault('lite', True)
+    h.setdefault('tmp', ''); h.setdefault('lite', True); h.setdefault('par', 2)   # V0.7.95 同時算幾支
     return h
 
 
@@ -834,6 +837,7 @@ def helper_setup(E, **kw):
     c = _cfg(E); h = _hcfg(E)
     for k in ('on', 'master', 'key', 'name', 'tmp', 'lite'):
         if kw.get(k) is not None: h[k] = kw[k] if k in ('on', 'lite') else str(kw[k]).strip()
+    if kw.get('par') is not None: h['par'] = max(1, min(4, int(kw['par'])))
     c['helper'] = h; E.cfg.set('dance', c)
     if h['on']: helper_start(E)
     else: HS['stop'] = True
@@ -895,11 +899,11 @@ def _sys_bg(E):
             SY['now'] = X
             SY['k'] = SY.get('k', 0) + 1
             if SY['k'] % 10 == 1: perf_log(E, 'sys', X)                         # V0.7.88 每 30 秒記一筆（之後看什麼時候做了什麼、溫度怎麼變）
-            A = HS.get('acc')
-            if A is not None and HS['sc'].get('on') and not HS.get('paused'):     # 正在算（沒在喘口氣）的時候累計，算完平均
-                A['n'] += 1
-                for k in ('cpu', 'ram', 'gpu', 'gt', 'ct'):
-                    if X.get(k) is not None: A[k] = A.get(k, 0) + X[k]; A[k + '_n'] = A.get(k + '_n', 0) + 1
+            for A in list((HS.get('accs') or {}).values()):                     # 正在算（沒在喘口氣）的時候累計，算完平均
+                if HS['sc'].get('on') and not HS.get('paused'):
+                    A['n'] += 1
+                    for k in ('cpu', 'ram', 'gpu', 'gt', 'ct'):
+                        if X.get(k) is not None: A[k] = A.get(k, 0) + X[k]; A[k + '_n'] = A.get(k + '_n', 0) + 1
             time.sleep(3)
     finally:
         SY['run'] = False
@@ -958,8 +962,8 @@ def _helper_bg(E):
     def beat():                                                                 # 每分鐘：手上每一支都跟主電腦說「我還在」
         while live():
             for p in list(held):
-                sc_ = HS['sc']['on'] and HS.get('curp') == p                   # V0.7.80 告訴主電腦：這支是正在算的（其他是排隊中）
-                try: HS['mpx'] = _hcall(E, 'prog', {'p': p, 'pct': HS['sc']['pct'] if sc_ else 0, 'scan': sc_, 'msg': HS['msg'], 'sys': sys_now(E), 'diag': diag(E)}, 20).get('px') or HS.get('mpx')
+                x_ = (HS.get('scs') or {}).get(p); sc_ = x_ is not None          # V0.7.80 告訴主電腦：這支是正在算的（其他是排隊中）
+                try: HS['mpx'] = _hcall(E, 'prog', {'p': p, 'pct': x_['pct'] if sc_ else 0, 'scan': sc_, 'msg': HS['msg'], 'sys': sys_now(E), 'diag': diag(E)}, 20).get('px') or HS.get('mpx')
                 except Exception: pass
             for _ in range(60):
                 if not live(): return
@@ -1021,20 +1025,30 @@ def _helper_bg(E):
                 time.sleep(10)
 
     threading.Thread(target=beat, daemon=True).start(); threading.Thread(target=getter, daemon=True).start()
-    try:
+    SCS = HS['scs'] = {}; ACC = HS['accs'] = {}                                  # V0.7.95 同時算幾支（預設 2）：一支在等 CPU 時另一支用顯示卡，顯示卡比較跑得滿
+
+    def agg():
+        L = list(SCS.values())
+        HS['sc'] = {'z': sum(x['z'] for x in L), 'pct': round(sum(x['pct'] for x in L) / len(L), 1) if L else 0, 'on': bool(L), 'n': len(L)}
+        HS['cur'] = '、'.join(x['n'] for x in L)
+
+    def worker(wid):
         ti = time.time()
         while live():
+            if wid >= max(1, min(4, int(_hcfg(E).get('par') or 2))): time.sleep(5); continue   # 設定改小：多出來的這條先休息
             try: t, p, f = QQ.get(timeout=5)
             except queue.Empty: continue
-            ts = time.time(); HS['acc'] = {'n': 0}; HS['none_t'] = HS.get('none_t', 0) * 0.8
-            HS['wait'] = QQ.qsize(); HS['cur'] = t['n']; HS['curp'] = p; HS['sc'] = {'z': t['z'], 'pct': 0, 'on': True}
+            ts = time.time(); ACC[wid] = {'n': 0}; HS['none_t'] = HS.get('none_t', 0) * 0.8
+            HS['wait'] = QQ.qsize(); SCS[p] = {'z': t['z'], 'pct': 0, 'n': t['n']}; agg()
 
             class _J(dict):                                                     # _scan 回報進度：記在 HS（畫面看得到）
                 def __getitem__(s_, k): return HS['stop'] if k == 'stop' else dict.__getitem__(s_, k)
 
                 def __setitem__(s_, k, v):
                     dict.__setitem__(s_, k, v)
-                    if k == 'pct': HS['sc']['pct'] = v; HS['pct'] = v
+                    if k == 'pct':
+                        if p in SCS: SCS[p]['pct'] = v
+                        agg(); HS['pct'] = HS['sc']['pct']
                     elif k in ('msg', 'paused'): HS[k] = v
             try:
                 J = _J(stop=False); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_)
@@ -1049,15 +1063,20 @@ def _helper_bg(E):
                 except Exception: pass
                 time.sleep(5)
             finally:
-                A = HS.pop('acc', None) or {}; te = time.time()
+                A = ACC.pop(wid, None) or {}; te = time.time()
                 rec = {'i': HS['done'], 'z': t['z'], 'dl': round(t.get('_t1', ts) - t.get('_t0', ts)), 'q': round(ts - t.get('_t1', ts)), 'idle': round(max(0, ts - ti)), 'scan': round(te - ts)}
                 for k in ('cpu', 'ram', 'gpu', 'gt', 'ct'):
                     if A.get(k + '_n'): rec[k] = round(A[k] / A[k + '_n'])
                 TL.append(rec); del TL[:-20]; ti = te
                 perf_log(E, '一支', dict(rec, why=(diag(E) or {}).get('why', '')))
-                held.pop(p, None); HS['sc'] = {'z': 0, 'pct': 0, 'on': False}; HS['cur'] = ''
+                held.pop(p, None); SCS.pop(p, None); agg()
                 try: f.unlink()                                                 # 幫手這邊不留檔（不占空間）
                 except Exception: pass
+
+    try:
+        W = [threading.Thread(target=worker, args=(k,), daemon=True) for k in range(4)]
+        for w in W: w.start(); time.sleep(3)                                    # 錯開一點，不要同時載入 AI
+        for w in W: w.join()
     finally:
         HS['run'] = False
         while not QQ.empty():                                                   # 先載好、還沒算的：還給主電腦、刪掉
@@ -1071,7 +1090,7 @@ def lite_state(E):
     h = _hcfg(E); dl = HS.get('dl') or {}; sc = HS.get('sc') or {}
     return {'on': h['on'], 'run': HS['run'], 'msg': HS['msg'], 'done': HS['done'], 'wait': HS.get('wait', 0), 'paused': HS.get('paused', False),
             'dl': {'on': bool(dl.get('on')), 'z': dl.get('z', 0), 'got': dl.get('got', 0)}, 'sc': {'on': bool(sc.get('on')), 'z': sc.get('z', 0), 'pct': sc.get('pct', 0)},
-            'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'mpx': HS.get('mpx'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')},
+            'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'par': h.get('par', 2), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'mpx': HS.get('mpx'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')},
             'sys': sys_now(E), 'tl': TL[-8:], 'diag': diag(E) if h['on'] else None}
 
 
@@ -1135,7 +1154,9 @@ def active_view():
         if q['who'] in ('本機', RSV) or q['who'] == me: continue
         h = HL.get(q['who']) or {}
         d_ = DLP.get(q['who']) or {}
-        if h.get('cur') == n: A[n] = {'n': n, 'who': lab(q['who']), 'what': 'AI 看', 'pct': h.get('pct', 0), 'k': 1}
+        sx = (h.get('scans') or {}).get(n)
+        if sx and now - sx[1] < 150: A[n] = {'n': n, 'who': lab(q['who']), 'what': 'AI 看', 'pct': sx[0], 'k': 1}
+        elif h.get('cur') == n: A[n] = {'n': n, 'who': lab(q['who']), 'what': 'AI 看', 'pct': h.get('pct', 0), 'k': 1}
         elif d_.get('n') == n and d_.get('got', 0) < d_.get('z', 0) and now - d_.get('t', 0) < 60: A[n] = {'n': n, 'who': lab(q['who']), 'what': f"傳送中 {round(d_['got'] / 1048576)}／{round(d_['z'] / 1048576)} MB", 'pct': d_['got'] * 100 / max(1, d_['z']), 'k': 1}
         else: A[n] = {'n': n, 'who': lab(q['who']), 'what': '已送去，排隊中', 'pct': 0, 'k': 2}
     return sorted(A.values(), key=lambda x: (x['k'], x['n']))
