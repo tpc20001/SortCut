@@ -739,7 +739,7 @@ class WebServer:
         E = self.E()
         if req.method == 'GET':
             if req.q('a') == 'av':                                              # V0.7.98 主播頭像（做過就存著；瀏覽器也記一年，網址帶版本）
-                b_ = DN.avatar(E, req.q('p', ''))
+                b_ = DN.avatar(E, req.q('p', ''), big=bool(req.q('big', '')))
                 if not b_: return Resp(404, b'', 'text/plain', {'Cache-Control': 'no-store'})   # 做不出來：這次不記，下次再試
                 return Resp(200, b_, 'image/jpeg', {'Cache-Control': 'public, max-age=31536000, immutable'})
             if req.q('a') == 'f':

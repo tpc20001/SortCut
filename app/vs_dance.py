@@ -1417,14 +1417,14 @@ def trash(E, p, what='hl'):
 AVS = threading.Semaphore(2)                                                    # V0.7.98 頭像一次最多做 2 張（不搶效能）
 
 
-def avatar(E, p, make=True):
+def avatar(E, p, make=True, big=False):
     """V0.7.98 主播頭像：精華影片第 3 秒的一張小圖（160×160 JPG），做過就存在 Data/dance/av，下次直接給；做不出來不存（下次再試）."""
     p = file_ok(E, p)
     if not p: return None
     try: st = os.stat(p)
     except Exception: return None
     d = jdir(E) / 'av'; d.mkdir(exist_ok=True)
-    f = d / (hashlib.sha1(f"{p}|{st.st_size}|{int(st.st_mtime)}".encode('utf-8', 'replace')).hexdigest()[:20] + '.jpg')
+    f = d / (hashlib.sha1(f"{p}|{st.st_size}|{int(st.st_mtime)}".encode('utf-8', 'replace')).hexdigest()[:20] + ('_b' if big else '') + '.jpg')   # V0.8.11 big＝直的小卡縮圖（看得到當天衣服）
     if f.exists() and f.stat().st_size > 500: return f.read_bytes()
     if not make or not getattr(E, 'ff', None): return None
     with AVS:
@@ -1432,7 +1432,7 @@ def avatar(E, p, make=True):
         tmp = str(f) + '.part.jpg'
         for ss in ('3', '0.5', '0'):
             try:
-                subprocess.run([E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-ss', ss, '-i', p, '-frames:v', '1', '-vf', 'scale=160:160:force_original_aspect_ratio=increase,crop=160:160', '-q:v', '5', tmp],
+                subprocess.run([E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-ss', ss, '-i', p, '-frames:v', '1', '-vf', 'scale=-2:480' if big else 'scale=160:160:force_original_aspect_ratio=increase,crop=160:160', '-q:v', '5', tmp],
                                capture_output=True, timeout=60, creationflags=NOWIN)
                 if os.path.exists(tmp) and os.path.getsize(tmp) > 500: os.replace(tmp, f); return f.read_bytes()
             except Exception: pass
