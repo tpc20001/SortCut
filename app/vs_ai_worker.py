@@ -661,7 +661,34 @@ class Worker:
                 seen.add(p[3])
             out_.append({'id': i, 'p': p[3] or p[0], 's': round(float(S[t]), 4), 'w': p[1], 'h': p[2], **({'why': why[i]} if i in why else {}), **({'vt': p[4], 'frame': p[0], 'z': round((float(S[t]) - mu_) / sd_, 2) if sd_ > 0 else 0} if p[3] else {})})
             if len(out_) >= k: break
+        try: self._segs(ids, S, out_, mu_, sd_)                                 # V0.8.21 影片：像的畫面接成一段一段（中間斷不到 30 秒算同一段）
+        except Exception: pass
         return out_
+
+    def _segs(self, ids, S, out_, mu_, sd_):
+        V = [o for o in out_ if o.get('frame')][:80]
+        if not V: return
+        vids = list({o['p'] for o in V}); F = {}
+        for i in range(0, len(vids), 400):
+            ch = vids[i:i + 400]
+            for iid, vid, vt in self.db.q(f"SELECT id, vid, vt FROM img WHERE vid IN ({','.join('?' * len(ch))}) AND vt IS NOT NULL", ch): F.setdefault(vid, []).append((float(vt), int(iid)))
+        order = np.argsort(ids); sid = ids[order]
+        for o in V:
+            L = sorted(F.get(o['p']) or [])
+            if not L: continue
+            q_ = np.array([x[1] for x in L], dtype=np.int64); pos = np.searchsorted(sid, q_); pos = np.clip(pos, 0, len(sid) - 1)
+            hit = sid[pos] == q_; sc = np.where(hit, S[order[pos]], -9.0)
+            best = float(sc.max())
+            if best <= -5: continue
+            thr = max(mu_ + 2.0 * sd_, mu_ + 0.6 * (best - mu_)) if sd_ > 0 else best
+            ts = [L[j][0] for j in range(len(L)) if sc[j] >= thr]
+            if not ts: continue
+            dt = [b - a for a, b in zip([x[0] for x in L], [x[0] for x in L][1:]) if b > a]; st = min(dt) if dt else 2.0
+            seg = []
+            for t in ts:
+                if seg and t - seg[-1][1] <= 30: seg[-1][1] = t
+                else: seg.append([t, t])
+            o['segs'] = [[round(a, 1), round(b + st, 1)] for a, b in seg][:12]
 
     def op_info(self, r):
         o = {'py': sys.version.split()[0], 'numpy': np.__version__, 'pil': Image.__version__}
