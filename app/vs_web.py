@@ -882,6 +882,7 @@ class WebServer:
         if a == 'idx_kind': E.cfg.set('ai_idx', [k for k in (d.get('kinds') or []) if k in ('photo', 'video')]); return jresp({'ok': True})
         if a == 'hist_del': return jresp(AI.hist_del(E, d.get('q') or ''))
         if a == 'index_vid': return jresp(AI.index_videos(E))
+        if a == 'vstep': E.cfg.set('ai_vstep', int(d.get('v') or 2)); AI._G(E).pop('fst', None); return jresp({'ok': True})
         if a == 'stop': return jresp(AI.index_stop(E))
         if a == 'search': return jresp(AI.search(E, text=d.get('q', ''), iid=d.get('img'), b64=d.get('b64', ''), k=d.get('k') or 200, models_=d.get('models'), kind=d.get('kind') or 'photo', folder=d.get('folder') or '', **({'pid': int(d['pid'])} if d.get('pid') else {})))
         if a == 'bench': return jresp(AI.bench(E))

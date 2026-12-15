@@ -458,7 +458,13 @@ def folder_status(E):
         except OSError: continue
         if z >= 3: empty += 1                                                   # 'bad'＝抽不出畫面的壞檔
         else: R.append([v, str(d / k)])
-    o = {'videos': len(V), 'ready': len(R) + empty, 'empty': empty}
+    o = {'videos': len(V), 'ready': len(R) + empty, 'empty': empty, 'step': vstep(E)}
+    try:                                                                         # V0.8.20 這些影片一共抽了幾張畫面
+        fr = 0
+        for _, dd in R:
+            with os.scandir(dd) as it: fr += sum(1 for e in it if e.name.endswith('.jpg'))
+        o['frames'] = fr
+    except Exception: pass
     try:                                                                         # V0.8.09 真的進了索引（找得到）的有幾支
         W = worker(E)
         if W.alive():
@@ -473,7 +479,14 @@ def folder_status(E):
     return o
 
 
+def vstep(E):
+    try: v = int(E.cfg.get('ai_vstep') or VSTEP)
+    except Exception: v = VSTEP
+    return v if v in (2, 3, 5, 10) else VSTEP
+
+
 def _extract(E, vp, d):
+    STEP = vstep(E)                                                              # V0.8.20 幾秒抽一張可以選（之後新抽的才照新的）
     """抽畫面：每 2 秒一張、短邊 384，存在 Data/ai/vframes/<key>/（建過就留著，之後不用再抽）."""
     ff = getattr(E, 'ff', None) or shutil.which('ffmpeg')
     if not ff: raise RuntimeError('找不到 FFmpeg')
@@ -481,7 +494,7 @@ def _extract(E, vp, d):
     for f in d.glob('s*.jpg'):
         try: f.unlink()
         except OSError: pass
-    pr = subprocess.Popen([ff, '-hide_banner', '-loglevel', 'error', '-y', '-threads', '2', '-err_detect', 'ignore_err', '-i', vp, '-vf', f'fps=1/{VSTEP},scale=-2:384', '-q:v', '5', str(d / 's%05d.jpg')],
+    pr = subprocess.Popen([ff, '-hide_banner', '-loglevel', 'error', '-y', '-threads', '2', '-err_detect', 'ignore_err', '-i', vp, '-vf', f'fps=1/{STEP},scale=-2:384', '-q:v', '5', str(d / 's%05d.jpg')],
                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=(0x08000000 if os.name == 'nt' else 0))
     t0 = time.time(); last = (-1, time.time())
     while pr.poll() is None:                                                    # V0.8.04 卡住（1 分鐘沒多出一張）就跳過：前面抽到的照用
@@ -489,8 +502,8 @@ def _extract(E, vp, d):
         if n != last[0]: last = (n, time.time())
         elif time.time() - last[1] > 60 or time.time() - t0 > 3600: pr.kill(); break
         if _G(E).get('vstop'): pr.kill(); raise RuntimeError('停了')
-    if not any(d.glob('s*.jpg')): (d / '.ok').write_text('bad'); (d / 'meta.json').write_text(json.dumps({'vp': vp, 'step': VSTEP, 'bad': 1}, ensure_ascii=False), encoding='utf-8'); raise RuntimeError('抽不出畫面（壞檔？跳過）')
-    (d / 'meta.json').write_text(json.dumps({'vp': vp, 'step': VSTEP}, ensure_ascii=False), encoding='utf-8'); (d / '.ok').write_text('1')
+    if not any(d.glob('s*.jpg')): (d / '.ok').write_text('bad'); (d / 'meta.json').write_text(json.dumps({'vp': vp, 'step': STEP, 'bad': 1}, ensure_ascii=False), encoding='utf-8'); raise RuntimeError('抽不出畫面（壞檔？跳過）')
+    (d / 'meta.json').write_text(json.dumps({'vp': vp, 'step': STEP}, ensure_ascii=False), encoding='utf-8'); (d / '.ok').write_text('1')
 
 
 def folder_items(E):
