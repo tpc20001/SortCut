@@ -710,11 +710,12 @@ class Worker:
     def op_dirs(self, r):
         """V0.7.29 資料夾樹：這個資料夾底下有哪些子資料夾（各幾張，含更下層）、直接放在這層的幾張；folder 空＝最上層（你選的那幾個資料夾）."""
         kind = r.get('kind') or 'photo'; vw = 'vid IS NULL' if kind == 'photo' else 'vid IS NOT NULL' if kind == 'video' else '1'
+        pc = 'COALESCE(vid, path)'                                              # V0.8.02 影片照「影片本身」所在的資料夾分（畫面存在別的地方）
         f = (r.get('folder') or '').rstrip('\\/')
         if not f:
             out = []
             for rt in r.get('roots') or []:
-                rt_ = os.path.normpath(rt).rstrip('\\/'); n, b, t0, t1 = self.db.q(f"SELECT COUNT(*), TOTAL(size), MIN(NULLIF(taken,0)), MAX(NULLIF(taken,0)) FROM img WHERE bad=0 AND {vw} AND (path LIKE ? OR path LIKE ?)", (rt_ + '\\%', rt_ + '/%'))[0]
+                rt_ = os.path.normpath(rt).rstrip('\\/'); n, b, t0, t1 = self.db.q(f"SELECT COUNT(*), TOTAL(size), MIN(NULLIF(taken,0)), MAX(NULLIF(taken,0)) FROM img WHERE bad=0 AND {vw} AND ({pc} LIKE ? OR {pc} LIKE ?)", (rt_ + '\\%', rt_ + '/%'))[0]
                 out.append({'path': rt_, 'name': rt_, 'n': n, 'b': b, 't0': t0, 't1': t1})
             return {'dirs': out, 'here': 0, 'folder': ''}
         C = {}; here = [0, 0, None, None]; L = len(f) + 1
@@ -722,7 +723,7 @@ class Worker:
         def add(x, sz, tk):
             x[0] += 1; x[1] += sz or 0
             if tk: x[2] = tk if x[2] is None else min(x[2], tk); x[3] = tk if x[3] is None else max(x[3], tk)
-        for p, sz, tk in self.db.q(f'SELECT path, size, taken FROM img WHERE bad=0 AND {vw} AND (path LIKE ? OR path LIKE ?)', (f + '\\%', f + '/%')):
+        for p, sz, tk in self.db.q(f'SELECT {pc}, size, taken FROM img WHERE bad=0 AND {vw} AND ({pc} LIKE ? OR {pc} LIKE ?)', (f + '\\%', f + '/%')):
             rest = p[L:]; i = min([x for x in (rest.find('\\'), rest.find('/')) if x >= 0] or [-1])
             if i < 0: add(here, sz, tk)
             else: add(C.setdefault(rest[:i], [0, 0, None, None]), sz, tk)
@@ -735,8 +736,8 @@ class Worker:
         off = int(r.get('off') or 0); lim = max(1, min(1000, int(r.get('lim') or 300))); kind = r.get('kind') or 'photo'
         W = ['bad=0', 'vid IS NULL' if kind == 'photo' else 'vid IS NOT NULL' if kind == 'video' else '1']; A_ = []
         if r.get('folder'):
-            f = os.path.normpath(r['folder']).rstrip('\\/'); W.append('(path LIKE ? OR path LIKE ?)'); A_ += [f + '\\%', f + '/%']
-            if r.get('direct'): W.append("substr(path, ?) NOT LIKE '%\\%' AND substr(path, ?) NOT LIKE '%/%'"); A_ += [len(f) + 2, len(f) + 2]
+            f = os.path.normpath(r['folder']).rstrip('\\/'); W.append('(COALESCE(vid, path) LIKE ? OR COALESCE(vid, path) LIKE ?)'); A_ += [f + '\\%', f + '/%']
+            if r.get('direct'): W.append("substr(COALESCE(vid, path), ?) NOT LIKE '%\\%' AND substr(COALESCE(vid, path), ?) NOT LIKE '%/%'"); A_ += [len(f) + 2, len(f) + 2]
         if r.get('pid'): W.append('id IN (SELECT img FROM face WHERE person=?)'); A_.append(int(r['pid']))
         w = ' AND '.join(W); n = self.db.q(f'SELECT COUNT(*) FROM img WHERE {w}', A_)[0][0]
         R = self.db.q(f'SELECT id, path, w, h, vid, vt FROM img WHERE {w} ORDER BY ' + ('path' if r.get('bypath') else 'COALESCE(NULLIF(taken,0), t) DESC, id DESC') + ' LIMIT ? OFFSET ?', A_ + [lim, off])

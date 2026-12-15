@@ -330,7 +330,13 @@ class Worker:
 def worker(E):
     G = _G(E)
     with G['lock']:
-        if G['w'] is None: G['w'] = Worker(E)
+        try: mt = os.path.getmtime(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vs_ai_worker.py'))
+        except OSError: mt = 0
+        if G['w'] is not None and G.get('w_mt') not in (None, mt) and not (G['ev'].get('index') or {}).get('run') and not (G['ev'].get('faces') or {}).get('run'):
+            try: G['w'].stop()                                                  # V0.8.02 熱更新換了 AI 程式：閒著的時候換新的
+            except Exception: pass
+            G['w'] = None
+        if G['w'] is None: G['w'] = Worker(E); G['w_mt'] = mt
         return G['w']
 
 
@@ -374,15 +380,103 @@ def video_items(E, per=10):
     return out
 
 
+VSTEP = 2                                                                       # V0.8.02 資料夾裡的影片：每 2 秒抽一張畫面
+
+
+def _vexts():
+    try:
+        import core; return set(core.VIDEO_EXT)
+    except Exception: return {'.mp4', '.mov', '.mkv', '.avi', '.flv', '.ts', '.m4v', '.webm', '.wmv'}
+
+
+def vfr_dir(E):
+    d = adir(E) / 'vframes'; d.mkdir(parents=True, exist_ok=True); return d
+
+
+def folder_videos(E):
+    """清單裡的資料夾（含子資料夾）有哪些影片."""
+    X = _vexts(); out = []
+    for f in [f for f in (E.cfg.get('ai_folders') or []) if os.path.isdir(f)]:
+        for r, ds, fs in os.walk(f):
+            ds[:] = [d for d in ds if not d.startswith(('.', '$'))]
+            out += [os.path.join(r, n) for n in fs if os.path.splitext(n)[1].lower() in X]
+    return out
+
+
+def _vkey(vp):
+    try: st = os.stat(vp)
+    except OSError: return None
+    import hashlib; return hashlib.sha1(f"{os.path.normcase(vp)}|{st.st_size}|{int(st.st_mtime)}".encode('utf-8', 'replace')).hexdigest()[:20]
+
+
+def _fst(E):
+    G = _G(E); c = G.get('fst')
+    if c and time.time() - c[0] < 20: return c[1]
+    try: v = folder_status(E) if 'video' in (E.cfg.get('ai_idx') or []) else None
+    except Exception: v = None
+    G['fst'] = (time.time(), v); return v
+
+
+def folder_status(E):
+    """V0.8.02 這次選的資料夾：影片幾支、畫面已經抽好幾支（＝建過索引的會直接沿用）."""
+    V = folder_videos(E); d = vfr_dir(E); ok = sum(1 for v in V if (lambda k: k and (d / k / '.ok').exists())(_vkey(v)))
+    return {'videos': len(V), 'ready': ok}
+
+
+def _extract(E, vp, d):
+    """抽畫面：每 2 秒一張、短邊 384，存在 Data/ai/vframes/<key>/（建過就留著，之後不用再抽）."""
+    ff = getattr(E, 'ff', None) or shutil.which('ffmpeg')
+    if not ff: raise RuntimeError('找不到 FFmpeg')
+    d.mkdir(parents=True, exist_ok=True)
+    for f in d.glob('s*.jpg'):
+        try: f.unlink()
+        except OSError: pass
+    subprocess.run([ff, '-hide_banner', '-loglevel', 'error', '-y', '-threads', '2', '-i', vp, '-vf', f'fps=1/{VSTEP},scale=-2:384', '-q:v', '5', str(d / 's%05d.jpg')],
+                   capture_output=True, timeout=3600, creationflags=(0x08000000 if os.name == 'nt' else 0))
+    if not any(d.glob('s*.jpg')): raise RuntimeError('抽不出畫面')
+    (d / 'meta.json').write_text(json.dumps({'vp': vp, 'step': VSTEP}, ensure_ascii=False), encoding='utf-8'); (d / '.ok').write_text('1')
+
+
+def folder_items(E):
+    """抽好的全部影片畫面（資料夾拿掉了也留著＝索引不會被清掉）."""
+    out = []
+    for d in vfr_dir(E).iterdir():
+        if not (d / '.ok').exists(): continue
+        try: m = json.loads((d / 'meta.json').read_text(encoding='utf-8'))
+        except Exception: continue
+        st = int(m.get('step') or VSTEP)
+        for f in sorted(d.glob('s*.jpg')):
+            try: out.append([str(f), m['vp'], (int(f.stem[1:]) - 1) * st])
+            except ValueError: pass
+    return out
+
+
 def index_videos(E, models_=None):
     M = _sel(E, models_)
     if not M: return {'ok': False, 'message': '先下載並勾一個模型'}
-    it = video_items(E)
-    if not it: return {'ok': False, 'message': '還沒有影片的預覽圖（先在 SortCut 做預覽圖）'}
-    _G(E)['ev'].pop('index', None)
-    r = worker(E).call('index', timeout=60, folders=[], models=M, items=it)
-    if r.get('ok'): E.log.w(f'🧠 影片建索引：{len(it):,} 張預覽圖')
-    return r
+    G = _G(E)
+    if G.get('vprep'): return {'ok': False, 'message': '影片畫面還在準備中'}
+    V = folder_videos(E); d0 = vfr_dir(E)
+    need = [(v, k) for v in V for k in [_vkey(v)] if k and not (d0 / k / '.ok').exists()]
+
+    def go():
+        G['vprep'] = True
+        try:
+            for i, (v, k) in enumerate(need):                                   # ① 新影片先抽畫面（建過的跳過）
+                G['ev']['index'] = {'ev': 'index', 'run': True, 'stage': 'vprep', 'done': i, 'total': len(need), 'err': 0, 'msg': f'🎞 準備影片畫面 {i + 1}／{len(need)}：{os.path.basename(v)}'}
+                try: _extract(E, v, d0 / k)
+                except Exception as ex: E.log.w(f'🧠 影片抽畫面失敗：{os.path.basename(v)}：{ex}')
+            it = video_items(E) + folder_items(E)                               # ② 全部影片畫面一起交給 AI（以前建過的不會重算）
+            if not it: G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': '這些資料夾裡沒有影片'}; return
+            G['ev'].pop('index', None)
+            worker(E).call('index', timeout=60, folders=[], models=M, items=it)
+            E.log.w(f'🧠 影片建索引：{len(V):,} 支（新抽 {len(need):,} 支）、共 {len(it):,} 張畫面')
+        except Exception as ex:
+            G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': f'影片建索引失敗：{ex}'[:200]}
+        finally:
+            G['vprep'] = False
+    threading.Thread(target=go, name='AiVidPrep', daemon=True).start()
+    return {'ok': True, 'message': f'影片 {len(V):,} 支：' + (f'先抽 {len(need):,} 支的畫面（每 2 秒一張），再建索引' if need else '畫面都抽好了，直接建索引')}
 
 
 def hist_del(E, q=''):
@@ -493,7 +587,7 @@ def state(E):
     except Exception: pass
     return {'installed': installed(E), 'win': os.name == 'nt', 'inst': dict(G['inst']), 'models': models(E), 'folders': E.cfg.get('ai_folders') or [], 'sel': E.cfg.get('ai_models') or [],
             'cpu': bool(E.cfg.get('ai_cpu')), 'index': dict(G['ev'].get('index') or {}), 'n_img': n, 'n_vid': nv, 'worker': bool(w and w.alive()), 'winfo': (w.info if w else {}), 'werr': (w.err if w else ''),
-            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS, 'quick': bool(G.get('quick')), 'idx': E.cfg.get('ai_idx') or ['photo'], 'gpu': gpu(E), 'auto': bool(E.cfg.get('ai_auto')), 'mix': E.cfg.get('ai_mix') is not False}
+            'hist': E.cfg.get('ai_hist') or [], 'faces': dict(G['ev'].get('faces') or {}), 'face_model': {'have': have_model(E, FACE[0]), 'dl': dict(G['dl'].get(FACE[0]) or {})}, 'kinds': KINDS, 'quick': bool(G.get('quick')), 'idx': E.cfg.get('ai_idx') or ['photo'], 'gpu': gpu(E), 'auto': bool(E.cfg.get('ai_auto')), 'mix': E.cfg.get('ai_mix') is not False, 'fvid': _fst(E)}
 
 
 def thumb(E, iid):
