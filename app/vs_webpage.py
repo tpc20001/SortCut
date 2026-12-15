@@ -229,6 +229,10 @@ input,select,textarea{border-radius:10px}
 <div id="app"></div><div class="toast" id="toast"></div>
 <script>
 const VER='__VER__';
+(()=>{const NA=el=>{if(!el||el.tagName!=='INPUT'&&el.tagName!=='TEXTAREA'||el.type==='password'||el.dataset.na)return;el.dataset.na='1';el.setAttribute('autocomplete','off');el.setAttribute('autocorrect','off');el.setAttribute('autocapitalize','off');el.setAttribute('spellcheck','false');el.setAttribute('data-lpignore','true');el.setAttribute('data-form-type','other');if(!el.name||!/^sc_/.test(el.name))el.name='sc_'+Math.random().toString(36).slice(2,8)};   // V0.8.17 手機不要跳出卡號、地址、密碼的自動填入（搜尋框、輸入框全部關掉）
+  const sweep=r=>{try{(r.querySelectorAll?r.querySelectorAll('input,textarea'):[]).forEach(NA);NA(r)}catch(_){}};
+  document.addEventListener('focusin',e=>NA(e.target),true);document.addEventListener('pointerdown',e=>NA(e.target),true);
+  new MutationObserver(M=>M.forEach(m=>m.addedNodes.forEach(n=>n.nodeType===1&&sweep(n)))).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('DOMContentLoaded',()=>sweep(document))})();
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const GN={S:'無條件保存',A:'保存',E:'觀察',F:'刪除','':'未分級'};
