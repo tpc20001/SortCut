@@ -699,6 +699,16 @@ def preview(E, iid, size=1600):
     except Exception: return None
 
 
+def vid_of(E, iid):
+    """V0.8.16 影片畫面 → (影片路徑, 第幾秒)."""
+    p = adir(E) / 'ai.sqlite3'
+    if not p.exists(): return '', 0
+    c = sqlite3.connect(f'file:{p}?mode=ro', uri=True, timeout=5)
+    try:
+        r = c.execute('SELECT vid, vt FROM img WHERE id=?', (int(iid),)).fetchone(); return (r[0] or '', float(r[1] or 0)) if r else ('', 0)
+    finally: c.close()
+
+
 def path_of(E, iid):
     p = adir(E) / 'ai.sqlite3'
     if not p.exists(): return ''

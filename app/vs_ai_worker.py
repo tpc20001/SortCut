@@ -641,6 +641,7 @@ class Worker:
                 tt = [int(ids[t]) for t in top[i:i + 900]]
                 P.update({r[0]: (r[1], r[2], r[3], r[4], r[5]) for r in self.db.q(f"SELECT id, path, w, h, vid, vt FROM img WHERE id IN ({','.join('?' * len(tt))})", tt)})
         fn = os.path.normcase(os.path.normpath(folder)).rstrip('\\/') + os.sep if folder else None; seen = set()
+        ok2 = S > -5; mu_ = float(S[ok2].mean()) if ok2.any() else 0.0; sd_ = float(S[ok2].std()) if ok2.sum() > 1 else 0.0   # V0.8.16 影片：比這次範圍裡所有畫面高出幾個標準差（太普通＝不像）
         for t in top:
             i = int(ids[t]); p = P.get(i)
             if not p or S[t] <= -5: continue
@@ -648,7 +649,7 @@ class Worker:
             if p[3]:                                                            # 影片：同一部只列最像的那一格
                 if p[3] in seen: continue
                 seen.add(p[3])
-            out_.append({'id': i, 'p': p[3] or p[0], 's': round(float(S[t]), 4), 'w': p[1], 'h': p[2], **({'why': why[i]} if i in why else {}), **({'vt': p[4], 'frame': p[0]} if p[3] else {})})
+            out_.append({'id': i, 'p': p[3] or p[0], 's': round(float(S[t]), 4), 'w': p[1], 'h': p[2], **({'why': why[i]} if i in why else {}), **({'vt': p[4], 'frame': p[0], 'z': round((float(S[t]) - mu_) / sd_, 2) if sd_ > 0 else 0} if p[3] else {})})
             if len(out_) >= k: break
         return out_
 

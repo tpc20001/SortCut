@@ -843,6 +843,18 @@ class WebServer:
             if a == 'fth':
                 b = AI.face_thumb(E, int(req.q('id', '0') or 0))
                 return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else Resp(404, b'', 'text/plain')
+            if a == 'vid':                                                              # V0.8.16 AI 大腦找到的影片：直接播（只給索引裡有的影片，支援拖時間軸）
+                p = AI.vid_of(E, int(req.q('id', '0') or 0))[0]
+                if not p or not os.path.isfile(p): return Resp(404, b'', 'text/plain')
+                total = os.path.getsize(p); a_, b_ = 0, total - 1; code = 200
+                m = re.match(r'bytes=(\d*)-(\d*)', req.headers.get('range') or '')
+                if m:
+                    if m.group(1): a_ = int(m.group(1)); b_ = int(m.group(2)) if m.group(2) else total - 1
+                    elif m.group(2): a_ = max(0, total - int(m.group(2)))
+                    b_ = min(b_, total - 1)
+                    if a_ > b_: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
+                    code = 206
+                return Resp(code, b'', CT.get(Path(p).suffix.lower(), 'application/octet-stream'), {'Cache-Control': 'no-store'}, file=(p, a_, b_, total))
             if a == 'img':                                                              # 只給索引裡有的照片
                 p = AI.path_of(E, int(req.q('id', '0') or 0))
                 if not p or not os.path.isfile(p): return Resp(404, b'', 'text/plain')
