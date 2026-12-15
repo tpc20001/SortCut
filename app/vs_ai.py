@@ -308,8 +308,9 @@ class Worker:
             elif o.get('id') in self.wait: w = self.wait[o['id']]; w[1] = o; w[0].set()
         if not self.ready.is_set(): self.err = self.err or 'AI 工人一開就關了（看 Data\\ai\\worker.log）'; self.ready.set()
         for w in list(self.wait.values()): w[1] = w[1] or {'ok': False, 'message': 'AI 工人關掉了'}; w[0].set()
-        ix = G['ev'].get('index')
-        if ix and ix.get('run'): ix['run'] = False; ix['msg'] = 'AI 工人關掉了'
+        for k_ in ('index', 'faces'):                                           # V0.8.13 找臉也一樣（不然一直當成「在忙」，新版 AI 程式換不上去）
+            ix = G['ev'].get(k_)
+            if ix and ix.get('run') and ix.get('stage') != 'vprep': ix['run'] = False; ix['msg'] = 'AI 工人關掉了（建索引失敗的話再按一次）' if k_ == 'index' else 'AI 工人關掉了'
 
     def call(self, op, timeout=120, **kw):
         if not self.start(): return {'ok': False, 'message': self.err}
@@ -355,8 +356,15 @@ def worker(E):
     with G['lock']:
         try: mt = os.path.getmtime(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vs_ai_worker.py'))
         except OSError: mt = 0
-        if G['w'] is not None and G.get('w_mt') not in (None, mt) and not (G['ev'].get('index') or {}).get('run') and not (G['ev'].get('faces') or {}).get('run'):
-            try: G['w'].stop()                                                  # V0.8.02 熱更新換了 AI 程式：閒著的時候換新的
+        w = G['w']; old = False
+        if w is not None and mt:
+            old = G.get('w_mt') != mt                                           # V0.8.13 0.8.02 以前開的工人沒記時間（None）→ 以前永遠不會換，一直跑舊程式（新修的都沒用到）
+            if not old and w.alive() and w.ready.is_set() and abs(float(w.info.get('src_mt') or 0) - mt) > 2 and G.get('w_try') != mt:
+                old = True; G['w_try'] = mt                                     # 工人自己報的程式時間跟現在的檔案不一樣＝還在跑舊的（每個版本只換一次，不會一直重開）
+        if old and not (G['ev'].get('index') or {}).get('run') and not (G['ev'].get('faces') or {}).get('run'):
+            try: w.stop()                                                       # V0.8.02 熱更新換了 AI 程式：閒著的時候換新的
+            except Exception: pass
+            try: E.log.w('🧠 AI 程式更新了：換新的 AI 工人')
             except Exception: pass
             G['w'] = None
         if G['w'] is None: G['w'] = Worker(E); G['w_mt'] = mt
@@ -442,13 +450,25 @@ def _fst(E):
 
 def folder_status(E):
     """V0.8.02 這次選的資料夾：影片幾支、畫面已經抽好幾支（＝建過索引的會直接沿用）."""
-    V = folder_videos(E); d = vfr_dir(E); ok = sum(1 for v in V if (lambda k: k and (d / k / '.ok').exists())(_vkey(v)))
-    o = {'videos': len(V), 'ready': ok}
+    V = folder_videos(E); d = vfr_dir(E); R = []; empty = 0
+    for v in V:
+        k = _vkey(v)
+        if not k: continue
+        try: z = (d / k / '.ok').stat().st_size
+        except OSError: continue
+        if z >= 3: empty += 1                                                   # 'bad'＝抽不出畫面的壞檔
+        else: R.append([v, str(d / k)])
+    o = {'videos': len(V), 'ready': len(R) + empty, 'empty': empty}
     try:                                                                         # V0.8.09 真的進了索引（找得到）的有幾支
         W = worker(E)
         if W.alive():
-            r = W.call('dirs', timeout=20, folder='', kind='video', roots=E.cfg.get('ai_folders') or [])
-            if r.get('dirs') is not None: o['idx'] = sum(int(x.get('n') or 0) for x in r['dirs'])
+            r = W.call('vdiag', timeout=30, vids=R, models=_sel(E)) if len(R) <= 5000 else {}    # V0.8.13 一支一支對（以前是整個資料夾加起來，會被別的影片灌水）
+            if r.get('ok') and r.get('idx') is not None:
+                o['idx'] = int(r['idx']); o['diag'] = {k_: r.get(k_) for k_ in ('rows', 'bad', 'novid', 'noemb', 'miss')}
+            else:
+                if '不認得' in str(r.get('message') or ''): o['wold'] = True      # 工人還是舊版（忙完會自動換新的）
+                r = W.call('dirs', timeout=20, folder='', kind='video', roots=E.cfg.get('ai_folders') or [])
+                if r.get('dirs') is not None: o['idx'] = sum(int(x.get('n') or 0) for x in r['dirs'])
     except Exception: pass
     return o
 
@@ -511,14 +531,26 @@ def index_videos(E, models_=None):
                 if not it: G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': '這些資料夾裡沒有影片'}; return
                 G['ev'].pop('index', None)
                 for _w in range(720):                                           # V0.8.09 照片索引／別的還在跑 → 等它跑完再交（以前會直接當成做好了）
-                    r = worker(E).call('index', timeout=60, folders=[], models=M, items=it)
+                    r = worker(E).call('index', timeout=300, folders=[], models=M, items=it)
                     if r.get('ok') is not False or '已經在' not in str(r.get('message') or '') or G.get('vstop'): break
-                    G['ev']['index'] = dict(G['ev'].get('index') or {}, msg='🎞 影片畫面好了，等前一個索引做完就接著建…')
+                    G['ev']['index'] = dict(G['ev'].get('index') or {}, run=True, stage='vprep', msg='🎞 影片畫面好了，等前一個索引做完就接著建…')
                     time.sleep(5)
+                if r.get('ok') is False:                                        # V0.8.13 交不出去（工人沒起來、逾時…）：講出來，不要當成做好了
+                    E.log.w(f"🧠 影片建索引失敗：{r.get('message')}")
+                    G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': f"影片建索引失敗：{r.get('message') or ''}（再按一次 🔄 建索引）"[:200]}; return
                 time.sleep(3)
                 while (G['ev'].get('index') or {}).get('run'): time.sleep(2)
+                ix = G['ev'].get('index') or {}
+                if ix.get('error') or '出錯' in str(ix.get('msg') or '') or '關掉' in str(ix.get('msg') or ''):
+                    E.log.w(f"🧠 影片建索引失敗：{ix.get('msg')}\n{ix.get('error') or ''}")
+                    G['ev']['index'] = dict(ix, run=False, msg=f"影片建索引失敗：{ix.get('msg') or ''}"[:200]); return
                 ok = min(len(need), s0 + B)
-            E.log.w(f'🧠 影片建索引：{len(V):,} 支（新抽 {len(need):,} 支）')
+            G.pop('fst', None)
+            try:                                                                # V0.8.13 做完自己對一次：選的資料夾裡還有幾支沒進索引，寫進記錄（畫面那行也看得到）
+                fs = folder_status(E); dg = fs.get('diag') or {}
+                E.log.w(f"🧠 影片建索引：{len(V):,} 支（新抽 {len(need):,} 支）→ 找得到 {fs.get('idx')}／{fs.get('ready')} 支、畫面 {dg.get('rows')} 張（讀不了 {dg.get('bad')}、沒記影片 {dg.get('novid')}、沒特徵 {dg.get('noemb')}）、抽不出畫面 {fs.get('empty')} 支"
+                        + (f"；沒進去的例如 {dg.get('miss')}" if dg.get('miss') else ''))
+            except Exception: E.log.w(f'🧠 影片建索引：{len(V):,} 支（新抽 {len(need):,} 支）')
         except Exception as ex:
             G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': f'影片建索引失敗：{ex}'[:200]}
         finally:

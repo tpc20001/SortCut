@@ -98,10 +98,11 @@ def thumb_bytes(im, size=TH):
     t = im.copy(); t.thumbnail((size, size)); b = io.BytesIO(); t.save(b, 'JPEG', quality=74); return b.getvalue()
 
 
-def walk(folder):
+def walk(folder, skip=()):
     st = [folder]
     while st:
         d = st.pop()
+        if skip and os.path.normcase(os.path.abspath(d)).rstrip('\\/') in skip: continue     # V0.8.13 SortCut 自己的 Data\\ai（影片畫面、縮圖）不當照片
         try: it = list(os.scandir(d))
         except OSError: continue
         for e in it:
@@ -111,6 +112,12 @@ def walk(folder):
                 elif e.name.lower().endswith(IMG_EXT) and e.is_file(follow_symlinks=False):
                     s = e.stat(); yield e.path, s.st_size, s.st_mtime
             except OSError: pass
+
+
+def _nv(vp):
+    """V0.8.13 影片路徑存成同一種寫法（Windows：斜線一律反斜線），資料夾才比得到."""
+    try: return os.path.normpath(vp) if vp else vp
+    except Exception: return vp
 
 
 def l2(v):
@@ -313,20 +320,41 @@ class Indexer(threading.Thread):
         st = self.st; db = self.W.db
         try:
             files = {}; okroots = []; vm = {}
+            vids = self.items is not None
+            st['fixed'] = self.W.repair()                                        # V0.8.13 以前被當成照片的影片畫面：先改回來（不用重算）
             for fp, vp, vt in (self.items or []):                               # 影片的預覽圖：[圖, 影片, 第幾秒]
-                try: x = os.stat(fp); files[fp] = (x.st_size, x.st_mtime); vm[fp] = (vp, vt)
+                if not vp: continue
+                try: x = os.stat(fp); files[fp] = (x.st_size, x.st_mtime); vm[fp] = (_nv(vp), vt)
                 except OSError: pass
                 st['scan_n'] = len(files); self.emit()
-            for f in ([] if self.items is not None else self.folders):
+            skip = {os.path.normcase(os.path.abspath(self.W.data)).rstrip('\\/')}
+            vpaths = set() if vids else {r[0] for r in db.q('SELECT path FROM img WHERE vid IS NOT NULL')}
+            for f in ([] if vids else self.folders):
                 if not os.path.isdir(f): continue
                 okroots.append(os.path.normcase(os.path.normpath(f)).rstrip('\\/') + os.sep)
-                for p, sz, mt in walk(f):
+                for p, sz, mt in walk(f, skip):
                     if self.stop: break
+                    if p in vpaths: continue                                    # V0.8.13 已經是「影片畫面」的不要又當成照片（會把影片那筆蓋掉）
                     files[p] = (sz, mt); st['scan_n'] = len(files); self.emit()
-            vids = self.items is not None
-            have = {r[0]: (r[1], r[2], r[3], r[4]) for r in db.q('SELECT path, id, size, mtime, bad FROM img WHERE ' + ('vid IS NOT NULL' if vids else 'vid IS NULL'))}
+            if vids:                                                            # V0.8.13 影片：這次交來的畫面不管以前記成什麼都認（記錯的直接改對，不重算、不換編號）
+                have = {}; fix = []
+                for p, i_, sz_, mt_, bad_, vid_, vt_ in db.q('SELECT path, id, size, mtime, bad, vid, vt FROM img'):
+                    if p in vm:
+                        have[p] = (i_, sz_, mt_, bad_)
+                        if vid_ != vm[p][0] or (vt_ or 0) != (vm[p][1] or 0): fix.append((vm[p][0], vm[p][1], i_))
+                    elif vid_ is not None: have[p] = (i_, sz_, mt_, bad_)
+                for i in range(0, len(fix), 500): db.many('UPDATE img SET vid=?, vt=?, taken=0 WHERE id=?', fix[i:i + 500])
+                if fix: db.commit(); self.W.mat.clear(); st['fixed'] = (st.get('fixed') or 0) + len(fix)
+            else: have = {r[0]: (r[1], r[2], r[3], r[4]) for r in db.q('SELECT path, id, size, mtime, bad FROM img WHERE vid IS NULL')}
             embs = {m: {r[0] for r in db.q('SELECT img FROM emb WHERE model=?', (m,))} for m in self.models}
-            gone = [v[0] for p, v in have.items() if p not in files and (vids or any(os.path.normcase(p).startswith(r) for r in okroots))]   # 資料夾讀得到、檔案不在了才拿掉
+            drv = {}
+
+            def there(p):                                                       # V0.8.13 那顆硬碟沒接上（讀不到）≠ 畫面刪掉了：索引留著
+                d = os.path.splitdrive(p)[0]
+                if not d: return True
+                if d not in drv: drv[d] = os.path.exists(d + os.sep)
+                return drv[d]
+            gone = [v[0] for p, v in have.items() if p not in files and (there(p) if vids else any(os.path.normcase(p).startswith(r) for r in okroots))]   # 資料夾讀得到、檔案不在了才拿掉
             if gone and not self.stop:
                 for i in range(0, len(gone), 500):
                     g = gone[i:i + 500]; qm = ','.join('?' * len(g))
@@ -369,7 +397,7 @@ class Indexer(threading.Thread):
                             p, sz, mt, iid, need, fresh = it
                             if im is None:
                                 st['err'] += 1
-                                if iid is None: db.x('INSERT OR REPLACE INTO img(path,size,mtime,w,h,bad,t) VALUES(?,?,?,?,?,1,?)', (p, sz, mt, 0, 0, time.time()))
+                                if iid is None: db.x('INSERT OR REPLACE INTO img(path,size,mtime,w,h,bad,t,vid,vt) VALUES(?,?,?,?,?,1,?,?,?)', (p, sz, mt, 0, 0, time.time(), *(vm.get(p) or (None, None))))
                                 else: db.x('UPDATE img SET size=?, mtime=?, bad=1 WHERE id=?', (sz, mt, iid))
                                 continue
                             if iid is None: iid = db.x('INSERT OR REPLACE INTO img(path,size,mtime,w,h,bad,t,vid,vt,taken) VALUES(?,?,?,?,?,0,?,?,?,?)', (p, sz, mt, w, h, time.time(), *(vm.get(p) or (None, None)), 0 if p in vm else tk)).lastrowid
@@ -499,7 +527,55 @@ class FaceJob(threading.Thread):
 # ------------------------------------------------------------------ 工人
 class Worker:
     def __init__(self, data):
-        self.data = data; self.db = DB(data); self.models = Models(data); self.idx = None; self.mat = {}; self.last = time.time()
+        self.data = data; self.db = DB(data); self.models = Models(data); self.idx = None; self.mat = {}; self.last = time.time(); self.fixed = 0
+        self.fixed = self.repair()
+
+    def repair(self):
+        """V0.8.13 自己修：存在 <data>\\vframes\\<key>\\ 的影片畫面，如果索引裡沒記「是哪支影片」（被當成照片）→ 照 meta.json 補回去；特徵、縮圖都留著不用重算.
+        回傳修了幾筆."""
+        n = 0
+        try:
+            db = self.db; pre = os.path.normcase(os.path.abspath(os.path.join(self.data, 'vframes'))).rstrip('\\/') + os.sep; M = {}; U = []
+            for iid, p in db.q("SELECT id, path FROM img WHERE vid IS NULL AND path LIKE '%vframes%'"):
+                if not os.path.normcase(os.path.abspath(p)).startswith(pre): continue
+                d = os.path.dirname(p)
+                if d not in M:
+                    try:
+                        with open(os.path.join(d, 'meta.json'), encoding='utf-8') as f: M[d] = json.load(f)
+                    except Exception: M[d] = None
+                m = M[d]
+                if not m or not m.get('vp'): continue
+                try: vt = (int(os.path.splitext(os.path.basename(p))[0][1:]) - 1) * int(m.get('step') or 2)
+                except ValueError: vt = 0
+                U.append((_nv(m['vp']), vt, iid))
+            for i in range(0, len(U), 500): db.many('UPDATE img SET vid=?, vt=?, taken=0 WHERE id=?', U[i:i + 500])
+            n = len(U)
+            if os.sep == '\\':                                                  # 影片路徑寫成斜線的（F:/x\\a.mp4）→ 改成反斜線，點資料夾才比得到
+                n += db.x("UPDATE img SET vid=REPLACE(vid, '/', '\\') WHERE vid LIKE '%/%'").rowcount or 0
+            if n: db.commit(); self.mat.clear(); log(f'repair: 修好 {n} 筆影片畫面')
+        except Exception: log(traceback.format_exc())
+        return n
+
+    def op_repair(self, r): return {'n': self.repair()}
+
+    def op_vdiag(self, r):
+        """V0.8.13 檢查：這些影片（[影片, 畫面資料夾]）真的找得到的有幾支；畫面幾張、讀不了幾張、沒記影片幾張、還沒算特徵幾張."""
+        ms = r.get('models') or []; o = {'n': 0, 'idx': 0, 'rows': 0, 'bad': 0, 'novid': 0, 'noemb': 0, 'miss': []}
+        for vp, d in r.get('vids') or []:
+            o['n'] += 1; d_ = d.rstrip('\\/')
+            R = self.db.q('SELECT id, vid, bad FROM img WHERE path >= ? AND path < ?', (d_ + os.sep, d_ + chr(ord(os.sep) + 1)))
+            good = [i for i, v, b in R if v is not None and not b]
+            o['rows'] += len(R); o['bad'] += sum(1 for _i, _v, b in R if b); o['novid'] += sum(1 for _i, v, _b in R if v is None)
+            ne = len(good)
+            for m in ms:
+                c = 0
+                for k in range(0, len(good), 900):
+                    g = good[k:k + 900]; c += self.db.q(f"SELECT COUNT(*) FROM emb WHERE model=? AND img IN ({','.join('?' * len(g))})", [m] + g)[0][0]
+                ne = min(ne, c)
+            o['noemb'] += len(good) - ne
+            if ne > 0: o['idx'] += 1
+            elif len(o['miss']) < 5: o['miss'].append(os.path.basename(vp))
+        return o
 
     def matrix(self, model):
         n = self.db.q('SELECT COUNT(*), MAX(rowid) FROM emb WHERE model=?', (model,))[0]; c = self.mat.get(model)
@@ -584,6 +660,9 @@ class Worker:
         except Exception as ex: o['tokenizers'] = ''; o['tok_err'] = str(ex)[:200]
         o['loaded'] = {k: {'provider': getattr(m, 'provider', ''), 'size': getattr(m, 'size', 0)} for k, m in self.models.m.items()}
         o['n_img'] = self.db.q('SELECT COUNT(*) FROM img WHERE bad=0')[0][0]
+        o['api'] = 2; o['fixed'] = self.fixed                                    # V0.8.13 SortCut 用這個看工人是不是新版（舊的會被換掉）
+        try: o['src_mt'] = os.path.getmtime(os.path.abspath(__file__))
+        except OSError: o['src_mt'] = 0
         return o
 
     def op_index(self, r):
