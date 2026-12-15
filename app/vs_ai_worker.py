@@ -715,7 +715,7 @@ class Worker:
         if not f:
             out = []
             for rt in r.get('roots') or []:
-                rt_ = os.path.normpath(rt).rstrip('\\/'); n, b, t0, t1 = self.db.q(f"SELECT COUNT(*), TOTAL(size), MIN(NULLIF(taken,0)), MAX(NULLIF(taken,0)) FROM img WHERE bad=0 AND {vw} AND ({pc} LIKE ? OR {pc} LIKE ?)", (rt_ + '\\%', rt_ + '/%'))[0]
+                rt_ = os.path.normpath(rt).rstrip('\\/'); n, b, t0, t1 = self.db.q(f"SELECT COUNT(DISTINCT {pc}), TOTAL(size), MIN(NULLIF(taken,0)), MAX(NULLIF(taken,0)) FROM img WHERE bad=0 AND {vw} AND ({pc} LIKE ? OR {pc} LIKE ?)", (rt_ + '\\%', rt_ + '/%'))[0]
                 out.append({'path': rt_, 'name': rt_, 'n': n, 'b': b, 't0': t0, 't1': t1})
             return {'dirs': out, 'here': 0, 'folder': ''}
         C = {}; here = [0, 0, None, None]; L = len(f) + 1
@@ -723,8 +723,10 @@ class Worker:
         def add(x, sz, tk):
             x[0] += 1; x[1] += sz or 0
             if tk: x[2] = tk if x[2] is None else min(x[2], tk); x[3] = tk if x[3] is None else max(x[3], tk)
+        seen = set()                                                            # V0.8.08 影片算「幾支」不是「幾張畫面」
         for p, sz, tk in self.db.q(f'SELECT {pc}, size, taken FROM img WHERE bad=0 AND {vw} AND ({pc} LIKE ? OR {pc} LIKE ?)', (f + '\\%', f + '/%')):
-            rest = p[L:]; i = min([x for x in (rest.find('\\'), rest.find('/')) if x >= 0] or [-1])
+            if p in seen: continue
+            seen.add(p); rest = p[L:]; i = min([x for x in (rest.find('\\'), rest.find('/')) if x >= 0] or [-1])
             if i < 0: add(here, sz, tk)
             else: add(C.setdefault(rest[:i], [0, 0, None, None]), sz, tk)
         sep = '\\' if '\\' in f or ':' in f[:3] else '/'
@@ -739,7 +741,8 @@ class Worker:
             f = os.path.normpath(r['folder']).rstrip('\\/'); W.append('(COALESCE(vid, path) LIKE ? OR COALESCE(vid, path) LIKE ?)'); A_ += [f + '\\%', f + '/%']
             if r.get('direct'): W.append("substr(COALESCE(vid, path), ?) NOT LIKE '%\\%' AND substr(COALESCE(vid, path), ?) NOT LIKE '%/%'"); A_ += [len(f) + 2, len(f) + 2]
         if r.get('pid'): W.append('id IN (SELECT img FROM face WHERE person=?)'); A_.append(int(r['pid']))
-        w = ' AND '.join(W); n = self.db.q(f'SELECT COUNT(*) FROM img WHERE {w}', A_)[0][0]
+        w = ' AND '.join(W); w = f'id IN (SELECT MIN(id) FROM img WHERE {w} GROUP BY COALESCE(vid, path))'   # V0.8.08 沒打字列出來：一支影片只放一格（不是每 2 秒一張全列）
+        n = self.db.q(f'SELECT COUNT(*) FROM img WHERE {w}', A_)[0][0]
         R = self.db.q(f'SELECT id, path, w, h, vid, vt FROM img WHERE {w} ORDER BY ' + ('path' if r.get('bypath') else 'COALESCE(NULLIF(taken,0), t) DESC, id DESC') + ' LIMIT ? OFFSET ?', A_ + [lim, off])
         return {'rows': [{'id': a, 'p': v or b, 's': 0.0, 'w': c, 'h': d, **({'vt': t, 'frame': b} if v else {})} for a, b, c, d, v, t in R], 'n': n, 'off': off}
 
