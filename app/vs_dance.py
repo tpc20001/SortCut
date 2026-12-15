@@ -1246,6 +1246,43 @@ def who_of(name):
     return (m.group(1).strip(), f'{m.group(2)}-{m.group(3)}-{m.group(4)}') if m else ('', '')
 
 
+_SEP = ' _-.・|｜~～·•,，、!！?？#＃@（）()[]【】「」'
+
+
+def _cp(a, b):
+    n = 0
+    for x, y in zip(a, b):
+        if x != y: break
+        n += 1
+    return n
+
+
+def _cjk(t): return sum(1 for ch in t if ord(ch) > 0x2E80) * 2 >= len(t)
+
+
+def who_merge(names):
+    """V0.8.07 同一個主播被拆成很多個：有一段時期檔名是「名字＋當天標題＋日期」→ 前面大致一樣就當同一個.
+    規則：短的名字是長的開頭（中間接符號或空白）就併；或兩個開頭一樣的字夠多（中文 ≥4 字、英文 ≥6 字）就併成那段共同開頭."""
+    U = sorted({n for n in names if n}, key=len); M = {}
+    for n in U:
+        best = None
+        for c in set(M.values()):
+            k = _cp(c, n)
+            if k == len(c) and k >= 2 and (k == len(n) or n[k] in _SEP or k >= 3): best = c; break   # 已經有純名字（或已併好的開頭）
+        if not best:
+            for o in U:
+                if o == n or o in M and M[o] != o: continue
+                k = _cp(o, n); pre = n[:k].rstrip(_SEP)
+                if len(pre) >= (4 if _cjk(pre) else 6) and k < len(n): best = pre; break
+        M[n] = best or n
+        if best and best not in M: M[best] = best
+    for n in U:                                                                  # 併到後來才出現的更短開頭
+        c = M[n]
+        while M.get(c, c) != c: c = M[c]
+        M[n] = c
+    return M
+
+
 def lab(n):
     """V0.7.80 電腦名稱 → 使用者叫的名字（3060／4080／1060）."""
     t = str(n or '').upper()
@@ -1299,6 +1336,10 @@ def results(E):
                     'err': (R or {}).get('_err') or (R or {}).get('_cut_err') or '', 'dur': (R or {}).get('dur') or 0, 'segs': sg, 'dl': round(sum(b - a for a, b, _ in sg), 1),
                     'out': o if o and os.path.exists(o) else '', 'oz': os.path.getsize(o) if o and os.path.exists(o) else 0, 'like': bool((R or {}).get('_like')), 'fav': bool((R or {}).get('_fav')),
                     'by': lab((R or {}).get('_by')) if R else '', 'part': (R or {}).get('_part') or 0})   # V0.7.78 哪台算的（比對 3060／4080）、後段壞掉只算前面幾秒
+    try:
+        WM = who_merge([r['who'] for r in out])
+        for r in out: r['who0'] = r['who']; r['who'] = WM.get(r['who'], r['who'])
+    except Exception: pass
     return out
 
 
@@ -1306,7 +1347,10 @@ def state(E):
     c = _cfg(E); I = S['inst']; J = S['job']
     R = results(E) if c['src'] else []
     c = dict(c); c.pop('key', None)
-    return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': c.get('lv') or {}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
+    LV = dict(c.get('lv') or {})
+    for r in R:                                                                  # V0.8.07 拆開時設過的等級，併成同一個主播後照樣帶過去
+        if r.get('who0') and r['who0'] != r['who'] and r['who0'] in LV and r['who'] not in LV: LV[r['who']] = LV[r['who0']]
+    return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': LV, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
             'active': active_view(), 'me': lab(''), 'ph': per_hour(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E), 'sb': sb_view(E),
