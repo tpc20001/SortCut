@@ -301,7 +301,8 @@ async function liteBoot(){let L;try{L=await api('/api/dance?a=lite',undefined,{q
   if(!L||!L.lite||sessionStorage.getItem('sc_full'))return;
   if(!$('#lmCss')){const c=document.createElement('style');c.id='lmCss';c.textContent='body.lm header,body.lm #sysFab{display:none!important}body.lm #lmBtn{display:block}#lmBtn{display:none;position:fixed;top:max(8px,env(safe-area-inset-top));right:10px;z-index:9999}';document.head.appendChild(c)}
   document.body.classList.add('lm');location.hash='#tool/dance';
-  if(!$('#lmBtn')){const b=document.createElement('button');b.id='lmBtn';b.className='pill acc';b.textContent='完整版';b.onclick=()=>{sessionStorage.setItem('sc_full','1');document.body.classList.remove('lm');b.remove()};document.body.appendChild(b)}}
+  if(!$('#lmBtn')){const b=document.createElement('button');b.id='lmBtn';b.className='pill acc';b.textContent='完整版';b.onclick=()=>{sessionStorage.setItem('sc_full','1');document.body.classList.remove('lm');b.remove();$('#lmVer')&&$('#lmVer').remove()};document.body.appendChild(b)}
+  if(!$('#lmVer')&&L.ver){const v=document.createElement('span');v.id='lmVer';v.textContent='V'+L.ver;v.style.cssText='position:fixed;top:max(14px,calc(env(safe-area-inset-top) + 6px));right:96px;z-index:9999;font-size:13px;opacity:.75';document.body.appendChild(v)}}   // V0.8.06 幫手畫面右上角直接看版本
 function liteDraw(L){const d=$('#liteV');if(!d||!L)return;const I=L.inst||{},dl=L.dl||{},sc=L.sc||{},X=L.mpx,sp=x=>x?`${x.x}×・${x.mb} MB/s`:'還在量';
   const bar=(p,c)=>`<div style="height:8px;border-radius:4px;background:#2a303a;margin:6px 0 14px"><i style="display:block;height:100%;border-radius:4px;width:${Math.max(0,Math.min(100,p))}%;background:${c}"></i></div>`;
   const ai=(I.run||!L.ai)?('🤖 AI：'+esc(I.msg||'下載中…')+(I.run&&I.pct?` ${I.pct}%`:'')):'🤖 AI：裝好了';

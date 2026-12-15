@@ -33,7 +33,7 @@ class LiteWin(QWidget):
     def __init__(self, win, eng, version):
         super().__init__(None, Qt.Tool | Qt.WindowStaysOnTopHint); self.win = win; self.E = eng; self.ver = version
         mk = eng.pc_mark() if hasattr(eng, 'pc_mark') else ''; col = eng.pc_color() if hasattr(eng, 'pc_color') else '#888'   # V0.7.79 共用規則 1：小視窗也帶電腦編號顏色
-        self.setWindowTitle(f'{mk}｜SortCut 幫手' if mk else '🤝 SortCut 幫手'); self.setFixedWidth(380)
+        self.setWindowTitle((f'{mk}｜SortCut 幫手' if mk else '🤝 SortCut 幫手') + f'　V{version}'); self.setFixedWidth(380)
         self.setStyleSheet('QWidget{background:#11151b;color:#e8ecf2;font-size:13px} QLineEdit{background:#1b212b;border:1px solid #2f3846;border-radius:6px;padding:4px}'
                            'QPushButton{background:#1f2631;border:1px solid #333d4b;border-radius:7px;padding:5px 10px} QPushButton:hover{background:#283140}'
                            'QProgressBar{background:#1b212b;border:none;border-radius:5px;height:10px;text-align:center;font-size:10px} QProgressBar::chunk{background:#ff7eb6;border-radius:5px}'

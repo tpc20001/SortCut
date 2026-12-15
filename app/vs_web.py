@@ -755,7 +755,7 @@ class WebServer:
                     code = 206
                 return Resp(code, b'', CT.get(Path(p).suffix.lower()) or 'video/mp4', {'Cache-Control': 'private, max-age=3600'}, file=(p, a_, b_, total))
             if req.q('a') == 'lite':                                            # V0.7.75 幫手電腦：手機打開也先顯示小視窗那些（不給檔名）
-                h_ = DN._hcfg(E); return jresp(dict(DN.lite_state(E), lite=bool(h_['on'] and h_['lite']), mk=str(E.pc_mark()) if hasattr(E, 'pc_mark') else '', col=E.pc_color() if hasattr(E, 'pc_color') else '', upmb=DN._cfg(E).get('upmb'), dlmb=DN._cfg(E).get('dlmb'), ver=str(getattr(self.app_mod(), 'APP_VERSION', ''))))
+                h_ = DN._hcfg(E); return jresp(dict(DN.lite_state(E), lite=bool(h_['on'] and h_['lite']), mk=str(E.pc_mark()) if hasattr(E, 'pc_mark') else '', col=E.pc_color() if hasattr(E, 'pc_color') else '', upmb=DN._cfg(E).get('upmb'), dlmb=DN._cfg(E).get('dlmb'), ver=str(self.version)))
             st = DN.state(E); c_ = self.__dict__.setdefault('_murl', {'t': 0, 'u': ''})
             if time.time() - c_['t'] > 120:
                 c_['t'] = time.time()
