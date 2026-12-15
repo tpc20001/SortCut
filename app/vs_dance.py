@@ -360,6 +360,69 @@ def sb_view(E):
     return {'total': int(_cfg(E).get('cap') or 90), 'tl_on': on, 'tl_seen': bool(tl) and time.time() - float(tl.get('t') or 0) <= 60, 'tl_kinds': tl.get('kinds') or [], 'share': sb_share(E)}
 
 
+# ---------------------------------------------------------------- V0.8.01 同一台電腦：🧠 AI 大腦（建索引／找臉）跟 💃 跳舞精華輪流用顯示卡（使用者要的：一邊一件）
+TURN = S.setdefault('turn', {'who': 'dance', 'until': 0, 'wait': False})
+
+
+def _brain():
+    A = sys.modules.get('vs_ai')
+    if not A: return None
+    try:
+        ev = A.G['ev']
+        for k in ('index', 'faces'):
+            x = ev.get(k) or {}
+            if x.get('run'): return {'k': k, 'done': x.get('done', 0), 'total': x.get('total', 0), 'msg': x.get('msg', ''), 'hold': x.get('hold', ''), 'rate': x.get('rate', 0)}
+    except Exception: pass
+    return None
+
+
+def turn_wait_dance(J=None):
+    """跳舞精華要開始看下一支之前：AI 大腦也在忙、而且輪到它 → 等它那一段做完."""
+    while TURN['who'] == 'ai' and _brain() and time.time() < TURN['until']:
+        TURN['wait'] = True
+        if J is not None:
+            try: J['msg'] = '⏳ 輪到 🧠 AI 大腦用顯示卡，等一下就換回來'
+            except Exception: pass
+        if J is not None and (J.get('stop') if isinstance(J, dict) else False): break
+        time.sleep(3)
+    TURN['wait'] = False; TURN['who'] = 'dance'
+
+
+def turn_after_dance(sec):
+    """跳舞精華做完一支：AI 大腦也在忙 → 換它用一樣長的時間（1～15 分鐘）."""
+    if _brain(): TURN['who'] = 'ai'; TURN['until'] = time.time() + max(60, min(900, sec or 60))
+
+
+def brain_should_pause():
+    """給 vs_ai 讓路用：跳舞精華正在看、而且輪到跳舞 → 回傳原因（AI 大腦先停在這張）."""
+    busy = S['job'].get('run') or bool(HS.get('scs'))
+    if not busy: return ''
+    if TURN['who'] == 'ai' and time.time() < TURN['until']: return ''
+    if TURN['who'] == 'ai': TURN['who'] = 'dance'
+    return '輪到 💃 跳舞精華用顯示卡（一邊一件）'
+
+
+def gpu_work(E):
+    """V0.8.01 後台懸浮窗：顯示卡／CPU 現在各在做什麼、佔多少、排隊還剩幾件."""
+    X = SY.get('now') or sys_now(E) or {}; W = []; J = S['job']
+    if J.get('run'):
+        left = sum(1 for p in _list_cached(E) if not _has_res(E, p)) if _cfg(E).get('src') else 0
+        W.append({'k': '💃 跳舞精華 AI', 'on': 'GPU', 'pct': round(J.get('pct') or 0), 'left': left, 'share': ai_cap(E), 'state': '⏳ 等 AI 大腦' if TURN.get('wait') else ('⏸ 喘口氣' if J.get('paused') else '算中')})
+    if HS.get('run'):
+        W.append({'k': '🤝 幫主電腦算跳舞', 'on': 'GPU', 'pct': (HS.get('sc') or {}).get('pct', 0), 'n': (HS.get('sc') or {}).get('n', 0), 'left': HS.get('wait', 0), 'share': ai_cap(E), 'state': '算中' if (HS.get('sc') or {}).get('on') else '等影片'})
+    if PXJ or PX: W.append({'k': '🔵 轉 480p 給幫手', 'on': 'GPU 編碼／解碼', 'pct': round(sum(x.get('pct', 0) for x in PXJ.values()) / len(PXJ)) if PXJ else 0, 'n': len(PXJ), 'left': len(PX), 'state': f'同時 {len(PXJ)} 支' if PXJ else '轉夠了，等幫手拿'})
+    B = _brain()
+    if B: W.append({'k': '🧠 AI 大腦 ' + ('建索引' if B['k'] == 'index' else '找臉'), 'on': 'GPU', 'pct': round(B['done'] * 100 / B['total']) if B['total'] else 0, 'left': max(0, B['total'] - B['done']), 'state': ('⏸ ' + B['hold']) if B.get('hold') else '算中'})
+    try:
+        if getattr(E, 'cv_active', None): W.append({'k': '🎞 SortCut 轉檔', 'on': 'GPU 編碼', 'n': len(E.cv_active), 'state': '轉檔中'})
+        if getattr(E, 'th_active', None): W.append({'k': '🖼 SortCut 預覽圖', 'on': 'CPU＋解碼', 'n': len(E.th_active), 'state': '做預覽圖'})
+    except Exception: pass
+    tl = SBS.get('tl') or {}
+    if tl.get('want') and time.time() - float(tl.get('t') or 0) <= 60: W.append({'k': '🟣 TikLive', 'on': 'GPU／CPU', 'state': '、'.join(tl.get('kinds') or []) or '忙', 'share': tl.get('use')})
+    both = bool(_brain()) and (J.get('run') or HS.get('run'))
+    return {'sys': X, 'work': W, 'turn': ('輪流：現在輪到 ' + ('🧠 AI 大腦' if TURN['who'] == 'ai' and time.time() < TURN['until'] else '💃 跳舞精華')) if both else '', 'total': int(_cfg(E).get('cap') or 90)}
+
+
 def ai_cap(E):
     """V0.7.74 本機 AI 用的 %＝總效能 −（有幫手在時）轉 480p 用的 %；最少 10%."""
     c = _cfg(E); tot = max(10, min(100, sb_share(E))); px = int(c.get('pxcap') or 0)   # V0.7.93 總上限跟 TikLive 公平分
@@ -585,11 +648,13 @@ def _job_bg(E):
         J['total'] = sum(1 for p in list_src(E) if not _has_res(E, p))
         while not J['stop'] and S.get('gen') is GEN:                            # 熱更新後舊版這條自己結束
             if _cfg(E).get('local') is False: J['msg'] = '本機不算（只給幫手電腦算）'; break
+            turn_wait_dance(J)                                                  # V0.8.01 跟 AI 大腦輪流
+            if J['stop']: break
             p = claim(E, '本機')
             if not p: break
             J['cur'] = os.path.basename(p); J['pct'] = 0
             try:
-                t0_ = time.time(); R = _scan(E, p, J); R['_by'] = os.environ.get('COMPUTERNAME') or '本機'; spd_add(R.get('dur'), os.path.getsize(p), time.time() - t0_)
+                t0_ = time.time(); R = _scan(E, p, J); R['_by'] = os.environ.get('COMPUTERNAME') or '本機'; spd_add(R.get('dur'), os.path.getsize(p), time.time() - t0_); turn_after_dance(time.time() - t0_)
             except SystemExit: release(p); break
             except Exception as ex:
                 R = {'_err': str(ex)[:300]}
@@ -1036,6 +1101,7 @@ def _helper_bg(E):
         ti = time.time()
         while live():
             if wid >= max(1, min(4, int(_hcfg(E).get('par') or 2))): time.sleep(5); continue   # 設定改小：多出來的這條先休息
+            if _brain(): turn_wait_dance()                                      # V0.8.01 這台也在跑 AI 大腦：輪流
             try: t, p, f = QQ.get(timeout=5)
             except queue.Empty: continue
             ts = time.time(); ACC[wid] = {'n': 0}; HS['none_t'] = HS.get('none_t', 0) * 0.8
@@ -1051,7 +1117,7 @@ def _helper_bg(E):
                         agg(); HS['pct'] = HS['sc']['pct']
                     elif k in ('msg', 'paused'): HS[k] = v
             try:
-                J = _J(stop=False); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_)
+                J = _J(stop=False); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_); turn_after_dance(time.time() - t0_)
                 rr = _hcall(E, 'done', {'p': p, 'r': R}, 300)
                 if not rr.get('ok'): raise RuntimeError(rr.get('message') or '主電腦沒收')
                 HS['done'] += 1; HS['msg'] = '✔ 算完一支（結果已傳回主電腦）'

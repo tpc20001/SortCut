@@ -1190,7 +1190,10 @@ class WebServer:
     def api_bg(self, req):
         """🖥 後台總覽（每一件正在跑的事、剩幾個、速度、還要多久）＋暫停狀態."""
         E = self.E(); ctl = E.bg_view() if hasattr(E, 'bg_view') else None
-        return jresp({'ok': True, 'items': E.bg_overview(), 'th_paused': bool(E.th_paused), 'cv_paused': bool(E.cv_paused), 'time': time.strftime('%H:%M:%S'), 'ctl': ctl, 'fc': (E.fc_bg() if hasattr(E, 'fc_bg') else None)})
+        try:
+            import vs_dance as DN; gw = DN.gpu_work(E)                          # V0.8.01 顯示卡／CPU 正在做什麼
+        except Exception: gw = None
+        return jresp({'ok': True, 'gw': gw, 'items': E.bg_overview(), 'th_paused': bool(E.th_paused), 'cv_paused': bool(E.cv_paused), 'time': time.strftime('%H:%M:%S'), 'ctl': ctl, 'fc': (E.fc_bg() if hasattr(E, 'fc_bg') else None)})
 
     def api_learn(self, req):
         """V0.1.65 📈 滾動式參數：GET 看經驗；POST a＝reset（k＝類型，空＝全部）／cfg（規則）."""

@@ -619,6 +619,11 @@ def start_auto(E):
                 if not e or not w or not w.alive(): continue
                 busy = (G['ev'].get('index') or {}).get('run') or (G['ev'].get('faces') or {}).get('run')
                 why = ('轉檔中，先讓顯示卡' if getattr(e, 'cv_active', None) and e.cfg.get('ai_yield') is not False else '') if busy else ''
+                if busy and not why:                                            # V0.8.01 跟 💃 跳舞精華輪流用顯示卡（一邊一件）
+                    D_ = sys.modules.get('vs_dance')
+                    if D_:
+                        try: why = D_.brain_should_pause()
+                        except Exception: why = ''
                 if why != last: last = why; w.call('pause', timeout=10, why=why)
             except Exception: pass
     G['auto_t'] = threading.Thread(target=loop, name='AiAuto', daemon=True); G['auto_t'].start()
