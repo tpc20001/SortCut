@@ -1684,7 +1684,9 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
     d.addEventListener('contextmenu',e=>{if(e.target.closest('[data-ru]'))e.preventDefault()});
     const lvPick=(u,xy)=>{const m=document.createElement('div');m.style.cssText=`position:fixed;z-index:98500;left:${Math.min(xy[0],innerWidth-220)}px;top:${Math.min(xy[1],innerHeight-360)}px;background:var(--panel,#1b1f27);border:1px solid var(--line,#3a414d);border-radius:14px;padding:8px;width:210px;box-shadow:0 8px 28px #0009`;
       m.innerHTML=`<b style="display:block;margin-bottom:6px;overflow:hidden;text-overflow:ellipsis">${esc(u)}</b>${RVGK.map(k=>`<button class="rvF" data-ml="${k}" style="--gc:${RVG[k][2]};display:block;width:100%;text-align:left;margin:3px 0">${k}　${RVG[k][1]}</button>`).join('')}<button class="rvF" data-ml="" style="display:block;width:100%;text-align:left;margin:3px 0">－　未分類</button>`;
-      document.body.appendChild(m);const cl=layer(m);m.onclick=async e=>{const b=e.target.closest('[data-ml]');if(!b)return;await post({a:'lv',who:u,g:b.dataset.ml});ST.lv=ST.lv||{};if(b.dataset.ml)ST.lv[u]=b.dataset.ml;else delete ST.lv[u];cl();list()}};
+      const bd=document.createElement('div');bd.style.cssText='position:fixed;inset:0;z-index:98400;background:#0005';document.body.appendChild(bd);   // V0.7.99 點旁邊空白處就關掉
+      document.body.appendChild(m);const cl=layer(m,()=>bd.remove());bd.onclick=e=>{e.stopPropagation();cl()};bd.addEventListener('pointerdown',e=>e.stopPropagation());
+      m.onclick=async e=>{const b=e.target.closest('[data-ml]');if(!b)return;await post({a:'lv',who:u,g:b.dataset.ml});ST.lv=ST.lv||{};if(b.dataset.ml)ST.lv[u]=b.dataset.ml;else delete ST.lv[u];cl();list()}};
     list()}
   function feed(i0,onlyFav){const L=(ST.rows||[]).filter(r=>r.out&&(!onlyFav||r.fav));return feedRows(L,Math.max(0,L.findIndex(r=>r===ST.rows[i0])))}
   function feedRows(L,i){L=L.filter(r=>r.out);if(!L.length)return toast('還沒有精華');i=Math.max(0,Math.min(L.length-1,i||0));   // V0.7.49 ▶ 連播：像 TikTok 一樣上下滑換下一支，左右拖快轉；下一支先偷偷載好
