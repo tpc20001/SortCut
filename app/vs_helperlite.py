@@ -16,6 +16,19 @@ def _fb(b):
         b /= 1024
 
 
+def _eta_txt(L):
+    """V0.8.05 上班（12–18）／下班（18–24）時段的速度，和還要幾天."""
+    try:
+        S = {x['s']: x for x in (L.get('slots') or [])}
+        f = lambda ks: [S[k]['fph'] for k in ks if S.get(k, {}).get('fph')]
+        a, b = f(['12–15', '15–18']), f(['18–21', '21–24']); ml = L.get('mleft') or {}
+        t = ([f"上班 {round(sum(a) / len(a), 1)} 支/時"] if a else []) + ([f"下班 {round(sum(b) / len(b), 1)} 支/時"] if b else [])
+        if ml.get('n'): t.append(f"還剩 {ml['n']} 支・{round((ml.get('z') or 0) / 1e9)} GB")
+        if L.get('eta_d') is not None: t.append(f"只靠這台約 {L['eta_d']} 天")
+        return ('\n⏱ ' + '・'.join(t)) if t else ''
+    except Exception: return ''
+
+
 class LiteWin(QWidget):
     def __init__(self, win, eng, version):
         super().__init__(None, Qt.Tool | Qt.WindowStaysOnTopHint); self.win = win; self.E = eng; self.ver = version
@@ -103,7 +116,8 @@ class LiteWin(QWidget):
         sp = lambda x: f"{x['x']}×・{x['mb']} MB/s" if x else '還在量'
         X = L.get('mpx') or {}
         self.l_spd.setText(f"⚡ 這台 {sp(L.get('spd'))}　｜　主電腦 {sp(L.get('mspd'))}"
-                           + (f"\n🔵 主電腦轉 480p：" + (f"同時轉 {X.get('n', 1)} 支・平均 {X.get('pct', 0)}%" if X.get('on') else '沒在轉') + f"・待傳 {X.get('ready', 0)}・已轉 {X.get('done', 0)}" if X else ''))
+                           + (f"\n🔵 主電腦轉 480p：" + (f"同時轉 {X.get('n', 1)} 支・平均 {X.get('pct', 0)}%" if X.get('on') else '沒在轉') + f"・待傳 {X.get('ready', 0)}・已轉 {X.get('done', 0)}" if X else '')
+                           + _eta_txt(L))
         r = getattr(self.E, 'cloud_upd', None) or {}; I2 = r.get('info') or {}
         newer = bool(r.get('ok') and r.get('newer') and I2.get('version') != self.ver)
         ck = getattr(self, '_ck', None); busy = bool(getattr(self.win, '_cloud_busy', False))

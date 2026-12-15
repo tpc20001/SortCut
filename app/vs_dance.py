@@ -423,6 +423,62 @@ def gpu_work(E):
     return {'sys': X, 'work': W, 'turn': ('輪流：現在輪到 ' + ('🧠 AI 大腦' if TURN['who'] == 'ai' and time.time() < TURN['until'] else '💃 跳舞精華')) if both else '', 'total': int(_cfg(E).get('cap') or 90)}
 
 
+# ---------------------------------------------------------------- V0.8.05 照時段記速度（每 3 小時一格）：白天效能模式／晚上安靜模式各算多快 → 推算還要幾天
+SLOTS = [(0, 3), (3, 6), (6, 9), (9, 12), (12, 15), (15, 18), (18, 21), (21, 24)]
+_LB = S.setdefault('lb', {'t': 0, 'v': None})
+
+
+def left_brief(E):
+    """主電腦：還剩幾支、多大（60 秒算一次）."""
+    if time.time() - _LB['t'] < 60: return _LB['v']
+    try:
+        L = [p for p in _list_cached(E) if not _has_res(E, p)] if _cfg(E).get('src') else []
+        v = {'n': len(L), 'z': sum(os.path.getsize(p) for p in L if os.path.exists(p))}
+    except Exception: v = None
+    _LB.update(t=time.time(), v=v); return v
+
+
+def slot_add(E, dur, wall):
+    """算完一支：記（時間、影片幾秒、花幾秒）；留 14 天."""
+    try:
+        L = list(E.cfg.get('dance_slot') or []); now = time.time()
+        L.append([int(now), round(float(dur or 0), 1), round(float(wall or 0), 1)])
+        L = [x for x in L if now - x[0] < 14 * 86400][-20000:]; E.cfg.set('dance_slot', L)
+    except Exception: pass
+
+
+def slot_view(E):
+    """每 3 小時一格：算完幾支／每小時、影片幾小時／每小時（同時算幾支都算進去）；最近 7 天，越新越重."""
+    L = E.cfg.get('dance_slot') or []; now = time.time(); out = []
+    for a, b in SLOTS:
+        X = [x for x in L if now - x[0] < 7 * 86400 and a <= time.localtime(x[0]).tm_hour < b]
+        hrs = {time.strftime('%Y%m%d%H', time.localtime(x[0])) for x in X}
+        if len(X) < 3 or not hrs: out.append({'s': f'{a:02d}–{b:02d}', 'n': len(X)}); continue
+        w = {h: 0.5 ** ((now - time.mktime(time.strptime(h, '%Y%m%d%H'))) / (2 * 86400)) for h in hrs}   # 半衰期 2 天：最近的比較算數
+        cnt = {}; vs = {}
+        for x in X:
+            h = time.strftime('%Y%m%d%H', time.localtime(x[0])); cnt[h] = cnt.get(h, 0) + 1; vs[h] = vs.get(h, 0) + x[1]
+        H = sorted(hrs, key=lambda h: cnt[h])
+        if len(H) >= 5: H = H[1:-1]                                              # 去掉最多、最少的那一小時（剛開始、卡住、換模式那種）
+        W = sum(w[h] for h in H) or 1
+        out.append({'s': f'{a:02d}–{b:02d}', 'n': len(X), 'h': len(hrs), 'fph': round(sum(cnt[h] * w[h] for h in H) / W, 1), 'vhph': round(sum(vs[h] * w[h] for h in H) / W / 3600, 2)})
+    return out
+
+
+def eta_days(E, left):
+    """照每個時段的速度一小時一小時往後推，算到剩下的做完（沒資料的時段用全部的平均）."""
+    V = slot_view(E); ok = [x['fph'] for x in V if x.get('fph')]
+    if not ok or not left: return None
+    avg = sum(ok) / len(ok); t = time.time(); n = float(left); L = E.cfg.get('dance_slot') or []
+    if L and t - min(x[0] for x in L) > 2 * 86400: avg = 0                                         # 記滿 2 天了：沒資料的時段＝這台那時沒開，不算
+    for k in range(24 * 120):
+        hr = time.localtime(t + k * 3600).tm_hour; v = next((x.get('fph') for x in V if int(x['s'][:2]) <= hr < int(x['s'][3:])), None) or avg
+        n -= v
+        if n <= 0: return round((k + 1) / 24, 1)
+    if not avg and not any(ok): return None
+    return None
+
+
 def ai_cap(E):
     """V0.7.74 本機 AI 用的 %＝總效能 −（有幫手在時）轉 480p 用的 %；最少 10%."""
     c = _cfg(E); tot = max(10, min(100, sb_share(E))); px = int(c.get('pxcap') or 0)   # V0.7.93 總上限跟 TikLive 公平分
@@ -654,7 +710,7 @@ def _job_bg(E):
             if not p: break
             J['cur'] = os.path.basename(p); J['pct'] = 0
             try:
-                t0_ = time.time(); R = _scan(E, p, J); R['_by'] = os.environ.get('COMPUTERNAME') or '本機'; spd_add(R.get('dur'), os.path.getsize(p), time.time() - t0_); turn_after_dance(time.time() - t0_)
+                t0_ = time.time(); R = _scan(E, p, J); R['_by'] = os.environ.get('COMPUTERNAME') or '本機'; spd_add(R.get('dur'), os.path.getsize(p), time.time() - t0_); turn_after_dance(time.time() - t0_); slot_add(E, R.get('dur'), time.time() - t0_)
             except SystemExit: release(p); break
             except Exception as ex:
                 R = {'_err': str(ex)[:300]}
@@ -681,7 +737,7 @@ def helper_api(E, req_json, who, a):
     h['seen'] = now
     if a == 'hello':
         for k in ('cap', 'dev', 'ver', 'msg', 'spd', 'sys', 'diag'): h[k] = req_json.get(k, h.get(k))
-        return {'ok': True, 'spd': spd_view(), 'px': px_brief()}                                  # 順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
+        return {'ok': True, 'spd': spd_view(), 'px': px_brief(), 'left': left_brief(E)}         # V0.8.05 還剩幾支（幫手推算要幾天）；順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
     if a == 'take':
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
         if int(_cfg(E).get('pxcap') or 0) > 0:                                  # V0.7.73 先在主電腦轉成 480p 再給幫手（傳得快）；還沒轉好就等一下
@@ -1045,7 +1101,7 @@ def _helper_bg(E):
                 ver = ''
                 try: ver = str(E.version)
                 except Exception: pass
-                hr = _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E)}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px')
+                hr = _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E)}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['mleft'] = hr.get('left') or HS.get('mleft')
                 t = _hcall(E, 'take')
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
@@ -1117,7 +1173,7 @@ def _helper_bg(E):
                         agg(); HS['pct'] = HS['sc']['pct']
                     elif k in ('msg', 'paused'): HS[k] = v
             try:
-                J = _J(stop=False); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_); turn_after_dance(time.time() - t0_)
+                J = _J(stop=False); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_); turn_after_dance(time.time() - t0_); slot_add(E, R.get('dur'), time.time() - t0_)
                 rr = _hcall(E, 'done', {'p': p, 'r': R}, 300)
                 if not rr.get('ok'): raise RuntimeError(rr.get('message') or '主電腦沒收')
                 HS['done'] += 1; HS['msg'] = '✔ 算完一支（結果已傳回主電腦）'
@@ -1157,7 +1213,7 @@ def lite_state(E):
     return {'on': h['on'], 'run': HS['run'], 'msg': HS['msg'], 'done': HS['done'], 'wait': HS.get('wait', 0), 'paused': HS.get('paused', False),
             'dl': {'on': bool(dl.get('on')), 'z': dl.get('z', 0), 'got': dl.get('got', 0)}, 'sc': {'on': bool(sc.get('on')), 'z': sc.get('z', 0), 'pct': sc.get('pct', 0), 'n': sc.get('n', 1 if sc.get('on') else 0)},
             'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'par': h.get('par', 2), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'mpx': HS.get('mpx'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')},
-            'sys': sys_now(E), 'tl': TL[-8:], 'diag': diag(E) if h['on'] else None}
+            'sys': sys_now(E), 'tl': TL[-8:], 'diag': diag(E) if h['on'] else None, 'slots': slot_view(E), 'mleft': HS.get('mleft'), 'eta_d': eta_days(E, (HS.get('mleft') or {}).get('n'))}
 
 
 _RC = S.setdefault('rc', {})                                                    # V0.7.54 結果摘要快取（結果檔沒變就不重讀；AI 的結果檔很大，手機一直問會讓整個程式變慢）
