@@ -460,17 +460,25 @@ def index_videos(E, models_=None):
     need = [(v, k) for v in V for k in [_vkey(v)] if k and not (d0 / k / '.ok').exists()]
 
     def go():
-        G['vprep'] = True
+        G['vprep'] = True; G['vstop'] = False
         try:
-            for i, (v, k) in enumerate(need):                                   # ① 新影片先抽畫面（建過的跳過）
-                G['ev']['index'] = {'ev': 'index', 'run': True, 'stage': 'vprep', 'done': i, 'total': len(need), 'err': 0, 'msg': f'🎞 準備影片畫面 {i + 1}／{len(need)}：{os.path.basename(v)}'}
-                try: _extract(E, v, d0 / k)
-                except Exception as ex: E.log.w(f'🧠 影片抽畫面失敗：{os.path.basename(v)}：{ex}')
-            it = video_items(E) + folder_items(E)                               # ② 全部影片畫面一起交給 AI（以前建過的不會重算）
-            if not it: G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': '這些資料夾裡沒有影片'}; return
-            G['ev'].pop('index', None)
-            worker(E).call('index', timeout=60, folders=[], models=M, items=it)
-            E.log.w(f'🧠 影片建索引：{len(V):,} 支（新抽 {len(need):,} 支）、共 {len(it):,} 張畫面')
+            B = 20; ok = 0                                                      # V0.8.03 一批 20 支：抽完就先建索引（做到哪、就找得到哪），再做下一批
+            for s0 in range(0, max(1, len(need)), B):
+                if G.get('vstop'): G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': f'⏹ 停了：影片做好 {ok}／{len(need)} 支（再按建索引會接著做）'}; break
+                for i, (v, k) in enumerate(need[s0:s0 + B], s0):                # ① 這批先抽畫面（建過的跳過）
+                    G['ev']['index'] = {'ev': 'index', 'run': True, 'stage': 'vprep', 'done': i, 'total': len(need), 'err': 0,
+                                        'msg': f'🎞 準備影片畫面 {i + 1}／{len(need)}（已經找得到 {ok}／{len(need)} 支）：{os.path.basename(v)}'}
+                    if G.get('vstop'): break
+                    try: _extract(E, v, d0 / k)
+                    except Exception as ex: E.log.w(f'🧠 影片抽畫面失敗：{os.path.basename(v)}：{ex}')
+                it = video_items(E) + folder_items(E)                           # ② 交給 AI（以前建過的不會重算）
+                if not it: G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': '這些資料夾裡沒有影片'}; return
+                G['ev'].pop('index', None)
+                worker(E).call('index', timeout=60, folders=[], models=M, items=it)
+                time.sleep(3)
+                while (G['ev'].get('index') or {}).get('run'): time.sleep(2)
+                ok = min(len(need), s0 + B)
+            E.log.w(f'🧠 影片建索引：{len(V):,} 支（新抽 {len(need):,} 支）')
         except Exception as ex:
             G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': f'影片建索引失敗：{ex}'[:200]}
         finally:
@@ -503,7 +511,9 @@ def index_all(E):
     return {'ok': False, 'message': '照片、影片至少勾一個'}
 
 
-def index_stop(E): return worker(E).call('index_stop', timeout=20) if worker(E).alive() else {'ok': True}
+def index_stop(E):
+    _G(E)['vstop'] = True                                                       # V0.8.03 影片分批做：按停就不做下一批
+    return worker(E).call('index_stop', timeout=20) if worker(E).alive() else {'ok': True}
 
 
 def search(E, text='', iid=None, path='', models_=None, k=200, folder='', neg='', b64='', **kx):
