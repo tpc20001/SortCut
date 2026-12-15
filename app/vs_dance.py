@@ -602,10 +602,36 @@ def _has_res(E, p):
     rp = _res_path(E, p); return bool(rp and rp.exists())
 
 
+_ORD = S.setdefault('ord', {'k': None, 'L': None})
+RECENT = S.setdefault('recent', [])                                              # 最近發出去的主播（轉好的那批也照這個輪流發）
+
+
+def _who_key(p):
+    w = who_of(os.path.basename(p))[0]
+    return w or os.path.basename(p)[:6]
+
+
+def _interleave(L):
+    """V0.8.13 主播輪流：每個主播一支一支輪下去（不要同一個主播連著幾十支）；名字照主播清單的併法."""
+    k = (len(L), L[0] if L else '', L[-1] if L else '')
+    if _ORD['k'] == k: return _ORD['L']
+    try:
+        W = {p: _who_key(p) for p in L}; M = who_merge(list(W.values())); G = {}
+        for p in L: G.setdefault(M.get(W[p], W[p]), []).append(p)
+        import random as _r; R_ = _r.Random(hash(k)); out = []; Q_ = [list(v) for v in G.values()]
+        for q in Q_: R_.shuffle(q)                                               # 使用者要的：交錯＋隨機（每輪主播順序也打亂）
+        while Q_:
+            R_.shuffle(Q_)
+            for q in Q_: out.append(q.pop(0))
+            Q_ = [q for q in Q_ if q]
+    except Exception: out = list(L)
+    _ORD.update(k=k, L=out); return out
+
+
 def claim(E, who):
     """拿下一支還沒看、也沒人在看的."""
     now = time.time()
-    L = list_src(E)
+    L = _interleave(list_src(E))
     if _cfg(E).get('srlast', True): L = sorted(L, key=lambda x: 1 if os.path.basename(x).lower().startswith(('screenrecorder', 'screen_recorder', 'screen recorder')) else 0)   # V0.7.91 先看主播的，Screenrecorder 系列放最後（已經轉好排著的照排）
     with S['lock']:
         for p in L:
@@ -614,7 +640,7 @@ def claim(E, who):
             if _has_res(E, p): continue
             bn = os.path.basename(p)                                            # V0.7.72 保險：本機或任何幫手正在看的，不要再發給別人（同一支兩邊一起算）
             if (S['job'].get('run') and S['job'].get('cur') == bn and who != '本機') or any(k != who and v.get('cur') == bn and now - v.get('seen', 0) < LEASE for k, v in HL.items()): continue
-            Q[p] = {'who': who, 't': now}; return p
+            Q[p] = {'who': who, 't': now}; RECENT.append(_who_key(p)); del RECENT[:-30]; return p
     return None
 
 
@@ -803,10 +829,11 @@ def _px_drop(p):
 def _px_take(who):
     now = time.time()
     with S['lock']:
-        for p, x in list(PX.items()):
-            q = Q.get(p)
-            if q and q['who'] == RSV and os.path.isfile(x): Q[p] = {'who': who, 't': now}; return p
-    return None
+        C = [p for p, x in list(PX.items()) if (Q.get(p) or {}).get('who') == RSV and os.path.isfile(x)]
+        if not C: return None
+        H = RECENT[-12:]                                                         # V0.8.13 轉好的也輪流發：最近發得最少的主播先
+        p = min(C, key=lambda p: H.count(_who_key(p)))
+        Q[p] = {'who': who, 't': now}; RECENT.append(_who_key(p)); del RECENT[:-30]; return p
 
 
 def _px_start(E):
@@ -1318,7 +1345,10 @@ def active_view():
         elif h.get('cur') == n: A[n] = {'n': n, 'who': lab(q['who']), 'what': 'AI 看', 'pct': h.get('pct', 0), 'k': 1}
         elif d_.get('n') == n and d_.get('got', 0) < d_.get('z', 0) and now - d_.get('t', 0) < 60: A[n] = {'n': n, 'who': lab(q['who']), 'what': f"傳送中 {round(d_['got'] / 1048576)}／{round(d_['z'] / 1048576)} MB", 'pct': d_['got'] * 100 / max(1, d_['z']), 'k': 1}
         else: A[n] = {'n': n, 'who': lab(q['who']), 'what': '已送去，排隊中', 'pct': 0, 'k': 2}
-    return sorted(A.values(), key=lambda x: (x['k'], x['n']))
+    V = sorted(A.values(), key=lambda x: (x['k'], x['n'])); out = []; cnt = {}
+    for x in V:                                                                  # V0.8.13 畫面也交錯：同一個主播不要排一長串
+        w = _who_key(x['n']); x['_o'] = cnt.get((x['k'], w), 0); cnt[(x['k'], w)] = x['_o'] + 1
+    return [{k: v for k, v in x.items() if k != '_o'} for x in sorted(V, key=lambda x: (x['k'], x['_o'], x['n']))]
 
 
 def results(E):
