@@ -1597,7 +1597,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
     const LT=ST.lite||{},hcf=ST.hcfg||{};const ltBox=hcf.on?(()=>{const dl=LT.dl||{},sc=LT.sc||{},X=LT.mpx,sp=x=>x?`${x.x}×・${x.mb} MB/s`:'還在量',bar=p=>`<div class="pg" style="margin:3px 0 8px"><i style="width:${Math.max(0,Math.min(100,p))}%"></i></div>`;   // V0.7.84 這台是幫手：上面先放幫手狀態
       return `<div style="border:1px solid var(--vline);border-radius:12px;padding:8px;margin:6px 0"><b>${LT.run?'🟢':'⚪'} 這台當幫手</b>${(ST.helpers||[]).length?'':''}
         <div style="font-size:13px;margin-top:6px">📥 傳輸：${dl.on?`${fmtB(dl.got)}／${fmtB(dl.z)}`:(LT.on?'等下一支':'—')}</div>${bar(dl.on?dl.got*100/Math.max(1,dl.z):0)}
-        <div style="font-size:13px">🧠 辨識：${sc.on?`${esc((ST.hs||{}).cur||'')}　${fmtB(sc.z)}　${Math.round(sc.pct||0)}%`+(LT.paused?'　⏸ 喘口氣':''):'—'}</div>${bar(sc.on?sc.pct:0)}
+        <div style="font-size:13px">🧠 辨識：${sc.on?`${(sc.n||1)>1?'同時 '+sc.n+' 支・':'1 支・'}${esc((ST.hs||{}).cur||'')}　${fmtB(sc.z)}　${Math.round(sc.pct||0)}%`+(LT.paused?'　⏸ 喘口氣':''):'—'}</div>${bar(sc.on?sc.pct:0)}
         <div class="mu" style="font-size:12.5px">已算完 ${N(LT.done||0)} 支${LT.wait?`・已傳好排著等算 ${LT.wait} 支`:''}${LT.msg&&!String(LT.msg).startsWith('✔')?'・'+esc(LT.msg):''}</div>
         <div class="mu" style="font-size:12.5px">⚡ 這台 ${sp(LT.spd)}　｜　主電腦 ${sp(LT.mspd)}</div>${X?`<div class="mu" style="font-size:12.5px">🔵 主電腦轉 480p：${X.on?`同時轉 ${X.n||1} 支・平均 ${X.pct}%`:'沒在轉'}・轉好待傳 ${X.ready} 支・已轉 ${X.done} 支</div>`:''}</div>`})():'';
     const sysBox=(()=>{const X=ST.sys||{};if(!Object.keys(X).length)return '';   // V0.7.87 這台電腦的儀表板：CPU／記憶體／顯示卡／溫度／網路；幫手還會寫「瓶頸在哪」和每支影片的時間

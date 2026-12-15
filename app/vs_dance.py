@@ -1089,7 +1089,7 @@ def lite_state(E):
     """幫手小視窗用：不給檔名，只給大小和進度."""
     h = _hcfg(E); dl = HS.get('dl') or {}; sc = HS.get('sc') or {}
     return {'on': h['on'], 'run': HS['run'], 'msg': HS['msg'], 'done': HS['done'], 'wait': HS.get('wait', 0), 'paused': HS.get('paused', False),
-            'dl': {'on': bool(dl.get('on')), 'z': dl.get('z', 0), 'got': dl.get('got', 0)}, 'sc': {'on': bool(sc.get('on')), 'z': sc.get('z', 0), 'pct': sc.get('pct', 0)},
+            'dl': {'on': bool(dl.get('on')), 'z': dl.get('z', 0), 'got': dl.get('got', 0)}, 'sc': {'on': bool(sc.get('on')), 'z': sc.get('z', 0), 'pct': sc.get('pct', 0), 'n': sc.get('n', 1 if sc.get('on') else 0)},
             'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'par': h.get('par', 2), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'mpx': HS.get('mpx'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')},
             'sys': sys_now(E), 'tl': TL[-8:], 'diag': diag(E) if h['on'] else None}
 

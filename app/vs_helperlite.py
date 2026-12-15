@@ -97,7 +97,7 @@ class LiteWin(QWidget):
         d = L['dl']; self.p_dl.setValue(int(d['got'] * 100 / max(1, d['z'])) if d['on'] else 0)
         self.p_dl.setFormat(f"{_fb(d['got'])}／{_fb(d['z'])}" if d['on'] else ('等下一支' if L['on'] else '—'))
         c = L['sc']; self.p_sc.setValue(int(c['pct'] or 0) if c['on'] else 0)
-        self.p_sc.setFormat((f"{_fb(c['z'])}　{round(c['pct'] or 0)}%" + ('　⏸ 喘口氣' if L['paused'] else '')) if c['on'] else '—')
+        self.p_sc.setFormat(((f"同時 {c.get('n')} 支・" if (c.get('n') or 0) > 1 else '1 支・') + f"{_fb(c['z'])}　{round(c['pct'] or 0)}%" + ('　⏸ 喘口氣' if L['paused'] else '')) if c['on'] else '—')   # V0.7.97 看得到同時在算幾支
         self.l_msg.setText(f"已算完 {L['done']} 支" + (f"・等著算 {L['wait']} 支" if L['wait'] else '') + (f"・{L['msg']}" if L['msg'] and not L['msg'].startswith('✔') else ''))
         tp = L['tmp']; self.l_tmp.setText(tp if len(tp) <= 42 else '…' + tp[-41:]); self.l_tmp.setToolTip(tp)
         sp = lambda x: f"{x['x']}×・{x['mb']} MB/s" if x else '還在量'
