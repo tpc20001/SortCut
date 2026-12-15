@@ -525,6 +525,9 @@ class FaceJob(threading.Thread):
 
 
 # ------------------------------------------------------------------ 工人
+HUBW = ['照片', '一張圖片', '畫面', '影片截圖', '一個場景', '人', '房間', '東西', '直播', '螢幕', 'photo', 'a picture', 'an image', 'a scene', 'a video frame', 'something']   # V0.8.19 「一般的字」：用來量每張畫面有多「跟什麼都像」
+
+
 class Worker:
     def __init__(self, data):
         self.data = data; self.db = DB(data); self.models = Models(data); self.idx = None; self.mat = {}; self.last = time.time(); self.fixed = 0
@@ -613,11 +616,18 @@ class Worker:
             if r_: S[j] += sp * ((1.0 if w else 0) + (0.6 if len(r_) > (1 if w else 0) else 0)); why[i] = '・'.join(r_)
         return why
 
-    def _top(self, model, q, k, exclude=None, folder=None, boost=None, only=None, kind='photo', year=None):
+    def _top(self, model, q, k, exclude=None, folder=None, boost=None, only=None, kind='photo', year=None, hub=None):
         ids, Mx = self.matrix(model)
         if not len(ids): return []
         q = q.astype(np.float32); S = np.empty(len(ids), dtype=np.float32)
         for i in range(0, len(ids), 50000): S[i:i + 50000] = Mx[i:i + 50000].astype(np.float32) @ q
+        if hub is not None:                                                    # V0.8.19 扣掉「跟什麼都像」的部分（每次打字都冒出來的那幾支）
+            HC = self.__dict__.setdefault('_hubc', {}); hk = (model, len(ids), int(ids[-1]) if len(ids) else 0)
+            if HC.get(model, (None,))[0] != hk:
+                H = np.empty(len(ids), dtype=np.float32); g = hub.astype(np.float32)
+                for i in range(0, len(ids), 50000): H[i:i + 50000] = Mx[i:i + 50000].astype(np.float32) @ g
+                HC[model] = (hk, H)
+            S -= 0.7 * HC[model][1]
         why = self._boost(ids, S, boost) if boost else {}
         ok_ = S > -5; self.last_med = float(np.median(S[ok_])) if ok_.any() else 0.0           # V0.7.25「至少多像」用：大部分照片的分數
         if exclude is not None: S[ids == exclude] = -9
@@ -691,7 +701,14 @@ class Worker:
                 tq = time.time(); q = mod.embed_text(r.get('text') or '', bool(r.get('raw')), r.get('prefix'))
                 if r.get('neg'): q = l2((q - 0.5 * mod.embed_text(r['neg']))[None])[0]
             only = {x[0] for x in self.db.q('SELECT DISTINCT img FROM face WHERE person=?', (int(r['pid']),))} if r.get('pid') else None
-            res[m] = {'rows': self._top(m, q, k, ex, r.get('folder'), r.get('boost'), only, r.get('kind') or 'photo', r.get('year')), 'n': int(len(self.matrix(m)[0])), 'provider': getattr(mod, 'provider', ''), 'med': round(getattr(self, 'last_med', 0.0), 4)}
+            hub = None
+            if r.get('text') and (r.get('kind') or 'photo') != 'photo':          # V0.8.19 有些畫面（暗、糊、字多）跟什麼字都像 → 先算它「跟一般的字有多像」再扣掉
+                try:
+                    HQ = self.__dict__.setdefault('_hubq', {})
+                    if m not in HQ: HQ[m] = l2(np.mean([mod.embed_text(w) for w in HUBW], axis=0)[None])[0]
+                    hub = HQ[m]
+                except Exception: hub = None
+            res[m] = {'rows': self._top(m, q, k, ex, r.get('folder'), r.get('boost'), only, r.get('kind') or 'photo', r.get('year'), hub=hub), 'n': int(len(self.matrix(m)[0])), 'provider': getattr(mod, 'provider', ''), 'med': round(getattr(self, 'last_med', 0.0), 4)}
         return {'res': res, 'ms': round((time.time() - t0) * 1000)}
 
     def op_bench(self, r):
