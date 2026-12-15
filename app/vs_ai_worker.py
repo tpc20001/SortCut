@@ -553,6 +553,10 @@ class Worker:
             D = self.vmask()
             mk = np.isin(ids, D) if len(D) else np.zeros(len(ids), bool)
             S[mk if kind == 'photo' else ~mk] = -9
+        if folder:                                                             # V0.8.10 只在這個資料夾：影片看「影片本身」在哪（畫面存在 Data\\ai\\vframes），先篩再排
+            f_ = os.path.normpath(folder).rstrip('\\/')
+            keep = np.array([r[0] for r in self.db.q('SELECT id FROM img WHERE COALESCE(vid, path) LIKE ? OR COALESCE(vid, path) LIKE ?', (f_ + '\\%', f_ + '/%'))], dtype=np.int64)
+            S[~np.isin(ids, keep)] = -9
         k2 = min(len(ids), k * (6 if folder or kind != 'photo' else 1)); top = np.argpartition(-S, k2 - 1)[:k2]; top = top[np.argsort(-S[top])]
         out_ = []; qm = ','.join('?' * len(top))
         P = {r[0]: (r[1], r[2], r[3], r[4], r[5]) for r in self.db.q(f'SELECT id, path, w, h, vid, vt FROM img WHERE id IN ({qm})', [int(ids[t]) for t in top])} if len(top) <= 900 else {}
@@ -564,7 +568,7 @@ class Worker:
         for t in top:
             i = int(ids[t]); p = P.get(i)
             if not p or S[t] <= -5: continue
-            if fn and not os.path.normcase(p[0]).startswith(fn): continue
+            if fn and not os.path.normcase(p[3] or p[0]).startswith(fn): continue
             if p[3]:                                                            # 影片：同一部只列最像的那一格
                 if p[3] in seen: continue
                 seen.add(p[3])
