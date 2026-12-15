@@ -443,7 +443,14 @@ def _fst(E):
 def folder_status(E):
     """V0.8.02 這次選的資料夾：影片幾支、畫面已經抽好幾支（＝建過索引的會直接沿用）."""
     V = folder_videos(E); d = vfr_dir(E); ok = sum(1 for v in V if (lambda k: k and (d / k / '.ok').exists())(_vkey(v)))
-    return {'videos': len(V), 'ready': ok}
+    o = {'videos': len(V), 'ready': ok}
+    try:                                                                         # V0.8.09 真的進了索引（找得到）的有幾支
+        W = worker(E)
+        if W.alive():
+            r = W.call('dirs', timeout=20, folder='', kind='video', roots=E.cfg.get('ai_folders') or [])
+            if r.get('dirs') is not None: o['idx'] = sum(int(x.get('n') or 0) for x in r['dirs'])
+    except Exception: pass
+    return o
 
 
 def _extract(E, vp, d):
@@ -503,7 +510,11 @@ def index_videos(E, models_=None):
                 it = video_items(E) + folder_items(E)                           # ② 交給 AI（以前建過的不會重算）
                 if not it: G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': '這些資料夾裡沒有影片'}; return
                 G['ev'].pop('index', None)
-                worker(E).call('index', timeout=60, folders=[], models=M, items=it)
+                for _w in range(720):                                           # V0.8.09 照片索引／別的還在跑 → 等它跑完再交（以前會直接當成做好了）
+                    r = worker(E).call('index', timeout=60, folders=[], models=M, items=it)
+                    if r.get('ok') is not False or '已經在' not in str(r.get('message') or '') or G.get('vstop'): break
+                    G['ev']['index'] = dict(G['ev'].get('index') or {}, msg='🎞 影片畫面好了，等前一個索引做完就接著建…')
+                    time.sleep(5)
                 time.sleep(3)
                 while (G['ev'].get('index') or {}).get('run'): time.sleep(2)
                 ok = min(len(need), s0 + B)
