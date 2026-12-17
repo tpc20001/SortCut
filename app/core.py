@@ -44,6 +44,7 @@ DEL_DIR = 'DELETE'                                                              
 ARCH2 = {'cut': '初剪', 'fav': '收藏', 'trash': '待刪', 'orig': '原檔備份'}
 SKIP_DIRS = {'$recycle.bin', 'system volume information', 'recycler', 'found.000', '$windows.~bt', '$windows.~ws', 'windows', 'program files',
              'program files (x86)', 'programdata', 'appdata', '$sysreset', 'msocache', 'videosift_data', ARCH_BASE.lower()} | {v.lower() for v in ARCH.values()}
+SKIP_DIRS |= {'_冗餘檔案'}   # V0.8.30 TikLive 的冗餘檔案區（TikLive 自己管）：SortCut 不收、不搬
 SKIP_DIRS |= {'_filecompare_待確認', '_filecompare_轉檔後隔離區', '_filecompare_修復結果', 'filecompare_問題影片'}   # V0.5.36 整理（FileCompare）的隔離區／修復結果／問題影片：不收進影片庫（不重做預覽圖、不重複）
 IS_WIN = os.name == 'nt'
 NO_WINDOW = 0x08000000 if IS_WIN else 0
