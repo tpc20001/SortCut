@@ -52,17 +52,21 @@ CREATE TABLE IF NOT EXISTS t.fth(face INTEGER PRIMARY KEY, jpg BLOB);
         except Exception: pass
         c.commit()
 
-    def q(self, sql, a=()):
-        with self.lock: return self.c.execute(sql, a).fetchall()
+    def _try(self, fn):                                                         # V0.8.26 資料庫被別的程式鎖住：等一下再試（最多約 3 分鐘），不要整個建索引失敗
+        for k in range(6):
+            try:
+                with self.lock: return fn()
+            except sqlite3.OperationalError as ex:
+                if 'locked' not in str(ex) or k == 5: raise
+                time.sleep(5 + k * 5)
 
-    def x(self, sql, a=()):
-        with self.lock: cur = self.c.execute(sql, a); return cur
+    def q(self, sql, a=()): return self._try(lambda: self.c.execute(sql, a).fetchall())
 
-    def many(self, sql, rows):
-        with self.lock: self.c.executemany(sql, rows)
+    def x(self, sql, a=()): return self._try(lambda: self.c.execute(sql, a))
 
-    def commit(self):
-        with self.lock: self.c.commit()
+    def many(self, sql, rows): return self._try(lambda: self.c.executemany(sql, rows))
+
+    def commit(self): return self._try(lambda: self.c.commit())
 
 
 # ------------------------------------------------------------------ 圖片

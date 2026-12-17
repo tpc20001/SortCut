@@ -272,6 +272,24 @@ def set_models(E, names):
 
 
 # ------------------------------------------------------------------ ③ 工人
+def _kill_old_worker(E):
+    """V0.8.26 記下來的上一個工人如果還活著（而且是 python）就關掉；同一時間只能有一個工人寫索引."""
+    try:
+        f = adir(E) / 'worker.pid'
+        if not f.exists() or os.name != 'nt': return
+        pid = int(f.read_text().strip() or 0)
+        if not pid or pid == os.getpid(): return
+        G = _G(E)
+        for w in [G.get('w')]:
+            if w is not None and getattr(w, 'p', None) is not None and w.p.pid == pid and w.p.poll() is None: return   # 是現在這個（還活著的）工人
+        r = subprocess.run(['tasklist', '/FI', f'PID eq {pid}', '/FO', 'CSV', '/NH'], capture_output=True, timeout=15, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+        out = r.stdout.decode('mbcs', 'ignore').lower()
+        if f'"{pid}"' in out and 'python' in out:
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(pid)], capture_output=True, timeout=15, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+            E.log.w(f'🧠 關掉上次留下來的 AI 工人（PID {pid}，它還在寫索引資料庫）'); time.sleep(2)
+    except Exception: pass
+
+
 class Worker:
     def __init__(self, E):
         self.E = E; self.p = None; self.n = 0; self.wait = {}; self.lock = threading.Lock(); self.ready = threading.Event(); self.info = {}; self.err = ''
@@ -287,7 +305,10 @@ class Worker:
         env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1'); env.pop('PYTHONPATH', None); env.pop('PYTHONHOME', None)
         self.ready.clear(); self.err = ''
         logf = open(adir(E) / 'worker.log', 'a', encoding='utf-8', errors='replace')
+        _kill_old_worker(E)                                                     # V0.8.26 上次沒關乾淨的 AI 工人（程式被強制關掉時會留著繼續寫資料庫）→ 先關掉，不然「database is locked」
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=logf, text=True, encoding='utf-8', errors='replace', env=env, creationflags=NO_WINDOW | LOWPRI, bufsize=1)
+        try: (adir(E) / 'worker.pid').write_text(str(self.p.pid))
+        except Exception: pass
         threading.Thread(target=self._read, args=(self.p,), name='AiRead', daemon=True).start()
         if not self.ready.wait(120): self.err = self.err or 'AI 工人沒有回應（看 Data\\ai\\worker.log）'; return False
         return not self.err
