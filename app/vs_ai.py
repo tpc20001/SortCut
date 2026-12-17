@@ -40,7 +40,22 @@ def _G(E):
         if G.get('w') is not None: G['w'].E = E
     if G is None:
         G = E.__dict__['_aiG'] = {'lock': threading.RLock(), 'inst': {'run': False, 'msg': ''}, 'dl': {}, 'ev': {}, 'w': None, 'bench': None}
+    if G.get('vprep') and G.get('vcode') != CODE_T and not G.get('vupg'):      # V0.8.31 熱更新時影片還在建：舊的那條停掉，換新程式接著做（不用自己按停再按建）
+        G['vupg'] = True; G['vstop'] = True
+
+        def _re():
+            try:
+                for _ in range(600):
+                    if not G.get('vprep'): break
+                    time.sleep(1)
+                G['vstop'] = False; index_videos(E)
+            except Exception: pass
+            finally: G['vupg'] = False
+        threading.Thread(target=_re, name='AiVidUpg', daemon=True).start()
     return G
+
+
+CODE_T = time.time()
 
 
 def adir(E):
@@ -572,7 +587,7 @@ def index_videos(E, models_=None):
     G = _G(E)
     if G.get('vprep'): return {'ok': False, 'message': '影片畫面還在準備中'}
     d0 = vfr_dir(E); V = []; need = []
-    G['vprep'] = True; G['vstop'] = False
+    G['vprep'] = True; G['vstop'] = False; G['vcode'] = CODE_T
 
     def go():
         """V0.8.27 邊掃邊做：照資料夾順序，每 20 支抽好畫面就建索引（做好的馬上找得到），不用等幾萬支全部掃完.
