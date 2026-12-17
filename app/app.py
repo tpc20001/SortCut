@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.8.24'
+APP_VERSION = '0.8.25'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -9467,6 +9467,19 @@ class Main(QMainWindow):
         self.ubar_l = shrinkable(QLabel(''), True); self.ubar_l.setTextFormat(Qt.RichText); self.ubar_l.setMaximumHeight(46); ub.addWidget(self.ubar_l, 1);   # V0.7.32 更新說明太長：換行、最多兩行，不再把視窗撐寬（滑過去看全部）
         self.ubar_go = QPushButton('⚡ 立即熱更新'); self.ubar_no = QPushButton('稍後'); ub.addWidget(self.ubar_go); ub.addWidget(self.ubar_no)
         v.insertWidget(0, self.ubar); self.ubar.hide(); self._ubar_path = ''
+        try:                                                                    # V0.8.25 剛開程式：背景工作先等 2 分鐘，上面一條告訴你要開始做哪些（可以現在開始、或全部先暫停）
+            self.bbar = QFrame(); self.bbar.setStyleSheet('QFrame{background:#2b2410;border-bottom:1px solid #ffc94d}'); bb = QHBoxLayout(self.bbar); bb.setContentsMargins(10, 4, 10, 4)
+            self.bbar_l = QLabel(''); self.bbar_l.setWordWrap(True); bb.addWidget(self.bbar_l, 1)
+            b1 = QPushButton('▶ 現在開始'); b2 = QPushButton('⏸ 全部先暫停'); bb.addWidget(b1); bb.addWidget(b2); v.insertWidget(0, self.bbar)
+            b1.clicked.connect(lambda: (setattr(ENG, 'boot_go', True), self.bbar.hide()))
+            b2.clicked.connect(lambda: (setattr(ENG, 'boot_go', True), ENG.bg_all(True), self.bbar.hide(), self.msg('⏸ 背景工作全部先暫停（後台按「全部繼續」恢復）', 8000)))
+
+            def _bt():
+                L = ENG.boot_left() if hasattr(ENG, 'boot_left') else 0
+                if not L: self.bbar.hide(); self.bbt.stop(); return
+                self.bbar_l.setText(f'⏳ 剛開程式：{L} 秒後才開始背景工作（' + '、'.join(getattr(ENG, 'BOOT_WHAT', [])) + '）'); self.bbar.show()
+            self.bbt = QTimer(self); self.bbt.timeout.connect(_bt); self.bbt.start(1000); _bt()
+        except Exception: ENG.log.err('開程式等待列')
         self.ubar_go.clicked.connect(self._ubar_apply); self.ubar_no.clicked.connect(self._ubar_later)
         self.ut = QTimer(self); self.ut.timeout.connect(self._watch_update); self.ut.start(5000)
         self._cloud = None; self._cloud_busy = False                              # V0.6.01 ☁ GitHub 雲端更新：開程式 1 分鐘後看一次，之後每 6 小時

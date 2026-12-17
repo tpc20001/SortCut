@@ -922,8 +922,25 @@ class Engine:
         L = [k for k in (self.cfg.get('bg_prio') or []) if k in dict((x[0], 1) for x in self.BG_KINDS)]
         return L + [k for k, _i, _n in self.BG_KINDS if k not in L]
 
+    def boot_left(self):
+        """V0.8.25 開程式後還要等幾秒才開始背景工作（0＝已經開始）."""
+        try:
+            if getattr(self, 'boot_go', True): return 0
+            w = int(self.cfg.get('boot_wait') if self.cfg.get('boot_wait') is not None else 120)
+            left = w - (time.time() - getattr(self, 't_boot', 0))
+            if left <= 0: self.boot_go = True; return 0
+            return int(left)
+        except Exception: return 0
+
+    BOOT_WHAT = ['🖼 預覽圖', '🔍 讀影片資訊', '🔁 轉檔', '📦 搬檔', '💃 跳舞精華（有新影片會自己開始）', '🤝 當幫手／🔵 轉 480p 給幫手', '🧠 AI 大腦（每天自動更新照片索引）']
+
+    def boot_view(self):
+        L = self.boot_left()
+        return {'left': L, 'what': self.BOOT_WHAT, 'wait': int(self.cfg.get('boot_wait') if self.cfg.get('boot_wait') is not None else 120)} if L else None
+
     def bg_hold(self, kind):
         """這一項現在不要開新的工作：你按了暫停，或電腦太忙自動讓路，或不在你設定的時段（🧪 V0.2.31）."""
+        if self.boot_left() > 0: return True                                    # V0.8.25 剛開程式先等（或按「現在開始」）
         if bool(self.bg_pause.get(kind)) or kind in self.bg_auto or bool(self.bg_sched_hold(kind)): return True
         if _mf_active(): return True                                            # V0.6.08 🛟 主程式優先：畫面／手機卡了，背景先不開新的
         try:
@@ -1164,7 +1181,7 @@ class Engine:
                       'last': self.bg_last.get(k, ''), 'done': d, 'total': tot, 'pct': round(d * 100 / tot, 1) if tot else None,
                       'ramp': (self.bg_cap(k, 99) if self.bg_ramp.get(k) else None), 'slow': self.bg_slow.get(k)})
         G = self.bg_gov
-        return {'kinds': L, 'cpu': round(float(self.perf.cpu or 0), 1), 'guard': (self.cfg.get('cpu_guard') is not False), 'cpu_max': int(self.cfg.get('cpu_max') or 90),
+        return {'kinds': L, 'boot': self.boot_view(), 'cpu': round(float(self.perf.cpu or 0), 1), 'guard': (self.cfg.get('cpu_guard') is not False), 'cpu_max': int(self.cfg.get('cpu_max') or 90),
                 'ramp_sec': int(self.cfg.get('bg_ramp_sec') if self.cfg.get('bg_ramp_sec') is not None else 20), 'mf': _mf_view(),
                 'log': [f'{time.strftime("%H:%M:%S", time.localtime(t))} {m}' for t, m in list(G['log'])[-30:]][::-1]}
 
@@ -1173,6 +1190,7 @@ class Engine:
     def start(self):
         if self.started: return
         self.started = True; old = self.prev
+        self.t_boot = time.time(); self.boot_go = bool(old)                     # V0.8.25 剛開程式：背景工作先等 2 分鐘（畫面先順；熱更新接手的不用等）
         try:                                                                    # V0.5.71 🤝 讓路給 TikLive（右上角 Lv 1～10）；熱更新：舊的先停、暫停中的 FFmpeg 放開
             import vs_yield; vs_yield.start(self, self.version)
         except Exception: self.log.err('🤝 讓路給 TikLive')

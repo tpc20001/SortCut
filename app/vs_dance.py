@@ -407,15 +407,15 @@ def gpu_work(E):
     X = SY.get('now') or sys_now(E) or {}; W = []; J = S['job']
     if J.get('run'):
         left = sum(1 for p in _list_cached(E) if not _has_res(E, p)) if _cfg(E).get('src') else 0
-        W.append({'k': '💃 跳舞精華 AI', 'on': 'GPU', 'pct': round(J.get('pct') or 0), 'left': left, 'share': ai_cap(E), 'state': '⏳ 等 AI 大腦' if TURN.get('wait') else ('⏸ 喘口氣' if J.get('paused') else '算中')})
+        W.append({'c': 'dance', 'k': '💃 跳舞精華 AI', 'on': 'GPU', 'pct': round(J.get('pct') or 0), 'left': left, 'share': ai_cap(E), 'state': '⏳ 等 AI 大腦' if TURN.get('wait') else ('⏸ 喘口氣' if J.get('paused') else '算中')})
     if HS.get('run'):
-        W.append({'k': '🤝 幫主電腦算跳舞', 'on': 'GPU', 'pct': (HS.get('sc') or {}).get('pct', 0), 'n': (HS.get('sc') or {}).get('n', 0), 'left': HS.get('wait', 0), 'share': ai_cap(E), 'state': '算中' if (HS.get('sc') or {}).get('on') else '等影片'})
-    if PXJ or PX: W.append({'k': '🔵 轉 480p 給幫手', 'on': 'GPU 編碼／解碼', 'pct': round(sum(x.get('pct', 0) for x in PXJ.values()) / len(PXJ)) if PXJ else 0, 'n': len(PXJ), 'left': len(PX), 'state': f'同時 {len(PXJ)} 支' if PXJ else '轉夠了，等幫手拿'})
+        W.append({'c': 'helper', 'k': '🤝 幫主電腦算跳舞', 'on': 'GPU', 'pct': (HS.get('sc') or {}).get('pct', 0), 'n': (HS.get('sc') or {}).get('n', 0), 'left': HS.get('wait', 0), 'share': ai_cap(E), 'state': '算中' if (HS.get('sc') or {}).get('on') else '等影片'})
+    if PXJ or PX: W.append({'c': 'px', 'k': '🔵 轉 480p 給幫手', 'on': 'GPU 編碼／解碼', 'pct': round(sum(x.get('pct', 0) for x in PXJ.values()) / len(PXJ)) if PXJ else 0, 'n': len(PXJ), 'left': len(PX), 'state': f'同時 {len(PXJ)} 支' if PXJ else '轉夠了，等幫手拿'})
     B = _brain()
-    if B: W.append({'k': '🧠 AI 大腦 ' + ('建索引' if B['k'] == 'index' else '找臉'), 'on': 'GPU', 'pct': round(B['done'] * 100 / B['total']) if B['total'] else 0, 'left': max(0, B['total'] - B['done']), 'state': ('⏸ ' + B['hold']) if B.get('hold') else '算中'})
+    if B: W.append({'c': 'brain', 'k': '🧠 AI 大腦 ' + ('建索引' if B['k'] == 'index' else '找臉'), 'on': 'GPU', 'pct': round(B['done'] * 100 / B['total']) if B['total'] else 0, 'left': max(0, B['total'] - B['done']), 'state': ('⏸ ' + B['hold']) if B.get('hold') else '算中'})
     try:
-        if getattr(E, 'cv_active', None): W.append({'k': '🎞 SortCut 轉檔', 'on': 'GPU 編碼', 'n': len(E.cv_active), 'state': '轉檔中'})
-        if getattr(E, 'th_active', None): W.append({'k': '🖼 SortCut 預覽圖', 'on': 'CPU＋解碼', 'n': len(E.th_active), 'state': '做預覽圖'})
+        if getattr(E, 'cv_active', None): W.append({'c': 'conv', 'k': '🎞 SortCut 轉檔', 'on': 'GPU 編碼', 'n': len(E.cv_active), 'state': '轉檔中'})
+        if getattr(E, 'th_active', None): W.append({'c': 'thumb', 'k': '🖼 SortCut 預覽圖', 'on': 'CPU＋解碼', 'n': len(E.th_active), 'state': '做預覽圖'})
     except Exception: pass
     tl = SBS.get('tl') or {}
     if tl.get('want') and time.time() - float(tl.get('t') or 0) <= 60: W.append({'k': '🟣 TikLive', 'on': 'GPU／CPU', 'state': '、'.join(tl.get('kinds') or []) or '忙', 'share': tl.get('use')})
@@ -1533,6 +1533,9 @@ def kick(E):
     except Exception: pass
     """程式開著每幾分鐘叫一次：設定好了、AI 裝好了、有還沒看的 → 自己開始（使用者要的：全自動）."""
     c = _cfg(E)
+    try:
+        if E.boot_left() > 0: return                                            # V0.8.25 剛開程式：先等 2 分鐘（或按「現在開始」）
+    except Exception: pass
     if _hcfg(E)['on'] and not HS['run']: helper_start(E)                       # 這台是幫手電腦
     if not c.get('auto') or not c['src'] or not c['out'] or S['job']['run'] or S['inst']['run']: return
     if not exe(E): install(E, True); return
@@ -1643,3 +1646,20 @@ def modes_api(E, op='view', **kw):
     if op == 'add': mode_add(E, kw.get('m') or '其他', kw.get('t'), kw.get('note') or '')
     elif op == 'del': mode_del(E, kw.get('t') or 0)
     return dict(mode_view(E), ok=True)
+
+
+def work_ctl(E, c, a='stop'):
+    """V0.8.25 後台懸浮窗：每一件正在用顯示卡／CPU 的事都能直接停."""
+    import vs_ai as A
+    if c in ('dance', 'all'): S['job']['stop'] = True
+    if c in ('helper', 'all'): helper_setup(E, on=False)
+    if c in ('px', 'all'):
+        c_ = _cfg(E); c_['pxcap'] = 0; E.cfg.set('dance', c_)
+    if c in ('brain', 'all'):
+        try: A.index_stop(E); A.faces_stop(E)
+        except Exception: pass
+    if c in ('conv', 'thumb'): E.bg_set_pause(c, True, '後台')
+    if c == 'all': E.bg_all(True)
+    return {'ok': True, 'message': {'dance': '💃 跳舞精華停了（要再開：跳舞頁按開始）', 'helper': '🤝 這台先不當幫手了（幫手小視窗按「開始幫忙」恢復）',
+                                    'px': '🔵 不再轉 480p 給幫手（跳舞頁效能那條拉回來就恢復）', 'brain': '🧠 AI 大腦停了', 'conv': '轉檔暫停', 'thumb': '預覽圖暫停',
+                                    'all': '⏸ 全部停了：背景工作暫停、跳舞停、AI 大腦停、不當幫手、不轉 480p'}.get(c, '好')}

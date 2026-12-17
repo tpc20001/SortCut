@@ -1246,6 +1246,10 @@ class WebServer:
             if rs is not None: E.cfg.set('bg_ramp_sec', rs)
             if 'mf' in d: E.cfg.set('main_first', d['mf'] is True or str(d['mf']).lower() in ('1', 'true', 'on'))   # V0.6.08 🛟 主程式優先
             if d.get('mf_lag'): E.cfg.set('mf_lag_ms', max(150, min(3000, int(d['mf_lag']))))
+        if a == 'boot_go': E.boot_go = True; return jresp({'ok': True, 'ctl': E.bg_view(), 'message': '▶ 背景工作現在開始'})   # V0.8.25 開程式先等 2 分鐘：現在就開始
+        if a == 'boot_pause': E.boot_go = True; E.bg_all(True); return jresp({'ok': True, 'ctl': E.bg_view(), 'message': '⏸ 背景工作全部先暫停（後台按「全部繼續」恢復）'})
+        if a == 'work':                                                          # V0.8.25 懸浮窗：停掉某一件（跳舞／幫手／480p／AI 大腦／轉檔／預覽圖／全部）
+            import vs_dance as DN; r_ = DN.work_ctl(E, str(d.get('c') or d.get('k') or '')); r_['ctl'] = E.bg_view(); return jresp(r_)
         if a == 'pause': E.bg_set_pause(k, True, '手機')
         elif a == 'resume': E.bg_set_pause(k, False, '手機')
         elif a == 'stop': E.bg_stop_now(k)
