@@ -1,5 +1,5 @@
 """🧠 AI 找照片：電腦版畫面（V0.7.18）. 做事都在 vs_ai（手機同一套）."""
-import os, threading
+import os, threading, time
 
 from PySide6.QtCore import Qt, QTimer, QSize, Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
@@ -16,7 +16,8 @@ def _fb(b):
 
 
 class AiPage(QWidget):
-    done = Signal(object, object)                                                  # 背景做完 → 回到畫面
+    done = Signal(object, object)
+    gotS = Signal(object)                                                          # V0.8.24 讀狀態改在背景（以前每秒在畫面那條線讀，影片多時整個程式「沒有回應」）                                                  # 背景做完 → 回到畫面
 
     def __init__(self, win, eng):
         super().__init__(); self.win = win; self.E = eng; self.res = {}; self.busy = False; self.lastq = ''
@@ -175,8 +176,19 @@ class AiPage(QWidget):
     # ------------------------------------------------------------ 畫面
     def refresh(self, force=False):
         if not force and not self.isVisible(): return
-        try: S = A.state(self.E)
-        except Exception as ex: self.l_inst.setText(f'讀不到狀態：{ex}'); return
+        if getattr(self, '_sbusy', False) and time.time() - getattr(self, '_st0', 0) < 60: return
+        if not getattr(self, '_gconn', False): self._gconn = True; self.gotS.connect(self._applyS)
+        self._sbusy = True; self._st0 = time.time()
+
+        def job():
+            try: S = A.state(self.E)
+            except Exception as ex: S = {'_err': str(ex)}
+            self.gotS.emit(S)
+        threading.Thread(target=job, name='AiState', daemon=True).start()
+
+    def _applyS(self, S):
+        self._sbusy = False
+        if not S or S.get('_err'): self.l_inst.setText(f"讀不到狀態：{(S or {}).get('_err', '')}"); return
         I = S['inst']
         if I.get('run'): self.l_inst.setText('⏳ ' + str(I.get('msg') or '')); self.b_inst.setEnabled(False)
         elif S['installed']: self.l_inst.setText('✅ AI 元件裝好了' + (f"（{I.get('providers')}）" if I.get('providers') else '') + (f"<br>🎮 {S['gpu']['name']}：{S['gpu']['tip']}" if (S.get('gpu') or {}).get('name') else '') + (f"　<span style='color:#e5484d'>{S['werr']}</span>" if S.get('werr') else '')); self.b_inst.setText('重裝／更新'); self.b_inst.setEnabled(True)

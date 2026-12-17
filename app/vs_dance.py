@@ -1428,7 +1428,9 @@ def _cjk(t): return sum(1 for ch in t if ord(ch) > 0x2E80) * 2 >= len(t)
 def who_merge(names):
     """V0.8.07 同一個主播被拆成很多個：有一段時期檔名是「名字＋當天標題＋日期」→ 前面大致一樣就當同一個.
     規則：短的名字是長的開頭（中間接符號或空白）就併；或兩個開頭一樣的字夠多（中文 ≥4 字、英文 ≥6 字）就併成那段共同開頭."""
-    U = sorted({n for n in names if n}, key=len); M = {}
+    U = sorted({n for n in names if n}, key=len); ck = hash(tuple(U)); C_ = S.setdefault('wm', {})   # V0.8.24 名字一樣就用上次算好的（每 2 秒畫面都會問）
+    if C_.get('k') == ck: return C_['v']
+    M = {}
     for n in U:
         best = None
         for c in set(M.values()):
@@ -1445,6 +1447,7 @@ def who_merge(names):
         c = M[n]
         while M.get(c, c) != c: c = M[c]
         M[n] = c
+    C_['k'] = ck; C_['v'] = M
     return M
 
 
