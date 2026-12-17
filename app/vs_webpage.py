@@ -1595,8 +1595,33 @@ async function tPortal(){const tb=$('#tb');let T=null;   // V0.7.42 📱 其他�
 async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(+n||0).toLocaleString();   // V0.7.47 💃 跳舞精華：螢幕錄影 → AI 找跳舞 → 剪成只剩跳舞
   const post=async x=>{const r=await api('/api/dance',x);if(r&&r.message)toast(r.message);return r};const F=p=>U('/api/dance',{a:'f',p});const AV=r=>U('/api/dance',{a:'av',p:r.out,v:r.oz||0});   // V0.7.98 頭像用存好的小圖（不再每次載影片）
   const sec=s=>{s=Math.round(+s||0);return s>=3600?`${Math.floor(s/3600)}:${String(Math.floor(s%3600/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`:`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
-  tb.innerHTML=`<div id="dnTop"></div><div id="dnJob"></div><div id="dnHelp"></div><div id="dnL"></div>`;let hsig='';
-  async function draw(){ST=await api('/api/dance',undefined,{quiet:1}).catch(()=>null);if(!ST||!$('#dnTop'))return false;const c=ST.cfg,I=ST.inst,J=ST.job,Sm=ST.sum;
+  tb.innerHTML=`<div id="dnTop"></div><div id="dnJob"></div><div id="dnMode"></div><div id="dnHelp"></div><div id="dnL"></div>`;let hsig='';
+  let mdT=0,mdOpen=LS.get('dnMdO',false),jvOpen=false;   // V0.8.22 🧪 4080 各模式測試＋每支的經過
+  async function mdDraw(force){const el=$('#dnMode');if(!el)return;if(!force&&(Date.now()-mdT<20000||el.contains(document.activeElement)))return;mdT=Date.now();
+    const M=await api('/api/dance?a=modes',undefined,{quiet:1}).catch(()=>null);if(!M||!$('#dnMode'))return;const R=M.rows||[];const hm=d=>{const x=new Date(d*1000);return String(x.getHours()).padStart(2,'0')+':'+String(x.getMinutes()).padStart(2,'0')};
+    const v=(x,u)=>x==null?'—':x+(u||'');const now=new Date(),nv=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+    const best=R.filter(r=>r.n>=3).sort((a,b)=>b.vhph-a.vhph)[0];
+    el.innerHTML=`<details ${mdOpen?'open':''} id="mdD" style="border:1px solid var(--vline);border-radius:10px;margin:6px 0;padding:8px"><summary><b>🧪 4080 模式測試</b> <span class="mu">${R.length?`${R.length} 段・現在：${esc((R[R.length-1]||{}).m||'')}`:'還沒記（切模式時按「＋」記一下）'}</span></summary>
+      ${M.ok===false?`<div class="mu">⚠ ${esc(M.message||'')}</div>`:''}
+      <div class="row" style="flex-wrap:wrap;gap:6px;margin:8px 0"><select id="mdM">${(M.modes||[]).map(m=>`<option>${esc(m)}</option>`).join('')}</select><input id="mdT" type="time" value="${nv}" style="width:110px"><input id="mdN" placeholder="備註（例如 風扇最大）" style="flex:1;min-width:120px"><button class="pill acc" data-mdadd>＋ 從這時間開始是這個模式</button></div>
+      <div class="mu" style="font-size:12px;margin-bottom:6px">切換 ROG 模式後按一下就好；每段算到下一段開始（最後一段算到現在）。只算 4080 那邊做完的。</div>
+      ${R.length?`<div style="overflow:auto"><table style="font-size:12.5px;white-space:nowrap;border-collapse:collapse;width:100%"><tr class="mu"><td>模式</td><td>時間</td><td>做完</td><td>每小時</td><td>影片時數/時</td><td>速度</td><td>傳了</td><td>平均下載</td><td>平均 AI</td><td>3060 轉了</td><td>4080 顯示卡</td><td>顯示卡溫度</td><td>CPU</td><td></td></tr>
+      ${R.map(r=>`<tr style="border-top:1px solid var(--vline)${best&&best.t===r.t?';background:#45d48322':''}"><td><b>${esc(r.m)}</b>${r.note?`<br><small class="mu">${esc(r.note)}</small>`:''}</td><td>${hm(r.t)}–${r.live?'現在':hm(r.e)}<br><small class="mu">${sec(r.h*3600)}</small></td><td>${r.n} 支</td><td>${r.fph} 支</td><td>${r.vhph} 小時</td><td>${v(r.x,'×')}</td><td>${r.give} 支・${r.gb} GB</td><td>${v(r.dl,' 秒')}</td><td>${v(r.scan,' 秒')}</td><td>${r.px} 支${r.pxs!=null?`<br><small class="mu">每支 ${r.pxs} 秒</small>`:''}</td><td>${v(r.gpu,'%')}</td><td>${v(r.gt,'°C')}${r.gtmax!=null?`<br><small class="mu">最高 ${r.gtmax}°C</small>`:''}</td><td>${v(r.cpu,'%')}${r.ct!=null?`<br><small class="mu">${r.ct}°C</small>`:''}</td><td><button class="pill" data-mddel="${r.t}" style="height:24px;padding:0 6px">✕</button></td></tr>`).join('')}</table></div>
+      ${best?`<div style="margin-top:6px">🏆 目前最快：<b>${esc(best.m)}</b>（每小時看完 ${best.vhph} 小時影片、${best.fph} 支）</div>`:''}<div class="mu" style="font-size:12px">做完 3 支以上的段才比；綠底＝目前最快</div>`:''}
+    </details>
+    <details id="jvD" ${jvOpen?'open':''} style="border:1px solid var(--vline);border-radius:10px;margin:6px 0;padding:8px"><summary><b>📜 每支影片的經過</b> <span class="mu">從轉檔、傳送到 AI 看完，各花多久</span></summary><div id="jvL" class="mu">打開才載入</div></details>`;
+    $('#mdD').ontoggle=e=>{mdOpen=e.target.open;LS.set('dnMdO',mdOpen)};$('#jvD').ontoggle=e=>{jvOpen=e.target.open;if(jvOpen)jvDraw()};if(jvOpen)jvDraw();
+    el.onclick=async e=>{const b=e.target.closest('button');if(!b)return;
+      if(b.dataset.mdadd!==undefined){const [h,m]=($('#mdT').value||nv).split(':').map(Number),d=new Date();d.setHours(h||0,m||0,0,0);if(d-Date.now()>60000)d.setDate(d.getDate()-1);
+        await api('/api/dance',{a:'mode_add',m:$('#mdM').value,t:d.getTime()/1000,note:$('#mdN').value.trim()});toast('記下來了：'+$('#mdM').value+' 從 '+($('#mdT').value||nv));return mdDraw(true)}
+      if(b.dataset.mddel!==undefined){if(!confirm('刪掉這一段的紀錄？（影片本身不受影響）'))return;await api('/api/dance',{a:'mode_del',t:+b.dataset.mddel});return mdDraw(true)}}}
+  async function jvDraw(){const el=$('#jvL');if(!el)return;const r=await api('/api/dance?a=journey&n=80',undefined,{quiet:1}).catch(()=>null);if(!r||!$('#jvL'))return;const L=r.rows||[];
+    if(!L.length){el.innerHTML='還沒有（這版開始記，新做完的才會有；幫手那台要更新到 V0.8.22 才有下載／AI 時間）';return}
+    const hm=d=>{const x=new Date(d*1000);return (x.getMonth()+1)+'/'+x.getDate()+' '+String(x.getHours()).padStart(2,'0')+':'+String(x.getMinutes()).padStart(2,'0')};
+    el.innerHTML=L.map(o=>`<div style="border-top:1px solid var(--vline);padding:6px 0;color:var(--fg)"><div style="word-break:break-all"><b>${esc(o.n)}</b> <small class="mu">📁 ${esc(o.dir||'')}</small></div>
+      <small class="mu">${fmtB(o.z)}${o.pz?` → 480p ${fmtB(o.pz)}`:''}・影片 ${sec(o.dur||0)}・${esc(o.by||'')}${o.mode?`・模式 ${esc(o.mode)}`:''}・${hm(o.fin)} 完成${o.tot!=null?`・全程 ${sec(o.tot)}`:''}${o.segs?`・💃 ${o.segs} 段`:''}${o.err?`・⚠ ${esc(o.err)}`:''}${o.part?`・只用前 ${sec(o.part)}`:''}</small>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">${(o.st||[]).map((x,i)=>`<span class="pill" style="height:auto;padding:1px 7px;font-size:12px">${i+1}. ${esc(x[0])} ${sec(x[1])}</span>`).join('')}</div></div>`).join('')}
+  async function draw(){ST=await api('/api/dance',undefined,{quiet:1}).catch(()=>null);if(!ST||!$('#dnTop'))return false;mdDraw();const c=ST.cfg,I=ST.inst,J=ST.job,Sm=ST.sum;
     const s1=JSON.stringify([c,ST.installed,I.run]);if(s1!==sig){sig=s1;
       $('#dnTop').innerHTML=`<div class="row" style="justify-content:flex-end;margin:2px 0"><button class="pill acc" data-rv>👥 主播清單</button></div><div class="mu" style="font-size:12.5px;margin:4px 0">把影片（例如 IG 整理收好的「螢幕錄影」）交給 AI 看：找出<b>跳舞的段落</b>，剪下來接成一支「…_跳舞精華.mp4」。AI 跟 TikLive 用同一套（自己電腦跑、不上傳）。原檔不動。</div>
       <div style="border:1px solid var(--vline);border-radius:12px;padding:8px;margin:4px 0">

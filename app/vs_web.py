@@ -754,6 +754,8 @@ class WebServer:
                     if a_ > b_: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
                     code = 206
                 return Resp(code, b'', CT.get(Path(p).suffix.lower()) or 'video/mp4', {'Cache-Control': 'private, max-age=3600'}, file=(p, a_, b_, total))
+            if req.q('a') == 'modes': return jresp(DN.modes_api(E))             # V0.8.22 4080 各模式測試
+            if req.q('a') == 'journey': return jresp({'ok': True, 'rows': DN.journey_view(E, int(req.q('n', '60') or 60))})
             if req.q('a') == 'lite':                                            # V0.7.75 幫手電腦：手機打開也先顯示小視窗那些（不給檔名）
                 h_ = DN._hcfg(E); return jresp(dict(DN.lite_state(E), lite=bool(h_['on'] and h_['lite']), mk=str(E.pc_mark()) if hasattr(E, 'pc_mark') else '', col=E.pc_color() if hasattr(E, 'pc_color') else '', upmb=DN._cfg(E).get('upmb'), dlmb=DN._cfg(E).get('dlmb'), ver=str(self.version)))
             st = DN.state(E); c_ = self.__dict__.setdefault('_murl', {'t': 0, 'u': ''})
@@ -763,6 +765,8 @@ class WebServer:
                 except Exception: c_['u'] = ''
             st['murl'] = c_['u']; return jresp(st)
         d = req.json() or {}; a = d.get('a')
+        if a == 'mode_add': return jresp(DN.modes_api(E, 'add', m=d.get('m'), t=d.get('t'), note=d.get('note')))
+        if a == 'mode_del': return jresp(DN.modes_api(E, 'del', t=d.get('t')))
         if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), pxcap=d.get('pxcap'), upmb=d.get('upmb'), dlmb=d.get('dlmb'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto')))
         if a == 'install': return jresp(DN.install(E))
         if a == 'start': return jresp(DN.start(E))

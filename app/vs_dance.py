@@ -640,12 +640,139 @@ def claim(E, who):
             if _has_res(E, p): continue
             bn = os.path.basename(p)                                            # V0.7.72 保險：本機或任何幫手正在看的，不要再發給別人（同一支兩邊一起算）
             if (S['job'].get('run') and S['job'].get('cur') == bn and who != '本機') or any(k != who and v.get('cur') == bn and now - v.get('seen', 0) < LEASE for k, v in HL.items()): continue
-            Q[p] = {'who': who, 't': now}; RECENT.append(_who_key(p)); del RECENT[:-30]; return p
+            Q[p] = {'who': who, 't': now}; RECENT.append(_who_key(p)); del RECENT[:-30]; jr(p, claim=round(now, 1), **({} if who == RSV else {'give': round(now, 1), 'to': who})); return p
     return None
 
 
 def release(p):
     with S['lock']: Q.pop(p, None)
+
+
+# ---------------------------------------------------------------- V0.8.22 每支影片的經過（主電腦記）＋ 4080 各模式測試
+JR = S.setdefault('jr', {})                                                     # {原檔: {事件: 時間…}}
+
+
+def jr(p, **kw):
+    try:
+        d = JR.setdefault(p, {'n': os.path.basename(p)})
+        for k, v in kw.items():
+            if k.endswith('!') or k not in d: d[k.rstrip('!')] = v
+    except Exception: pass
+
+
+def jdir2(E):
+    d = Path(E.data) / 'dance' / '歷程'; d.mkdir(parents=True, exist_ok=True); return d
+
+
+def jr_write(E, p, R):
+    """看完一支 → 把它從頭到尾的經過寫一行（每月一個檔，也給畫面用）."""
+    try:
+        d = JR.pop(p, None) or {'n': os.path.basename(p)}; now = time.time()
+        hw = R.get('_hw') or {}
+        o = dict(d, p=p, fin=round(now, 1), by=R.get('_by', ''), dur=R.get('dur'), z=os.path.getsize(p) if os.path.exists(p) else 0,
+                 segs=len(R.get('_segs') or []), err=(R.get('_err') or '')[:120], part=R.get('_part'), dl=hw.get('dl'), hq=hw.get('q'), scan=hw.get('scan'),
+                 cut=round(now - d['got'], 1) if d.get('got') else None, mode=mode_at(E, now))
+        with open(jdir2(E) / f"{time.strftime('%Y-%m')}.jsonl", 'a', encoding='utf-8') as f: f.write(json.dumps(o, ensure_ascii=False) + '\n')
+        JRL.append(o); del JRL[:-3000]
+    except Exception: pass
+
+
+JRL = S.setdefault('jrl', [])
+HSY = S.setdefault('hsy', [])                                                   # 幫手（4080）每分鐘的溫度、使用率
+
+
+def jr_load(E, days=3):
+    if JRL and S.get('jrl_ok'): return JRL
+    out = []; t0 = time.time() - days * 86400
+    try:
+        for f in sorted(jdir2(E).glob('*.jsonl'))[-2:]:
+            for ln in f.read_text(encoding='utf-8', errors='replace').splitlines():
+                try:
+                    o = json.loads(ln)
+                    if o.get('fin', 0) >= t0: out.append(o)
+                except Exception: pass
+        f = jdir2(E) / '幫手狀態.jsonl'
+        if f.exists() and not HSY:
+            for ln in f.read_text(encoding='utf-8', errors='replace').splitlines()[-20000:]:
+                try:
+                    o = json.loads(ln)
+                    if o.get('t', 0) >= t0: HSY.append(o)
+                except Exception: pass
+    except Exception: pass
+    JRL[:0] = [o for o in out if o not in JRL]; S['jrl_ok'] = True; return JRL
+
+
+def hsy_add(E, who, X):
+    """幫手每次回報（約 15 秒）→ 每 60 秒存一筆溫度／使用率."""
+    try:
+        if not X: return
+        last = next((o for o in reversed(HSY[-20:]) if o.get('w') == who), None)
+        if last and time.time() - last['t'] < 60: return
+        o = {'t': round(time.time()), 'w': who, **{k: X.get(k) for k in ('cpu', 'ram', 'gpu', 'gt', 'ct', 'enc', 'dec', 'vram') if X.get(k) is not None}}
+        HSY.append(o); del HSY[:-20000]
+        with open(jdir2(E) / '幫手狀態.jsonl', 'a', encoding='utf-8') as f: f.write(json.dumps(o, ensure_ascii=False) + '\n')
+    except Exception: pass
+
+
+MODES = ['靜音', '效能', '增強（Turbo）', '手動', 'Windows 平衡', '其他']
+
+
+def mode_log(E): return list(E.cfg.get('dance_modes') or [])
+
+
+def mode_at(E, t):
+    m = ''
+    for x in mode_log(E):
+        if x['t'] <= t: m = x['m']
+    return m
+
+
+def mode_add(E, m, t=None, note=''):
+    L = mode_log(E); L.append({'t': float(t or time.time()), 'm': str(m)[:30], 'note': str(note)[:80]}); L.sort(key=lambda x: x['t']); E.cfg.set('dance_modes', L[-200:]); return L
+
+
+def mode_del(E, t):
+    L = [x for x in mode_log(E) if abs(x['t'] - float(t)) > 0.5]; E.cfg.set('dance_modes', L); return L
+
+
+def _avg(L):
+    L = [x for x in L if isinstance(x, (int, float))]
+    return round(sum(L) / len(L), 1) if L else None
+
+
+def mode_view(E):
+    """每一段模式：做了幾支、每小時幾支、影片時數、傳了多少、下載／AI 平均幾秒、3060 轉了幾支、4080 平均溫度使用率."""
+    L = mode_log(E); R = jr_load(E); now = time.time(); out = []; host = os.environ.get('COMPUTERNAME') or '本機'
+    for i, x in enumerate(L):
+        a = x['t']; b = L[i + 1]['t'] if i + 1 < len(L) else now; hrs = max(1e-6, (b - a) / 3600)
+        X = [o for o in R if a <= o.get('fin', 0) < b and o.get('by') and o.get('by') != host and not o.get('err')]
+        P = [o for o in R if a <= (o.get('px1') or 0) < b]
+        G = [o for o in R if a <= (o.get('give') or 0) < b]
+        Y = [o for o in HSY if a <= o['t'] < b]
+        sd = sum(o.get('dur') or 0 for o in X); ss = sum(o.get('scan') or 0 for o in X)
+        out.append({'t': a, 'e': b, 'live': i + 1 == len(L), 'm': x['m'], 'note': x.get('note', ''), 'h': round(hrs, 2), 'n': len(X), 'fph': round(len(X) / hrs, 1),
+                    'vh': round(sd / 3600, 2), 'vhph': round(sd / 3600 / hrs, 2), 'x': round(sd / ss, 1) if ss else None,
+                    'gb': round(sum(o.get('pz') or o.get('z') or 0 for o in G) / 1e9, 2), 'give': len(G), 'dl': _avg([o.get('dl') for o in X]), 'scan': _avg([o.get('scan') for o in X]),
+                    'px': len(P), 'pxs': _avg([(o['px1'] - o['px0']) for o in P if o.get('px0')]),
+                    'gpu': _avg([o.get('gpu') for o in Y]), 'gt': _avg([o.get('gt') for o in Y]), 'gtmax': max([o['gt'] for o in Y if o.get('gt') is not None] or [None] if Y else [None]),
+                    'cpu': _avg([o.get('cpu') for o in Y]), 'ct': _avg([o.get('ct') for o in Y]), 'ns': len(Y)})
+    return {'modes': MODES, 'rows': out}
+
+
+def journey_view(E, n=60):
+    L = jr_load(E)[-n:][::-1]; out = []
+    for o in L:
+        st = []
+        q0 = o.get('claim') or o.get('px0') or o.get('give')
+        if o.get('px0'): st.append(['3060 轉 480p', round((o.get('px1') or o['px0']) - o['px0'])])
+        if o.get('px1') and o.get('give'): st.append(['等幫手來拿', round(o['give'] - o['px1'])])
+        if o.get('dl') is not None: st.append([f"傳到 {lab(o.get('by', ''))}", round(o['dl'])])
+        if o.get('hq') is not None: st.append([f"{lab(o.get('by', ''))} 排隊", round(o['hq'])])
+        if o.get('scan') is not None: st.append([f"{lab(o.get('by', ''))} AI 看", round(o['scan'])])
+        if o.get('cut') is not None: st.append(['剪精華', round(o['cut'])])
+        out.append({'n': o.get('n'), 'dir': os.path.basename(os.path.dirname(o.get('p') or '')), 'z': o.get('z'), 'pz': o.get('pz'), 'dur': o.get('dur'), 'by': lab(o.get('by', '')), 'fin': o.get('fin'),
+                    'tot': round(o['fin'] - q0) if q0 else None, 'st': st, 'segs': o.get('segs'), 'err': o.get('err'), 'mode': o.get('mode', ''), 'part': o.get('part')})
+    return out
 
 
 def finish(E, p, R, J=None):
@@ -663,7 +790,7 @@ def finish(E, p, R, J=None):
                 except Exception as ex: R['_cut_err'] = str(ex)[:300]; R['_out'] = ''
         try: rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
         except Exception: pass
-    release(p)
+    release(p); jr_write(E, p, R)
     FT.append(time.time()); del FT[:-3000]                                      # V0.7.86 每小時看完幾支（全部電腦一起算）
     if R.get('_bad'): move_bad(E, p, R.get('_err', ''))
 
@@ -736,7 +863,7 @@ def _job_bg(E):
             if not p: break
             J['cur'] = os.path.basename(p); J['pct'] = 0
             try:
-                t0_ = time.time(); R = _scan(E, p, J); R['_by'] = os.environ.get('COMPUTERNAME') or '本機'; spd_add(R.get('dur'), os.path.getsize(p), time.time() - t0_); turn_after_dance(time.time() - t0_); slot_add(E, R.get('dur'), time.time() - t0_)
+                t0_ = time.time(); jr(p, **{'s0!': round(t0_, 1)}); R = _scan(E, p, J); R['_by'] = os.environ.get('COMPUTERNAME') or '本機'; R['_hw'] = {'scan': round(time.time() - t0_, 1)}; jr(p, **{'got!': round(time.time(), 1)}); spd_add(R.get('dur'), os.path.getsize(p), time.time() - t0_); turn_after_dance(time.time() - t0_); slot_add(E, R.get('dur'), time.time() - t0_)
             except SystemExit: release(p); break
             except Exception as ex:
                 R = {'_err': str(ex)[:300]}
@@ -763,6 +890,7 @@ def helper_api(E, req_json, who, a):
     h['seen'] = now
     if a == 'hello':
         for k in ('cap', 'dev', 'ver', 'msg', 'spd', 'sys', 'diag'): h[k] = req_json.get(k, h.get(k))
+        hsy_add(E, who, req_json.get('sys'))
         return {'ok': True, 'spd': spd_view(), 'px': px_brief(), 'left': left_brief(E)}         # V0.8.05 還剩幾支（幫手推算要幾天）；順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
     if a == 'take':
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
@@ -790,9 +918,14 @@ def helper_api(E, req_json, who, a):
             sc.pop(bn, None)
             if h.get('cur') == bn: h['cur'] = ''
         return {'ok': True, 'px': px_brief()}
+    if a == 'mode':                                                             # V0.8.22 幫手那邊記「現在是什麼模式」（記在主電腦，跟每支的經過一起算）
+        op = req_json.get('op')
+        if op == 'add': mode_add(E, req_json.get('m') or '其他', req_json.get('t'), req_json.get('note') or '')
+        elif op == 'del': mode_del(E, req_json.get('t') or 0)
+        return dict(mode_view(E), ok=True)
     if a == 'fail': (h.get('scans') or {}).pop(os.path.basename(p), None); h['cur'] = ''; _px_drop(p); release(p); return {'ok': True}
     if a == 'done':
-        _px_drop(p); R = req_json.get('r') or {}; R['_by'] = who
+        _px_drop(p); R = req_json.get('r') or {}; R['_by'] = who; jr(p, **{'got!': round(time.time(), 1)})
         if p in PXP: R['_part'] = PXP.pop(p)
         h['done'] = h.get('done', 0) + 1; h['cur'] = ''; (h.get('scans') or {}).pop(os.path.basename(p), None)
         threading.Thread(target=finish, args=(E, p, R), daemon=True).start()
@@ -833,7 +966,7 @@ def _px_take(who):
         if not C: return None
         H = RECENT[-12:]                                                         # V0.8.13 轉好的也輪流發：最近發得最少的主播先
         p = min(C, key=lambda p: H.count(_who_key(p)))
-        Q[p] = {'who': who, 't': now}; RECENT.append(_who_key(p)); del RECENT[:-30]; return p
+        Q[p] = {'who': who, 't': now}; RECENT.append(_who_key(p)); del RECENT[:-30]; jr(p, **{'give!': round(now, 1), 'to!': who}); return p
 
 
 def _px_start(E):
@@ -895,9 +1028,13 @@ PXJ = S.setdefault('pxj', {})                                                   
 def _px_one(E, p):
     dst = pxdir(E) / (hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16] + '.mkv')
     st = PXJ[p] = {'n': os.path.basename(p), 'pct': 0, 't': time.time(), 'z': os.path.getsize(p) if os.path.exists(p) else 0}
+    jr(p, **{'px0!': round(time.time(), 1)})
     try:
         ok = _px_make(E, p, dst, st)
+        jr(p, **{'px1!': round(time.time(), 1)})
         if ok:
+            try: jr(p, **{'pz!': os.path.getsize(dst)})
+            except Exception: pass
             PX[p] = str(dst); Q[p] = {'who': RSV, 't': time.time()}; PXS['done'] = PXS.get('done', 0) + 1
             if ok == 'part': PXP[p] = st.get('part')                            # 只有前面好的一段：結果會註明
         else: finish(E, p, {'_err': '轉 480p 失敗（可能是壞檔）', '_bad': True})  # 轉不了：多半是壞檔，記下來（之後修），不給幫手
@@ -1201,6 +1338,7 @@ def _helper_bg(E):
                     elif k in ('msg', 'paused'): HS[k] = v
             try:
                 J = _J(stop=False); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_); turn_after_dance(time.time() - t0_); slot_add(E, R.get('dur'), time.time() - t0_)
+                R['_hw'] = {'dl': round(t['_t1'] - t['_t0'], 1) if t.get('_t1') and t.get('_t0') else None, 'q': round(t0_ - t['_t1'], 1) if t.get('_t1') else None, 'scan': round(time.time() - t0_, 1), 'z': t['z']}   # V0.8.22 這台：下載、排隊、AI 各花幾秒
                 rr = _hcall(E, 'done', {'p': p, 'r': R}, 300)
                 if not rr.get('ok'): raise RuntimeError(rr.get('message') or '主電腦沒收')
                 HS['done'] += 1; HS['msg'] = '✔ 算完一支（結果已傳回主電腦）'
@@ -1491,3 +1629,14 @@ def file_ok(E, p):
     for root in (c['src'], c['out']):
         if root and os.path.normcase(p).startswith(os.path.normcase(os.path.abspath(root)) + os.sep) and os.path.isfile(p): return p
     return None
+
+
+def modes_api(E, op='view', **kw):
+    """手機／電腦畫面用：這台是幫手 → 問主電腦；是主電腦 → 自己算."""
+    h = _hcfg(E)
+    if h.get('on') and h.get('master'):
+        try: return dict(_hcall(E, 'mode', dict(kw, op=op), 30), remote=True)
+        except Exception as ex: return {'ok': False, 'message': f'連不到主電腦：{ex}'[:160], 'modes': MODES, 'rows': []}
+    if op == 'add': mode_add(E, kw.get('m') or '其他', kw.get('t'), kw.get('note') or '')
+    elif op == 'del': mode_del(E, kw.get('t') or 0)
+    return dict(mode_view(E), ok=True)

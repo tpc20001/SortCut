@@ -4,7 +4,7 @@ import time
 import os
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QLineEdit, QSlider, QProgressBar, QFileDialog, QFrame, QDoubleSpinBox, QSpinBox)
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QLineEdit, QSlider, QProgressBar, QFileDialog, QFrame, QDoubleSpinBox, QSpinBox, QComboBox)
 
 import vs_dance as DN
 
@@ -66,6 +66,9 @@ class LiteWin(QWidget):
             sp_.setRange(0, 1000); sp_.setDecimals(1); sp_.setSingleStep(1); sp_.setSpecialValueText(f'{ic} 不限'); sp_.setPrefix(f'{ic} '); sp_.setSuffix(' MB/s'); sp_.setValue(float(c.get(k) or 0))
             sp_.setToolTip('上傳：這台當主電腦時傳給幫手的速度' if k == 'upmb' else '下載：這台當幫手時從主電腦拿影片的速度'); sp_.editingFinished.connect(lambda s_=sp_, k_=k: DN.setup(self.E, **{k_: s_.value()})); r.addWidget(sp_, 1)
         v.addLayout(r)
+        r = QHBoxLayout(); r.addWidget(QLabel('🧪')); self.c_mode = QComboBox(); self.c_mode.addItems(DN.MODES); r.addWidget(self.c_mode, 1)   # V0.8.22 切 ROG 模式時記一下（主電腦算各模式的速度、溫度）
+        b = QPushButton('＋ 現在開始是這個模式'); b.setToolTip('切換 ROG 模式（靜音／效能／增強…）後按一下；手機跳舞頁「🧪 4080 模式測試」看比較'); b.clicked.connect(self._mode); r.addWidget(b); v.addLayout(r)
+        self.l_mode = QLabel(''); self.l_mode.setObjectName('m'); self.l_mode.setWordWrap(True); v.addWidget(self.l_mode)
         r = QHBoxLayout(); r.addWidget(QLabel('📁')); self.l_tmp = QLabel(''); self.l_tmp.setObjectName('m'); r.addWidget(self.l_tmp, 1)
         b = QPushButton('選'); b.clicked.connect(self._tmp); r.addWidget(b); v.addLayout(r)
         r = QHBoxLayout(); self.l_up = QLabel(''); self.l_up.setObjectName('m'); r.addWidget(self.l_up, 1)
@@ -82,6 +85,17 @@ class LiteWin(QWidget):
 
     def _toggle(self):
         DN.helper_setup(self.E, on=not DN._hcfg(self.E)['on']); self.refresh()
+
+    def _mode(self):
+        import threading
+        m = self.c_mode.currentText(); self.l_mode.setText(f'記錄中：{m}…')
+
+        def go():
+            r = DN.modes_api(self.E, 'add', m=m)
+            R = r.get('rows') or []
+            self._mode_txt = (f'🧪 現在：{m}（從 {time.strftime("%H:%M")} 開始；共 {len(R)} 段，手機跳舞頁看比較）' if r.get('ok') is not False else f'⚠ {r.get("message", "沒記到")}')
+        self._mode_txt = ''; threading.Thread(target=go, daemon=True).start()
+        QTimer.singleShot(2500, lambda: self.l_mode.setText(getattr(self, '_mode_txt', '') or self.l_mode.text()))
 
     def _check(self):
         self._ck = (time.time(), getattr(self.E, 'cloud_upd', None))         # V0.7.67 記下按的時間：結果回來或 30 秒到就不再停在「檢查中」
