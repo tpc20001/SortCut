@@ -574,47 +574,95 @@ def index_videos(E, models_=None):
     G['vprep'] = True; G['vstop'] = False
 
     def go():
+        """V0.8.27 邊掃邊做：照資料夾順序，每 20 支抽好畫面就建索引（做好的馬上找得到），不用等幾萬支全部掃完.
+        卡住（5 分鐘沒進度）自己停掉那一批、記下來、做下一批；抽好但還沒進索引的記在 vidx_pending.json，下次先補."""
+        pf = adir(E) / 'vidx_pending.json'
+        def pend(keys=None):
+            try:
+                if keys is None: return json.loads(pf.read_text(encoding='utf-8')) if pf.exists() else []
+                pf.write_text(json.dumps(keys), encoding='utf-8')
+            except Exception: return []
+        st = {'seen': 0, 'ok': 0, 'skip': 0, 'bad': 0, 'fail': 0, 'b': 0}
+
+        def msg(t, run=True, **kw):
+            G['ev']['index'] = dict({'ev': 'index', 'run': run, 'stage': 'vprep', 'done': st['ok'], 'total': st['seen'], 'err': st['bad']}, msg=t, **kw)
+
+        def index_batch(keys, extra=None):
+            it = folder_items(E, keys) + (extra or [])
+            if not it: return True
+            pend(keys); G['ev'].pop('index', None)
+            for _w in range(720):                                               # 照片索引／別的還在跑 → 等它跑完再交
+                r = worker(E).call('index', timeout=300, folders=[], models=M, items=it, partial=True)
+                if r.get('ok') is not False or '已經在' not in str(r.get('message') or '') or G.get('vstop'): break
+                msg('🎞 這批畫面好了，等前一個索引做完就接著建…'); time.sleep(5)
+            if r.get('ok') is False: E.log.w(f"🧠 影片建索引：這批交不出去：{r.get('message')}"); return False
+            time.sleep(2); last = (-1, time.time())
+            while (G['ev'].get('index') or {}).get('run'):                     # 等這批建完；5 分鐘沒進度＝卡住 → 停掉這批、下一批
+                d_ = (G['ev'].get('index') or {}).get('done', 0)
+                if d_ != last[0]: last = (d_, time.time())
+                elif time.time() - last[1] > 300:
+                    E.log.w('🧠 影片建索引：這批 5 分鐘沒進度，先停掉、跳過（下次再試）')
+                    try: index_stop(E); G['vstop'] = False
+                    except Exception: pass
+                    time.sleep(5); return False
+                time.sleep(2)
+            ix = G['ev'].get('index') or {}
+            if ix.get('error') or '出錯' in str(ix.get('msg') or '') or '關掉' in str(ix.get('msg') or ''):
+                E.log.w(f"🧠 影片建索引：這批出錯：{ix.get('msg')}\n{ix.get('error') or ''}"); return False
+            pend([]); return True
+
         try:
-            G['ev']['index'] = {'ev': 'index', 'run': True, 'stage': 'vprep', 'done': 0, 'total': 0, 'err': 0, 'msg': '🎞 看資料夾裡有哪些影片…（幾萬支要一下子）'}
-            V[:] = folder_videos(E, fresh=True)                                 # V0.8.23 掃資料夾放到背景（以前在按鈕那一下掃，幾萬支時畫面卡住）
-            need[:] = [(v, k) for v in V for k in [_vkey(v)] if k and not (d0 / k / '.ok').exists()]
-            B = 20; ok = 0                                                      # V0.8.03 一批 20 支：抽完就先建索引（做到哪、就找得到哪），再做下一批
-            for s0 in range(0, max(1, len(need)), B):
-                if G.get('vstop'): G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': f'⏹ 停了：影片做好 {ok}／{len(need)} 支（再按建索引會接著做）'}; break
-                for i, (v, k) in enumerate(need[s0:s0 + B], s0):                # ① 這批先抽畫面（建過的跳過）
-                    G['ev']['index'] = {'ev': 'index', 'run': True, 'stage': 'vprep', 'done': i, 'total': len(need), 'err': 0,
-                                        'msg': f'🎞 準備影片畫面 {i + 1}／{len(need)}（已經找得到 {ok}／{len(need)} 支）：{os.path.basename(v)}'}
+            P = [k for k in (pend() or []) if (d0 / k / '.ok').exists()]
+            if P:
+                msg(f'🎞 先補上次抽好、還沒進索引的 {len(P)} 支…')
+                if index_batch(P): st['ok'] += len(P)
+            msg('🎞 開始：照資料夾順序，每 20 支抽好就先建索引（做好的馬上找得到）')
+            B = 20; batch = []; fails = 0; X = _vexts()
+
+            def flush():
+                nonlocal batch, fails
+                if not batch: return True
+                st['b'] += 1; keys = []
+                for n_, (v, k) in enumerate(batch, 1):                           # ① 抽畫面（一支卡住 1 分鐘會自己跳過）
+                    if G.get('vstop'): return False
+                    msg(f"🎞 第 {st['b']} 批：抽畫面 {n_}／{len(batch)}・已經找得到 {st['ok']:,} 支（掃到 {st['seen']:,} 支、之前做好 {st['skip']:,} 支）：{os.path.basename(v)}")
+                    try: _extract(E, v, d0 / k); keys.append(k)
+                    except Exception as ex:
+                        st['bad'] += 1; E.log.w(f'🧠 影片抽畫面失敗（跳過）：{os.path.basename(v)}：{ex}')
+                        if (d0 / k / '.ok').exists(): pass
+                msg(f"🎞 第 {st['b']} 批：建索引 {len(keys)} 支…・已經找得到 {st['ok']:,} 支")
+                if index_batch(keys): st['ok'] += len(keys); fails = 0; G.pop('fst', None)
+                else:
+                    fails += 1; st['fail'] += 1
+                    if fails >= 3: msg(f"影片建索引連續 3 批失敗，先停（已經找得到 {st['ok']:,} 支；再按 🔄 建索引會從沒做的接著做）", run=False); return False
+                batch = []; return True
+
+            for f in [f for f in (E.cfg.get('ai_folders') or []) if os.path.isdir(f)]:   # ② 邊掃邊做（不先把幾萬支全部看一遍）
+                for r_, ds, fs in os.walk(f):
+                    ds[:] = sorted(d for d in ds if not d.startswith(('.', '$')))
+                    for n in sorted(fs):
+                        if os.path.splitext(n)[1].lower() not in X: continue
+                        if G.get('vstop'): break
+                        v = os.path.join(r_, n); st['seen'] += 1; k = _vkey(v)
+                        if not k: continue
+                        if (d0 / k / '.ok').exists(): st['skip'] += 1; continue
+                        batch.append((v, k))
+                        if len(batch) >= B and not flush(): return
                     if G.get('vstop'): break
-                    try: _extract(E, v, d0 / k)
-                    except Exception as ex: E.log.w(f'🧠 影片抽畫面失敗：{os.path.basename(v)}：{ex}')
-                last = s0 + B >= len(need)
-                it = folder_items(E, [k for _, k in need[s0:s0 + B]])            # ② 交給 AI：V0.8.23 只交這一批（以前每批都把全部畫面＋整個影片庫重列一次 → 幾萬支時整台卡住）
-                if last: it += video_items(E) + ([] if need else folder_items(E, [k for v in V for k in [_vkey(v)] if k and (d0 / k / '.ok').exists()]))   # 最後一批順便補：影片庫預覽圖、還沒進索引的舊畫面
-                if not it: G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': '這些資料夾裡沒有影片'}; return
-                G['ev'].pop('index', None)
-                for _w in range(720):                                           # V0.8.09 照片索引／別的還在跑 → 等它跑完再交（以前會直接當成做好了）
-                    r = worker(E).call('index', timeout=300, folders=[], models=M, items=it, partial=True)
-                    if r.get('ok') is not False or '已經在' not in str(r.get('message') or '') or G.get('vstop'): break
-                    G['ev']['index'] = dict(G['ev'].get('index') or {}, run=True, stage='vprep', msg='🎞 影片畫面好了，等前一個索引做完就接著建…')
-                    time.sleep(5)
-                if r.get('ok') is False:                                        # V0.8.13 交不出去（工人沒起來、逾時…）：講出來，不要當成做好了
-                    E.log.w(f"🧠 影片建索引失敗：{r.get('message')}")
-                    G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': f"影片建索引失敗：{r.get('message') or ''}（再按一次 🔄 建索引）"[:200]}; return
-                time.sleep(3)
-                while (G['ev'].get('index') or {}).get('run'): time.sleep(2)
-                ix = G['ev'].get('index') or {}
-                if ix.get('error') or '出錯' in str(ix.get('msg') or '') or '關掉' in str(ix.get('msg') or ''):
-                    E.log.w(f"🧠 影片建索引失敗：{ix.get('msg')}\n{ix.get('error') or ''}")
-                    G['ev']['index'] = dict(ix, run=False, msg=f"影片建索引失敗：{ix.get('msg') or ''}"[:200]); return
-                ok = min(len(need), s0 + B)
+                if G.get('vstop'): break
+            if G.get('vstop'): msg(f"⏹ 停了：已經找得到 {st['ok']:,} 支（再按建索引會從沒做的接著做）", run=False); return
+            if not flush(): return
+            if st['ok'] == 0 and st['skip']:                                    # 都抽好了：確認一次都在索引裡（以前沒進去的補進去）
+                ks = [k for v in folder_videos(E, fresh=True) for k in [_vkey(v)] if k and (d0 / k / '.ok').exists()]
+                for i_ in range(0, len(ks), 200):
+                    if G.get('vstop'): break
+                    msg(f"🎞 都抽好了，確認都在索引裡 {i_:,}／{len(ks):,}"); index_batch(ks[i_:i_ + 200])
+            msg('🎞 最後：影片庫的預覽圖也補進索引…'); index_batch([], video_items(E))
             G.pop('fst', None)
-            try:                                                                # V0.8.13 做完自己對一次：選的資料夾裡還有幾支沒進索引，寫進記錄（畫面那行也看得到）
-                fs = folder_status(E); dg = fs.get('diag') or {}
-                E.log.w(f"🧠 影片建索引：{len(V):,} 支（新抽 {len(need):,} 支）→ 找得到 {fs.get('idx')}／{fs.get('ready')} 支、畫面 {dg.get('rows')} 張（讀不了 {dg.get('bad')}、沒記影片 {dg.get('novid')}、沒特徵 {dg.get('noemb')}）、抽不出畫面 {fs.get('empty')} 支"
-                        + (f"；沒進去的例如 {dg.get('miss')}" if dg.get('miss') else ''))
-            except Exception: E.log.w(f'🧠 影片建索引：{len(V):,} 支（新抽 {len(need):,} 支）')
+            msg(f"✅ 影片好了：這次新做 {st['ok']:,} 支（掃到 {st['seen']:,} 支、之前做好 {st['skip']:,} 支、抽不出畫面 {st['bad']:,} 支、失敗跳過 {st['fail']} 批）", run=False)
+            E.log.w('🧠 ' + G['ev']['index']['msg'])
         except Exception as ex:
-            G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': f'影片建索引失敗：{ex}'[:200]}
+            G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': f'影片建索引失敗：{ex}'[:200]}; E.log.err('🧠 影片建索引')
         finally:
             G['vprep'] = False
     threading.Thread(target=go, name='AiVidPrep', daemon=True).start()
