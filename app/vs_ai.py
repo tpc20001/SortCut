@@ -382,7 +382,8 @@ def worker(E):
             old = G.get('w_mt') != mt                                           # V0.8.13 0.8.02 以前開的工人沒記時間（None）→ 以前永遠不會換，一直跑舊程式（新修的都沒用到）
             if not old and w.alive() and w.ready.is_set() and abs(float(w.info.get('src_mt') or 0) - mt) > 2 and G.get('w_try') != mt:
                 old = True; G['w_try'] = mt                                     # 工人自己報的程式時間跟現在的檔案不一樣＝還在跑舊的（每個版本只換一次，不會一直重開）
-        if old and not (G['ev'].get('index') or {}).get('run') and not (G['ev'].get('faces') or {}).get('run'):
+        ix_ = G['ev'].get('index') or {}
+        if old and not (ix_.get('run') and ix_.get('stage') != 'vprep') and not (G['ev'].get('faces') or {}).get('run'):   # V0.8.29 影片一批一批做的空檔也算閒著（以前一直顯示在跑 → 舊工人永遠不換，新修的都沒用到）
             try: w.stop()                                                       # V0.8.02 熱更新換了 AI 程式：閒著的時候換新的
             except Exception: pass
             try: E.log.w('🧠 AI 程式更新了：換新的 AI 工人')
