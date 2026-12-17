@@ -720,6 +720,13 @@ MODES = ['靜音', '效能', '增強（Turbo）', '手動', 'Windows 平衡', '�
 def mode_log(E): return list(E.cfg.get('dance_modes') or [])
 
 
+def mark_add(E, txt):
+    L = list(E.cfg.get('dance_marks') or []); L.append({'t': round(time.time()), 'x': str(txt)[:160]}); E.cfg.set('dance_marks', L[-300:])
+
+
+def marks(E, days=7): return [m for m in (E.cfg.get('dance_marks') or []) if m['t'] > time.time() - days * 86400]
+
+
 def mode_at(E, t):
     m = ''
     for x in mode_log(E):
@@ -762,7 +769,7 @@ def mode_view(E):
     for i, x in enumerate(L):
         a = x['t']; b = x.get('e') or (L[i + 1]['t'] if i + 1 < len(L) else now); b = min(b, now) if b > a else a + 1; hrs = max(1e-6, (b - a) / 3600)
         X = [o for o in R if a <= o.get('fin', 0) < b and o.get('by') and o.get('by') != host and not o.get('err')]
-        P = [o for o in R if a <= (o.get('px1') or 0) < b]
+        P = [o for o in R if a <= (o.get('px1') or 0) < b and not o.get('via')]
         G = [o for o in R if a <= (o.get('give') or 0) < b]
         Y = [o for o in HSY if a <= o['t'] < b]
         sd = sum(o.get('dur') or 0 for o in X); ss = sum(o.get('scan') or 0 for o in X)
@@ -772,7 +779,7 @@ def mode_view(E):
                     'px': len(P), 'pxs': _avg([(o['px1'] - o['px0']) for o in P if o.get('px0')]),
                     'gpu': _avg([o.get('gpu') for o in Y]), 'gt': _avg([o.get('gt') for o in Y]), 'gtmax': max([o['gt'] for o in Y if o.get('gt') is not None] or [None] if Y else [None]),
                     'cpu': _avg([o.get('cpu') for o in Y]), 'ct': _avg([o.get('ct') for o in Y]), 'ns': len(Y)})
-    return {'modes': MODES, 'rows': out}
+    return {'modes': MODES, 'rows': out, 'marks': marks(E)[-30:][::-1]}
 
 
 def journey_view(E, n=60):
@@ -780,13 +787,15 @@ def journey_view(E, n=60):
     for o in L:
         st = []
         q0 = o.get('claim') or o.get('px0') or o.get('give')
-        if o.get('px0'): st.append(['3060 轉 480p', round((o.get('px1') or o['px0']) - o['px0'])])
+        if o.get('via') == 'lan': st.append(['3060 跳過轉 480p（同一個區網，直接傳原檔）', 0])
+        elif o.get('via') == 'orig': st.append(['3060 跳過轉 480p（480p 來不及，直接傳原檔）', 0])
+        if o.get('px0') and not o.get('via'): st.append(['3060 轉 480p', round((o.get('px1') or o['px0']) - o['px0'])])
         if o.get('px1') and o.get('give'): st.append(['等幫手來拿', round(o['give'] - o['px1'])])
         if o.get('dl') is not None: st.append([f"傳到 {lab(o.get('by', ''))}", round(o['dl'])])
         if o.get('hq') is not None: st.append([f"{lab(o.get('by', ''))} 排隊", round(o['hq'])])
         if o.get('scan') is not None: st.append([f"{lab(o.get('by', ''))} AI 看", round(o['scan'])])
         if o.get('cut') is not None: st.append(['剪精華', round(o['cut'])])
-        out.append({'n': o.get('n'), 'dir': os.path.basename(os.path.dirname(o.get('p') or '')), 'z': o.get('z'), 'pz': o.get('pz'), 'dur': o.get('dur'), 'by': lab(o.get('by', '')), 'fin': o.get('fin'),
+        out.append({'via': {'lan': '🌐 區網直接傳原檔', 'orig': '📦 直接傳原檔'}.get(o.get('via'), '🔵 480p' if o.get('px0') else ''), 'n': o.get('n'), 'dir': os.path.basename(os.path.dirname(o.get('p') or '')), 'z': o.get('z'), 'pz': o.get('pz'), 'dur': o.get('dur'), 'by': lab(o.get('by', '')), 'fin': o.get('fin'),
                     'tot': round(o['fin'] - q0) if q0 else None, 'st': st, 'segs': o.get('segs'), 'err': o.get('err'), 'mode': o.get('mode', ''), 'part': o.get('part')})
     return out
 
@@ -909,6 +918,13 @@ def helper_api(E, req_json, who, a):
         hsy_add(E, who, req_json.get('sys'))
         h['qn'] = req_json.get('qn', h.get('qn'))
         if req_json.get('net') is not None: h['net'] = req_json['net']; h['net_t'] = now   # V0.8.34 幫手量到的網路速度（區網／外網自己判斷）
+        if req_json.get('par') is not None: h['par'] = req_json['par']
+        try:                                                                    # V0.8.35 設定改了（版本、同時算幾支、區網／外網）：記一條分隔線，之後比較「這條以下＝新設定」
+            sig = (str(h.get('ver') or ''), int(h.get('par') or 0), bool(is_direct(E, h)))
+            if h.get('sig') and tuple(h['sig']) != sig:
+                mark_add(E, f"{lab(who)}：V{sig[0]}・同時算 {sig[1]} 支・{'🌐 區網直接傳原檔（3060 不轉 480p）' if sig[2] else '🔵 外網，3060 先轉 480p'}")
+            h['sig'] = sig
+        except Exception: pass
         for p_ in req_json.get('hold') or []:                                   # V0.8.33 幫手手上排著的也算「還在做」：續約（以前排太久 15 分鐘就被收回 → 算完交不出去、白做）
             q_ = Q.get(p_)
             if q_ and q_['who'] == who: q_['t'] = now
@@ -919,7 +935,9 @@ def helper_api(E, req_json, who, a):
             _px_start(E); p = _px_take(who)
             if not p and (is_direct(E, h) or (_cfg(E).get('pxfall', True) and int(h.get('qn') or 0) < 2)):   # V0.8.33 480p 來不及轉、幫手快沒得算了：直接給原檔（家裡區網傳得快，不要讓 4080 閒著）
                 p = claim(E, who)
-                if p: return {'ok': True, 'id': hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16], 'p': p, 'n': os.path.basename(p), 'z': os.path.getsize(p), 'orig': True}
+                if p:
+                    jr(p, **{'via!': 'lan' if is_direct(E, h) else 'orig'})        # V0.8.35 記下：這支 3060 沒轉 480p（區網直接傳原檔／480p 來不及）
+                    return {'ok': True, 'id': hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16], 'p': p, 'n': os.path.basename(p), 'z': os.path.getsize(p), 'orig': True}
             if not p: return {'ok': True, 'none': True, 'message': '主電腦正在轉低畫質給你'}
             z = os.path.getsize(PX[p])
         else:
@@ -1297,11 +1315,19 @@ def _helper_bg(E):
     """V0.7.51 邊傳邊算：一條線負責下載（最多先載好 1 支），一條線負責算；等著算的那支也會一直跟主電腦說「我還在」，不會被收回."""
     import queue
     d = htmp(E)
+    QQ = queue.Queue(maxsize=max(1, int(_hcfg(E).get('pre') or 50))); held = {}   # V0.7.76 幫手先傳好最多 50 支排著（使用者要的）                                      # held：拿到、還沒算完的 {p: t}
+    keep = set()
+    for j in sorted(d.glob('sc_*.json')):                                       # V0.8.35 重開／熱更新：上次傳好、還沒算的直接接著算（以前全部刪掉、排隊的 18 支一下子不見又要重傳）
+        try:
+            t = json.loads(j.read_text(encoding='utf-8')); f = Path(str(j)[:-5])
+            if f.exists() and f.stat().st_size == t.get('z') and QQ.qsize() < QQ.maxsize:
+                t['_t0'] = t['_t1'] = time.time(); QQ.put_nowait((t, t['p'], f)); held[t['p']] = time.time(); keep |= {f.name, j.name}
+        except Exception: pass
     for x in list(d.iterdir()):                                                  # 上次沒刪乾淨的暫存
-        if x.name.startswith('sc_'):
+        if x.name.startswith('sc_') and x.name not in keep:
             try: x.unlink()
             except Exception: pass
-    QQ = queue.Queue(maxsize=max(1, int(_hcfg(E).get('pre') or 50))); held = {}   # V0.7.76 幫手先傳好最多 50 支排著（使用者要的）                                      # held：拿到、還沒算完的 {p: t}
+    if keep: HS['msg'] = f'接著算上次傳好的 {len(keep) // 2} 支'; HS['wait'] = QQ.qsize()
     live = lambda: not HS['stop'] and _hcfg(E)['on'] and S.get('gen') is GEN
 
     def beat():                                                                 # 每分鐘：手上每一支都跟主電腦說「我還在」
@@ -1328,7 +1354,7 @@ def _helper_bg(E):
                 if time.time() - HS.get('net_t', 0) > (600 if float(HS.get('net') or 0) >= NET_FAST else 1800):   # V0.8.34 量跟主電腦的網路速度（區網 10 分鐘一次、外網 30 分鐘一次）
                     _probe(E, 4)
                     if float(HS.get('net') or 0) >= 8: _probe(E, 24)               # 看起來快：再抓大一點量準一點（外網只花 4 MB）
-                hr = _hcall(E, 'hello', {'net': HS.get('net'), 'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['mleft'] = hr.get('left') or HS.get('mleft')
+                hr = _hcall(E, 'hello', {'net': HS.get('net'), 'par': _hcfg(E).get('par', 2), 'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['mleft'] = hr.get('left') or HS.get('mleft')
                 t = _hcall(E, 'take')
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
@@ -1360,6 +1386,8 @@ def _helper_bg(E):
                 if not live(): break
                 if f.stat().st_size != t['z']: raise RuntimeError('下載不完整')
                 t['_t1'] = time.time(); HS['wait'] = QQ.qsize() + 1
+                try: Path(str(f) + '.json').write_text(json.dumps({k: v for k, v in t.items() if not k.startswith('_')}, ensure_ascii=False), encoding='utf-8')   # V0.8.35 記下這支是哪個（重開／熱更新後直接接著算，不用重傳）
+                except Exception: pass
                 while live():
                     try: QQ.put((t, p, f), timeout=5); break
                     except queue.Full: pass
@@ -1420,8 +1448,9 @@ def _helper_bg(E):
                 TL.append(rec); del TL[:-20]; ti = te
                 perf_log(E, '一支', dict(rec, why=(diag(E) or {}).get('why', '')))
                 held.pop(p, None); SCS.pop(p, None); agg()
-                try: f.unlink()                                                 # 幫手這邊不留檔（不占空間）
-                except Exception: pass
+                for x_ in (f, Path(str(f) + '.json')):                          # 幫手這邊不留檔（不占空間）
+                    try: x_.unlink()
+                    except Exception: pass
 
     try:
         W = [threading.Thread(target=worker, args=(k,), daemon=True) for k in range(4)]
@@ -1429,9 +1458,15 @@ def _helper_bg(E):
         for w in W: w.join()
     finally:
         HS['run'] = False
-        while not QQ.empty():                                                   # 先載好、還沒算的：還給主電腦、刪掉
+        keep_ = S.get('gen') is not GEN or (_hcfg(E)['on'] and not HS.get('paused'))   # V0.8.35 熱更新／重開：傳好的留著給新版接著算；真的關掉幫手才還給主電腦
+        while not QQ.empty():                                                   # 先載好、還沒算的
             try:
-                t, p, f = QQ.get_nowait(); _hcall(E, 'fail', {'p': p, 'err': '幫手停了'}, 10); f.unlink()
+                t, p, f = QQ.get_nowait()
+                if keep_: continue
+                _hcall(E, 'fail', {'p': p, 'err': '幫手停了'}, 10)
+                for x_ in (f, Path(str(f) + '.json')):
+                    try: x_.unlink()
+                    except Exception: pass
             except Exception: pass
 
 
