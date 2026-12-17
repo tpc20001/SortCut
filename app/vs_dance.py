@@ -907,11 +907,18 @@ def helper_api(E, req_json, who, a):
     if a == 'hello':
         for k in ('cap', 'dev', 'ver', 'msg', 'spd', 'sys', 'diag'): h[k] = req_json.get(k, h.get(k))
         hsy_add(E, who, req_json.get('sys'))
+        h['qn'] = req_json.get('qn', h.get('qn'))
+        for p_ in req_json.get('hold') or []:                                   # V0.8.33 幫手手上排著的也算「還在做」：續約（以前排太久 15 分鐘就被收回 → 算完交不出去、白做）
+            q_ = Q.get(p_)
+            if q_ and q_['who'] == who: q_['t'] = now
         return {'ok': True, 'spd': spd_view(), 'px': px_brief(), 'left': left_brief(E)}         # V0.8.05 還剩幾支（幫手推算要幾天）；順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
     if a == 'take':
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
         if int(_cfg(E).get('pxcap') or 0) > 0:                                  # V0.7.73 先在主電腦轉成 480p 再給幫手（傳得快）；還沒轉好就等一下
             _px_start(E); p = _px_take(who)
+            if not p and _cfg(E).get('pxfall', True) and int(h.get('qn') or 0) < 2:   # V0.8.33 480p 來不及轉、幫手快沒得算了：直接給原檔（家裡區網傳得快，不要讓 4080 閒著）
+                p = claim(E, who)
+                if p: return {'ok': True, 'id': hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16], 'p': p, 'n': os.path.basename(p), 'z': os.path.getsize(p), 'orig': True}
             if not p: return {'ok': True, 'none': True, 'message': '主電腦正在轉低畫質給你'}
             z = os.path.getsize(PX[p])
         else:
@@ -922,6 +929,9 @@ def helper_api(E, req_json, who, a):
         return {'ok': True, 'id': hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16], 'p': p, 'n': os.path.basename(p), 'z': z}
     p = req_json.get('p') or ''
     q = Q.get(p)
+    if a == 'done' and p and (not q or q['who'] != who):                        # V0.8.33 超時被收回了也收下結果（已經算完了，不要白做）
+        if q and q['who'] != RSV: E.log.w(f'💃 {lab(who)} 交回的 {os.path.basename(p)} 已經被收回給 {lab(q["who"])}，先收這份')
+        Q[p] = q = {'who': who, 't': now}
     if not q or q['who'] != who: return {'ok': False, 'message': '這支不是給你的（可能超時被收回了）'}
     q['t'] = now
     if a == 'prog':
@@ -1282,7 +1292,7 @@ def _helper_bg(E):
                 ver = ''
                 try: ver = str(E.version)
                 except Exception: pass
-                hr = _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E)}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['mleft'] = hr.get('left') or HS.get('mleft')
+                hr = _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['mleft'] = hr.get('left') or HS.get('mleft')
                 t = _hcall(E, 'take')
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
