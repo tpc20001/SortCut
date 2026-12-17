@@ -727,8 +727,24 @@ def mode_at(E, t):
     return m
 
 
-def mode_add(E, m, t=None, note=''):
-    L = mode_log(E); L.append({'t': float(t or time.time()), 'm': str(m)[:30], 'note': str(note)[:80]}); L.sort(key=lambda x: x['t']); E.cfg.set('dance_modes', L[-200:]); return L
+def mode_add(E, m, t=None, note='', e=None):
+    L = mode_log(E); x = {'t': float(t or time.time()), 'm': str(m)[:30], 'note': str(note)[:80]}
+    if e: x['e'] = float(e)                                                     # V0.8.28 可以自己填結束時間
+    L.append(x); L.sort(key=lambda x: x['t']); E.cfg.set('dance_modes', L[-200:]); return L
+
+
+def mode_upd(E, old, m=None, t=None, note=None, e=None):
+    """V0.8.28 改之前的那一段：模式、開始、結束、備註."""
+    L = mode_log(E)
+    for x in L:
+        if abs(x['t'] - float(old)) <= 0.5:
+            if m: x['m'] = str(m)[:30]
+            if t: x['t'] = float(t)
+            if note is not None: x['note'] = str(note)[:80]
+            if e is not None:
+                if e: x['e'] = float(e)
+                else: x.pop('e', None)
+    L.sort(key=lambda x: x['t']); E.cfg.set('dance_modes', L); return L
 
 
 def mode_del(E, t):
@@ -744,13 +760,13 @@ def mode_view(E):
     """每一段模式：做了幾支、每小時幾支、影片時數、傳了多少、下載／AI 平均幾秒、3060 轉了幾支、4080 平均溫度使用率."""
     L = mode_log(E); R = jr_load(E); now = time.time(); out = []; host = os.environ.get('COMPUTERNAME') or '本機'
     for i, x in enumerate(L):
-        a = x['t']; b = L[i + 1]['t'] if i + 1 < len(L) else now; hrs = max(1e-6, (b - a) / 3600)
+        a = x['t']; b = x.get('e') or (L[i + 1]['t'] if i + 1 < len(L) else now); b = min(b, now) if b > a else a + 1; hrs = max(1e-6, (b - a) / 3600)
         X = [o for o in R if a <= o.get('fin', 0) < b and o.get('by') and o.get('by') != host and not o.get('err')]
         P = [o for o in R if a <= (o.get('px1') or 0) < b]
         G = [o for o in R if a <= (o.get('give') or 0) < b]
         Y = [o for o in HSY if a <= o['t'] < b]
         sd = sum(o.get('dur') or 0 for o in X); ss = sum(o.get('scan') or 0 for o in X)
-        out.append({'t': a, 'e': b, 'live': i + 1 == len(L), 'm': x['m'], 'note': x.get('note', ''), 'h': round(hrs, 2), 'n': len(X), 'fph': round(len(X) / hrs, 1),
+        out.append({'t': a, 'e': b, 'fixe': bool(x.get('e')), 'live': not x.get('e') and i + 1 == len(L), 'm': x['m'], 'note': x.get('note', ''), 'h': round(hrs, 2), 'n': len(X), 'fph': round(len(X) / hrs, 1),
                     'vh': round(sd / 3600, 2), 'vhph': round(sd / 3600 / hrs, 2), 'x': round(sd / ss, 1) if ss else None,
                     'gb': round(sum(o.get('pz') or o.get('z') or 0 for o in G) / 1e9, 2), 'give': len(G), 'dl': _avg([o.get('dl') for o in X]), 'scan': _avg([o.get('scan') for o in X]),
                     'px': len(P), 'pxs': _avg([(o['px1'] - o['px0']) for o in P if o.get('px0')]),
@@ -920,7 +936,8 @@ def helper_api(E, req_json, who, a):
         return {'ok': True, 'px': px_brief()}
     if a == 'mode':                                                             # V0.8.22 幫手那邊記「現在是什麼模式」（記在主電腦，跟每支的經過一起算）
         op = req_json.get('op')
-        if op == 'add': mode_add(E, req_json.get('m') or '其他', req_json.get('t'), req_json.get('note') or '')
+        if op == 'add': mode_add(E, req_json.get('m') or '其他', req_json.get('t'), req_json.get('note') or '', req_json.get('e'))
+        elif op == 'upd': mode_upd(E, req_json.get('old') or 0, req_json.get('m'), req_json.get('t'), req_json.get('note'), req_json.get('e'))
         elif op == 'del': mode_del(E, req_json.get('t') or 0)
         return dict(mode_view(E), ok=True)
     if a == 'fail': (h.get('scans') or {}).pop(os.path.basename(p), None); h['cur'] = ''; _px_drop(p); release(p); return {'ok': True}
@@ -1643,7 +1660,8 @@ def modes_api(E, op='view', **kw):
     if h.get('on') and h.get('master'):
         try: return dict(_hcall(E, 'mode', dict(kw, op=op), 30), remote=True)
         except Exception as ex: return {'ok': False, 'message': f'連不到主電腦：{ex}'[:160], 'modes': MODES, 'rows': []}
-    if op == 'add': mode_add(E, kw.get('m') or '其他', kw.get('t'), kw.get('note') or '')
+    if op == 'add': mode_add(E, kw.get('m') or '其他', kw.get('t'), kw.get('note') or '', kw.get('e'))
+    elif op == 'upd': mode_upd(E, kw.get('old') or 0, kw.get('m'), kw.get('t'), kw.get('note'), kw.get('e'))
     elif op == 'del': mode_del(E, kw.get('t') or 0)
     return dict(mode_view(E), ok=True)
 

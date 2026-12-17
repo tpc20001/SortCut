@@ -765,7 +765,8 @@ class WebServer:
                 except Exception: c_['u'] = ''
             st['murl'] = c_['u']; return jresp(st)
         d = req.json() or {}; a = d.get('a')
-        if a == 'mode_add': return jresp(DN.modes_api(E, 'add', m=d.get('m'), t=d.get('t'), note=d.get('note')))
+        if a == 'mode_add': return jresp(DN.modes_api(E, 'add', m=d.get('m'), t=d.get('t'), note=d.get('note'), e=d.get('e')))
+        if a == 'mode_upd': return jresp(DN.modes_api(E, 'upd', old=d.get('old'), m=d.get('m'), t=d.get('t'), note=d.get('note'), e=d.get('e')))
         if a == 'mode_del': return jresp(DN.modes_api(E, 'del', t=d.get('t')))
         if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), pxcap=d.get('pxcap'), upmb=d.get('upmb'), dlmb=d.get('dlmb'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto')))
         if a == 'install': return jresp(DN.install(E))
