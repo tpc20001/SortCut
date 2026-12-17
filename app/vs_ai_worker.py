@@ -309,8 +309,8 @@ class Models:
 
 # ------------------------------------------------------------------ 建索引
 class Indexer(threading.Thread):
-    def __init__(self, W, folders, models, items=None):
-        super().__init__(daemon=True, name='AiIndex'); self.W = W; self.folders = folders; self.models = models; self.stop = False; self.items = items
+    def __init__(self, W, folders, models, items=None, partial=False):
+        super().__init__(daemon=True, name='AiIndex'); self.W = W; self.folders = folders; self.models = models; self.stop = False; self.items = items; self.partial = partial   # V0.8.23 partial＝只交這一批（不檢查別的有沒有被刪）
         self.st = {'ev': 'index', 'run': True, 'stage': 'scan', 'done': 0, 'total': 0, 'err': 0, 'rate': 0.0, 'cur': '', 't0': time.time(), 'models': models, 'msg': '看有哪些照片…', 'scan_n': 0}
 
     def emit(self, force=False):
@@ -354,7 +354,7 @@ class Indexer(threading.Thread):
                 if not d: return True
                 if d not in drv: drv[d] = os.path.exists(d + os.sep)
                 return drv[d]
-            gone = [v[0] for p, v in have.items() if p not in files and (there(p) if vids else any(os.path.normcase(p).startswith(r) for r in okroots))]   # 資料夾讀得到、檔案不在了才拿掉
+            gone = [] if self.partial else [v[0] for p, v in have.items() if p not in files and (there(p) if vids else any(os.path.normcase(p).startswith(r) for r in okroots))]   # 資料夾讀得到、檔案不在了才拿掉
             if gone and not self.stop:
                 for i in range(0, len(gone), 500):
                     g = gone[i:i + 500]; qm = ','.join('?' * len(g))
@@ -705,7 +705,7 @@ class Worker:
 
     def op_index(self, r):
         if self.idx and self.idx.is_alive(): return {'ok': False, 'message': '已經在建索引了'}
-        self.idx = Indexer(self, r.get('folders') or [], r.get('models') or ['fake'], r.get('items')); self.idx.start(); return {'message': '開始建索引' + ('（影片預覽圖）' if r.get('items') is not None else '')}
+        self.idx = Indexer(self, r.get('folders') or [], r.get('models') or ['fake'], r.get('items'), bool(r.get('partial'))); self.idx.start(); return {'message': '開始建索引' + ('（影片預覽圖）' if r.get('items') is not None else '')}
 
     def op_index_stop(self, r):
         if self.idx and self.idx.is_alive(): self.idx.stop = True

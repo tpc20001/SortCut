@@ -424,8 +424,14 @@ def vfr_dir(E):
     d = adir(E) / 'vframes'; d.mkdir(parents=True, exist_ok=True); return d
 
 
-def folder_videos(E):
-    """清單裡的資料夾（含子資料夾）有哪些影片."""
+def folder_videos(E, fresh=False):
+    """清單裡的資料夾（含子資料夾）有哪些影片（V0.8.23 記 10 分鐘：幾萬支的資料夾不要一直重掃，會讓整台電腦卡）."""
+    G = _G(E); key = tuple(E.cfg.get('ai_folders') or []); c = G.get('fv')
+    if not fresh and c and c[0] == key and time.time() - c[1] < 600: return c[2]
+    v = _folder_videos(E); G['fv'] = (key, time.time(), v); return v
+
+
+def _folder_videos(E):
     X = _vexts(); out = []
     for f in [f for f in (E.cfg.get('ai_folders') or []) if os.path.isdir(f)]:
         for r, ds, fs in os.walk(f):
@@ -441,11 +447,19 @@ def _vkey(vp):
 
 
 def _fst(E):
+    """V0.8.23 在背景算（幾萬支影片要好一陣子）；畫面先拿上次的，不卡網頁、不卡電腦."""
     G = _G(E); c = G.get('fst')
-    if c and time.time() - c[0] < 20: return c[1]
-    try: v = folder_status(E) if 'video' in (E.cfg.get('ai_idx') or []) else None
-    except Exception: v = None
-    G['fst'] = (time.time(), v); return v
+    if 'video' not in (E.cfg.get('ai_idx') or []): return None
+    ttl = 60 if not c or not c[1] or (c[1].get('videos') or 0) < 2000 else 300
+    if (not c or time.time() - c[0] > ttl) and not G.get('fst_run'):
+        G['fst_run'] = True
+
+        def bg():
+            try: v = folder_status(E)
+            except Exception: v = None
+            G['fst'] = (time.time(), v); G['fst_run'] = False
+        threading.Thread(target=bg, name='AiFst', daemon=True).start()
+    return c[1] if c else None
 
 
 def folder_status(E):
@@ -462,7 +476,7 @@ def folder_status(E):
     try:                                                                         # V0.8.20 這些影片一共抽了幾張畫面
         fr = 0
         for _, dd in R:
-            with os.scandir(dd) as it: fr += sum(1 for e in it if e.name.endswith('.jpg'))
+            fr += _nfr(Path(dd))
         o['frames'] = fr
     except Exception: pass
     try:                                                                         # V0.8.09 真的進了索引（找得到）的有幾支
@@ -477,6 +491,16 @@ def folder_status(E):
                 if r.get('dirs') is not None: o['idx'] = sum(int(x.get('n') or 0) for x in r['dirs'])
     except Exception: pass
     return o
+
+
+def _nfr(d):
+    """這支抽了幾張：記在 meta.json（第一次數完就寫回去，之後不用再數）."""
+    try:
+        m = json.loads((d / 'meta.json').read_text(encoding='utf-8'))
+        if m.get('n') is not None: return int(m['n'])
+        with os.scandir(d) as it: n = sum(1 for e in it if e.name.endswith('.jpg'))
+        m['n'] = n; (d / 'meta.json').write_text(json.dumps(m, ensure_ascii=False), encoding='utf-8'); return n
+    except Exception: return 0
 
 
 def vstep(E):
@@ -503,13 +527,13 @@ def _extract(E, vp, d):
         elif time.time() - last[1] > 60 or time.time() - t0 > 3600: pr.kill(); break
         if _G(E).get('vstop'): pr.kill(); raise RuntimeError('停了')
     if not any(d.glob('s*.jpg')): (d / '.ok').write_text('bad'); (d / 'meta.json').write_text(json.dumps({'vp': vp, 'step': STEP, 'bad': 1}, ensure_ascii=False), encoding='utf-8'); raise RuntimeError('抽不出畫面（壞檔？跳過）')
-    (d / 'meta.json').write_text(json.dumps({'vp': vp, 'step': STEP}, ensure_ascii=False), encoding='utf-8'); (d / '.ok').write_text('1')
+    (d / 'meta.json').write_text(json.dumps({'vp': vp, 'step': STEP, 'n': sum(1 for _ in d.glob('s*.jpg'))}, ensure_ascii=False), encoding='utf-8'); (d / '.ok').write_text('1')
 
 
-def folder_items(E):
-    """抽好的全部影片畫面（資料夾拿掉了也留著＝索引不會被清掉）."""
+def folder_items(E, keys=None):
+    """抽好的影片畫面（資料夾拿掉了也留著＝索引不會被清掉）；keys＝只要這幾支（V0.8.23 一批一批交，不要每批都把幾百萬張全部列一次）."""
     out = []
-    for d in vfr_dir(E).iterdir():
+    for d in ([vfr_dir(E) / k for k in keys] if keys is not None else vfr_dir(E).iterdir()):
         if not (d / '.ok').exists(): continue
         try: m = json.loads((d / 'meta.json').read_text(encoding='utf-8'))
         except Exception: continue
@@ -525,12 +549,14 @@ def index_videos(E, models_=None):
     if not M: return {'ok': False, 'message': '先下載並勾一個模型'}
     G = _G(E)
     if G.get('vprep'): return {'ok': False, 'message': '影片畫面還在準備中'}
-    V = folder_videos(E); d0 = vfr_dir(E)
-    need = [(v, k) for v in V for k in [_vkey(v)] if k and not (d0 / k / '.ok').exists()]
+    d0 = vfr_dir(E); V = []; need = []
+    G['vprep'] = True; G['vstop'] = False
 
     def go():
-        G['vprep'] = True; G['vstop'] = False
         try:
+            G['ev']['index'] = {'ev': 'index', 'run': True, 'stage': 'vprep', 'done': 0, 'total': 0, 'err': 0, 'msg': '🎞 看資料夾裡有哪些影片…（幾萬支要一下子）'}
+            V[:] = folder_videos(E, fresh=True)                                 # V0.8.23 掃資料夾放到背景（以前在按鈕那一下掃，幾萬支時畫面卡住）
+            need[:] = [(v, k) for v in V for k in [_vkey(v)] if k and not (d0 / k / '.ok').exists()]
             B = 20; ok = 0                                                      # V0.8.03 一批 20 支：抽完就先建索引（做到哪、就找得到哪），再做下一批
             for s0 in range(0, max(1, len(need)), B):
                 if G.get('vstop'): G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': f'⏹ 停了：影片做好 {ok}／{len(need)} 支（再按建索引會接著做）'}; break
@@ -540,11 +566,13 @@ def index_videos(E, models_=None):
                     if G.get('vstop'): break
                     try: _extract(E, v, d0 / k)
                     except Exception as ex: E.log.w(f'🧠 影片抽畫面失敗：{os.path.basename(v)}：{ex}')
-                it = video_items(E) + folder_items(E)                           # ② 交給 AI（以前建過的不會重算）
+                last = s0 + B >= len(need)
+                it = folder_items(E, [k for _, k in need[s0:s0 + B]])            # ② 交給 AI：V0.8.23 只交這一批（以前每批都把全部畫面＋整個影片庫重列一次 → 幾萬支時整台卡住）
+                if last: it += video_items(E) + ([] if need else folder_items(E, [k for v in V for k in [_vkey(v)] if k and (d0 / k / '.ok').exists()]))   # 最後一批順便補：影片庫預覽圖、還沒進索引的舊畫面
                 if not it: G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': '這些資料夾裡沒有影片'}; return
                 G['ev'].pop('index', None)
                 for _w in range(720):                                           # V0.8.09 照片索引／別的還在跑 → 等它跑完再交（以前會直接當成做好了）
-                    r = worker(E).call('index', timeout=300, folders=[], models=M, items=it)
+                    r = worker(E).call('index', timeout=300, folders=[], models=M, items=it, partial=True)
                     if r.get('ok') is not False or '已經在' not in str(r.get('message') or '') or G.get('vstop'): break
                     G['ev']['index'] = dict(G['ev'].get('index') or {}, run=True, stage='vprep', msg='🎞 影片畫面好了，等前一個索引做完就接著建…')
                     time.sleep(5)
@@ -569,7 +597,7 @@ def index_videos(E, models_=None):
         finally:
             G['vprep'] = False
     threading.Thread(target=go, name='AiVidPrep', daemon=True).start()
-    return {'ok': True, 'message': f'影片 {len(V):,} 支：' + (f'先抽 {len(need):,} 支的畫面（每 2 秒一張），再建索引' if need else '畫面都抽好了，直接建索引')}
+    return {'ok': True, 'message': '🎞 開始準備影片（先看有哪些、抽畫面，再建索引；進度在上面）'}
 
 
 def hist_del(E, q=''):
