@@ -700,6 +700,8 @@ class WebServer:
         if not same(req.headers.get('x-dh-key') or '', DN.key(E)):
             self.fails['dh' + cl] = (n + 1, time.time()); return jresp({'ok': False, 'message': '配對碼不對'}, 401)
         who = (req.headers.get('x-dh-who') or 'helper')[:40]
+        if req.method == 'GET' and req.q('a') == 'probe':                     # V0.8.34 量網路速度（幫手抓一段假資料看要幾秒）
+            n_ = max(1, min(64, int(req.q('mb', '24') or 24))); return Resp(200, b'\0' * (n_ << 20), 'application/octet-stream', {'Cache-Control': 'no-store'})
         if req.method == 'GET' and req.q('a') == 'get':
             p = DN.helper_file(E, req.q('p', ''), who)
             if not p: return Resp(404, b'', 'text/plain')

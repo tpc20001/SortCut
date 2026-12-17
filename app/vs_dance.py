@@ -271,7 +271,7 @@ def helpers_busy():
 def px_brief():
     """給幫手小視窗看的 3060 轉檔進度（不含檔名）."""
     J_ = list(PXJ.values())
-    return {'on': bool(J_), 'n': len(J_), 'pct': round(sum(x.get('pct', 0) for x in J_) / len(J_), 1) if J_ else 0, 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0)}
+    return {'on': bool(J_), 'n': len(J_), 'pct': round(sum(x.get('pct', 0) for x in J_) / len(J_), 1) if J_ else 0, 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'msg': PXS.get('msg', '')}
 
 
 TLS = S.setdefault('tls', {'t': 0, 'v': None})
@@ -908,6 +908,7 @@ def helper_api(E, req_json, who, a):
         for k in ('cap', 'dev', 'ver', 'msg', 'spd', 'sys', 'diag'): h[k] = req_json.get(k, h.get(k))
         hsy_add(E, who, req_json.get('sys'))
         h['qn'] = req_json.get('qn', h.get('qn'))
+        if req_json.get('net') is not None: h['net'] = req_json['net']; h['net_t'] = now   # V0.8.34 幫手量到的網路速度（區網／外網自己判斷）
         for p_ in req_json.get('hold') or []:                                   # V0.8.33 幫手手上排著的也算「還在做」：續約（以前排太久 15 分鐘就被收回 → 算完交不出去、白做）
             q_ = Q.get(p_)
             if q_ and q_['who'] == who: q_['t'] = now
@@ -916,7 +917,7 @@ def helper_api(E, req_json, who, a):
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
         if int(_cfg(E).get('pxcap') or 0) > 0:                                  # V0.7.73 先在主電腦轉成 480p 再給幫手（傳得快）；還沒轉好就等一下
             _px_start(E); p = _px_take(who)
-            if not p and _cfg(E).get('pxfall', True) and int(h.get('qn') or 0) < 2:   # V0.8.33 480p 來不及轉、幫手快沒得算了：直接給原檔（家裡區網傳得快，不要讓 4080 閒著）
+            if not p and (is_direct(E, h) or (_cfg(E).get('pxfall', True) and int(h.get('qn') or 0) < 2)):   # V0.8.33 480p 來不及轉、幫手快沒得算了：直接給原檔（家裡區網傳得快，不要讓 4080 閒著）
                 p = claim(E, who)
                 if p: return {'ok': True, 'id': hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16], 'p': p, 'n': os.path.basename(p), 'z': os.path.getsize(p), 'orig': True}
             if not p: return {'ok': True, 'none': True, 'message': '主電腦正在轉低畫質給你'}
@@ -1071,6 +1072,19 @@ def _px_one(E, p):
         PXJ.pop(p, None)
 
 
+NET_FAST = 20                                                                    # V0.8.34 幫手跟主電腦之間 ≥ 20 MB/s ＝ 同一個區網：直接傳原檔
+
+
+def is_direct(E, h):
+    if not _cfg(E).get('pxauto', True): return False
+    return float(h.get('net') or 0) >= NET_FAST and time.time() - float(h.get('net_t') or 0) < 1800
+
+
+def all_direct(E):
+    L = [h for h in HL.values() if time.time() - float(h.get('seen') or 0) < 600]
+    return bool(L) and all(is_direct(E, h) for h in L)
+
+
 def _px_bg(E):
     """幫手最近有來（10 分鐘內）就先轉好 2 支等著；幫手都不在就停."""
     try:
@@ -1103,6 +1117,9 @@ def _px_bg(E):
             elif ready <= lo: PXS['fill'] = True
             PXS['ready'] = ready
             if not PXS.get('fill', True): time.sleep(5); continue
+            if all_direct(E):                                                   # V0.8.34 幫手都在同一個區網（網路夠快）：直接傳原檔，3060 不用轉
+                PXS['msg'] = '🌐 幫手都在同一個區網：直接傳原檔，不用轉 480p'; time.sleep(10); continue
+            PXS['msg'] = ''
             n = max(1, min(6, int(_cfg(E).get('pxn') or 3)))                   # V0.7.83 同時轉幾支（像格式工廠一次轉好幾個；顯示卡一次可以壓好幾支）
             if len(PXJ) >= n or ready + len(PXJ) >= hi: time.sleep(2); continue
             p = claim(E, RSV)
@@ -1115,7 +1132,7 @@ def _px_bg(E):
 def helpers_view():
     now = time.time()
     return [{'name': k, 'lab': lab(k), 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
-             'ver': v.get('ver', ''), 'msg': v.get('msg', ''), 'spd': v.get('spd'), 'sys': v.get('sys'), 'diag': v.get('diag')} for k, v in sorted(HL.items())]
+             'ver': v.get('ver', ''), 'msg': v.get('msg', ''), 'spd': v.get('spd'), 'sys': v.get('sys'), 'diag': v.get('diag'), 'net': v.get('net')} for k, v in sorted(HL.items())]
 
 
 # ---------------------------------------------------------------- 幫手電腦這邊（例如 4080）：去主電腦拿影片 → 自己算 → 只把結果文字傳回去 → 刪掉暫存
@@ -1162,6 +1179,22 @@ def _hcall(E, a, body=None, timeout=60):
     b = dict(body or {}); b['a'] = a
     rq = urllib.request.Request(u, data=json.dumps(b).encode('utf-8'), headers={'Content-Type': 'application/json', 'X-DH-Key': h['key'], 'X-DH-Who': h['name']})
     with urllib.request.urlopen(rq, timeout=timeout) as r: return json.loads(r.read().decode('utf-8'))
+
+
+def _probe(E, mb=24):
+    """V0.8.34 從主電腦抓 24 MB 看要幾秒：≥ 20 MB/s＝同一個區網（直接傳原檔）；慢＝外網（請主電腦先轉 480p）."""
+    import urllib.request
+    HS['net_t'] = time.time()
+    try:
+        h = _hcfg(E); rq = urllib.request.Request(h['master'].rstrip('/') + f'/api/dhelp?a=probe&mb={mb}', headers={'X-DH-Key': h['key'], 'X-DH-Who': h['name']})
+        t0 = time.time(); n = 0
+        with urllib.request.urlopen(rq, timeout=60) as r:
+            while True:
+                b = r.read(1 << 20)
+                if not b: break
+                n += len(b)
+        dt = max(0.05, time.time() - t0); HS['net'] = round(n / dt / 1048576, 1) if n > 1048576 else None
+    except Exception: HS['net'] = None
 
 
 def helper_start(E):
@@ -1292,7 +1325,10 @@ def _helper_bg(E):
                 ver = ''
                 try: ver = str(E.version)
                 except Exception: pass
-                hr = _hcall(E, 'hello', {'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['mleft'] = hr.get('left') or HS.get('mleft')
+                if time.time() - HS.get('net_t', 0) > (600 if float(HS.get('net') or 0) >= NET_FAST else 1800):   # V0.8.34 量跟主電腦的網路速度（區網 10 分鐘一次、外網 30 分鐘一次）
+                    _probe(E, 4)
+                    if float(HS.get('net') or 0) >= 8: _probe(E, 24)               # 看起來快：再抓大一點量準一點（外網只花 4 MB）
+                hr = _hcall(E, 'hello', {'net': HS.get('net'), 'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['mleft'] = hr.get('left') or HS.get('mleft')
                 t = _hcall(E, 'take')
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
@@ -1314,7 +1350,7 @@ def _helper_bg(E):
                                 b = r.read(1 << 18)
                                 if not b: break
                                 o.write(b); got += len(b); HS['dl']['got'] = got; HS['bytes'] += len(b); gq += len(b)
-                                mb = float(_cfg(E).get('dlmb') or 0)            # V0.7.77 下載限速 MB/s（0＝不限）
+                                mb = 0 if t.get('orig') and float(HS.get('net') or 0) >= NET_FAST else float(_cfg(E).get('dlmb') or 0)   # V0.7.77 下載限速 MB/s（0＝不限）；V0.8.34 區網傳原檔不限速
                                 if mb > 0:
                                     w = gq / (mb * 1048576) - (time.time() - tq)
                                     if w > 0: time.sleep(min(w, 5))
@@ -1405,7 +1441,7 @@ def lite_state(E):
     return {'on': h['on'], 'run': HS['run'], 'msg': HS['msg'], 'done': HS['done'], 'wait': HS.get('wait', 0), 'paused': HS.get('paused', False),
             'dl': {'on': bool(dl.get('on')), 'z': dl.get('z', 0), 'got': dl.get('got', 0)}, 'sc': {'on': bool(sc.get('on')), 'z': sc.get('z', 0), 'pct': sc.get('pct', 0), 'n': sc.get('n', 1 if sc.get('on') else 0)},
             'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'par': h.get('par', 2), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'mpx': HS.get('mpx'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')},
-            'sys': sys_now(E), 'tl': TL[-8:], 'diag': diag(E) if h['on'] else None, 'slots': slot_view(E), 'mleft': HS.get('mleft'), 'eta_d': eta_days(E, (HS.get('mleft') or {}).get('n'))}
+            'sys': sys_now(E), 'tl': TL[-8:], 'diag': diag(E) if h['on'] else None, 'slots': slot_view(E), 'mleft': HS.get('mleft'), 'eta_d': eta_days(E, (HS.get('mleft') or {}).get('n')), 'net': HS.get('net'), 'netf': NET_FAST}
 
 
 _RC = S.setdefault('rc', {})                                                    # V0.7.54 結果摘要快取（結果檔沒變就不重讀；AI 的結果檔很大，手機一直問會讓整個程式變慢）
