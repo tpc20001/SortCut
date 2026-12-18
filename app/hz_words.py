@@ -13,7 +13,6 @@ import json
 import re
 import time
 
-import hz_win as W
 
 # ---------------------------------------------------------------------------- dictionary
 # Each line is one concept; every word on the line finds the others.  Lowercase, English matches as substring.
@@ -174,79 +173,3 @@ def _xp(v):
         try: return bytes(v).decode('utf-16-le', 'ignore').strip('\x00 ')
         except Exception: return ''
     return str(v or '')
-
-
-def meta_text(path, im=None):
-    """Every human text embedded in the picture, joined.  Never raises."""
-    parts = []
-    try:
-        if path.lower().endswith('.png'):
-            import hz_comfy as CF
-            texts, _ = CF.png_texts(path)
-            if 'prompt' in texts:
-                p = CF.parse_comfy(texts['prompt'])
-                if p.get('positive'): parts.append(str(p['positive']))
-                if p.get('loras'): parts.append(str(p['loras']))
-                if not p.get('positive'):   # unusual graphs: take every longer string input
-                    try:
-                        g = json.loads(texts['prompt'])
-                        for node in g.values():
-                            if not isinstance(node, dict) or not isinstance(node.get('inputs'), dict): continue
-                            for v in node['inputs'].values():
-                                if isinstance(v, str) and len(v) > 12 and ' ' in v: parts.append(v)
-                    except Exception:
-                        pass
-            elif 'parameters' in texts:
-                parts.append(texts['parameters'].split('Negative prompt:')[0])
-            for k in ('Description', 'Comment', 'Title', 'Subject', 'Keywords', 'Author'):
-                if texts.get(k): parts.append(texts[k])
-    except Exception:
-        pass
-    own = im is None
-    try:
-        if own:
-            from PIL import Image
-            im = Image.open(W.lp(path))
-        try:
-            ex = im.getexif()
-            if ex:
-                for tag in (270,):                                          # ImageDescription
-                    if ex.get(tag): parts.append(str(ex.get(tag)).strip('\x00 '))
-                for tag in (0x9C9B, 0x9C9C, 0x9C9D, 0x9C9E, 0x9C9F):       # XPTitle XPComment XPAuthor XPKeywords XPSubject
-                    if ex.get(tag): parts.append(_xp(ex.get(tag)))
-                if not path.lower().endswith('.png'):                       # A1111 / Forge JPEG / WebP: prompt in UserComment
-                    import hz_comfy as CF
-                    t, _wh = CF.exif_parameters(path)
-                    if t: parts.append(t.split('Negative prompt:')[0])
-        except Exception:
-            pass
-        xmp = im.info.get('xmp') or im.info.get('XML:com.adobe.xmp')
-        if xmp:
-            if isinstance(xmp, bytes): xmp = xmp.decode('utf-8', 'ignore')
-            for m in re.finditer(r'<(?:dc:subject|dc:description|dc:title|lr:hierarchicalSubject)>(.*?)</', xmp, re.S):
-                parts += re.findall(r'<rdf:li[^>]*>([^<]+)</rdf:li>', m.group(1))
-    except Exception:
-        pass
-    finally:
-        if own and im is not None:
-            try: im.close()
-            except Exception: pass
-    txt = '\n'.join(x for x in parts if x)
-    return txt[:20000]
-
-
-def words_of(path, meta):
-    """-> (normalized text, length of the path part)"""
-    pn = normalize(path)
-    return pn + normalize(meta).lstrip(), len(pn)
-
-
-def why(words, syns, path_len):
-    """First synonym found and whether it was in the path/name or the embedded text."""
-    for w in sorted(syns, key=lambda x: -len(x)):
-        for pat in like_patterns(w):
-            needle = pat.strip('%')
-            i = words.find(needle)
-            if i >= 0:
-                return f'「{w}」' + ('在檔名／資料夾' if i < path_len else '在圖片內嵌文字（提示詞／標籤）')
-    return ''

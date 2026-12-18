@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.8.36'
+APP_VERSION = '0.8.37'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -4442,310 +4442,6 @@ def _hesc(x):
     return _html.escape(str(x))                                                 # V0.6.31 舊 EXE 沒有 html 模組
 
 
-class RSplitPage(QWidget):
-    """V0.5.85 🚚 R 碟清空搬移：R 上的檔案分到兩顆硬碟；每個檔整檔比對過才刪 R 上的那個（引擎在 vs_rsplit.py，網頁「工具」最上面也有一樣的）."""
-    def __init__(self, win):
-        super().__init__(); self.win = win; self.arm = 0; self._busy = False
-        v = QVBoxLayout(self); v.setContentsMargins(10, 10, 10, 10)
-        t = QLabel('🚚 多步搬硬碟'); t.setObjectName('title'); t.setStyleSheet('color:#4dc9ff;font-size:20px;font-weight:700'); v.addWidget(t)
-        w = QLabel('把來源硬碟上<b>所有的檔案</b>分到兩顆硬碟（位置不變，只換磁碟代號：R:\\A\\b.mp4 → S:\\A\\b.mp4）。<br>'
-                   '• 開始後 SortCut 和整理的背景工作都先停（不讀 R），搬完自動恢復。<br>'
-                   '• 每個檔：<b>複製 → 寫進硬碟 → 確認</b>（⚡ 快速：大小一樣、抽查 5 段一樣；🔎 完整：整檔讀回比指紋），確認過才刪 R 上的那個檔；不一樣的留在 R、下面列清單。<br>'
-                   '• 預覽圖、分級、指紋、分類紀錄都跟著換到新位置，不用重算。關掉程式、更新也會從剩下的接著搬。<br>'
-                   '• 兩顆同時跑：複製到一顆的同時，比對另一顆剛寫好的。')
-        w.setWordWrap(True); w.setTextFormat(Qt.RichText); w.setStyleSheet('background:rgba(198,40,40,.14);border:1px solid #c62828;border-radius:8px;padding:8px'); v.addWidget(w)
-        pg = QGroupBox('⚡ 傳輸速度'); pv = QVBoxLayout(pg); v.insertWidget(1, pg)                 # V0.5.87 速度拉桿、🧠 智能
-        ph = QHBoxLayout(); pv.addLayout(ph)
-        self.sl = QSlider(Qt.Horizontal); self.sl.setRange(1, 20); self.sl.setPageStep(2); self.sl.setMinimumWidth(260)
-        self.slv = QLabel('100%'); self.slv.setStyleSheet('font-size:20px;font-weight:800;color:#4dc9ff;min-width:90px')
-        self.b_smart = QPushButton('🧠 智能'); self.b_smart.setCheckable(True)
-        self.b_smart.setStyleSheet('QPushButton{padding:6px 14px;border-radius:14px;font-weight:700}QPushButton:checked{background:#5b3fe0;color:#fff}')
-        self.ser = QComboBox(); self.ser.addItem('寫入：🧠 自動', 'auto'); self.ser.addItem('寫入：一次寫一顆', 'one'); self.ser.addItem('寫入：兩顆同時寫', 'two')
-        self.ver = QComboBox(); self.ver.addItem('確認：⚡ 快速（單向，抽查）', 'quick'); self.ver.addItem('確認：🔎 完整（整檔讀回）', 'full')
-        self.ver.setToolTip('⚡ 快速：只寫一次，寫完確認大小、抽查 5 段跟原檔一樣就刪 R 的（最快）\n🔎 完整：寫完再把整個檔讀回來比指紋（最保險，慢一倍）')
-        self.ver.activated.connect(lambda _i: self._pace({'verify': self.ver.currentData()}))
-        ph.addWidget(QLabel('慢')); ph.addWidget(self.sl, 1); ph.addWidget(QLabel('快')); ph.addWidget(self.slv); ph.addWidget(self.b_smart); ph.addWidget(self.ser); ph.addWidget(self.ver)
-        self.pinf = QLabel(''); self.pinf.setWordWrap(True); self.pinf.setTextFormat(Qt.RichText); pv.addWidget(self.pinf)
-        self.sl.valueChanged.connect(lambda x: self.slv.setText(f'{x * 5}%'))
-        self.sl.sliderReleased.connect(lambda: self._pace({'pct': self.sl.value() * 5, 'smart': False}))
-        self.b_smart.clicked.connect(lambda on: self._pace({'smart': bool(on)}))
-        self.ser.activated.connect(lambda _i: self._pace({'serial': self.ser.currentData()}))
-        self.g = QGroupBox('選硬碟'); f = QFormLayout(self.g); v.addWidget(self.g)
-        self.src = QComboBox(); self.t1 = QComboBox(); self.t2 = QComboBox(); b_rf = QPushButton('🔄 重新讀硬碟')
-        rs = QHBoxLayout(); rs.addWidget(self.src, 1); rs.addWidget(b_rf)
-        self.mode = QComboBox(); self.mode.addItem('📂 已分類一顆、還沒分類一顆（建議）', 'cls'); self.mode.addItem('⚖ 兩顆平均分', 'auto')
-        self.l1 = QLabel('① 已分類（倉庫）'); self.l2 = QLabel('② 還沒分類（工作）')
-        f.addRow('來源（要清空的）', rs); f.addRow('怎麼分', self.mode); f.addRow(self.l1, self.t1); f.addRow(self.l2, self.t2)
-        self.mode.currentIndexChanged.connect(lambda _i: (self.l1.setText('① 已分類（倉庫）' if self.mode.currentData() == 'cls' else '目的 ①'),
-                                                          self.l2.setText('② 還沒分類（工作）' if self.mode.currentData() == 'cls' else '目的 ②')))
-        r = QHBoxLayout(); v.addLayout(r)
-        self.b_plan = QPushButton('🔍 先算一下怎麼分（只讀，不會動檔案）'); self.b_go = QPushButton('🚚 開始轉移')
-        self.b_go.setStyleSheet('QPushButton{background:#c62828;color:#fff;font-weight:700;font-size:15px;padding:8px 18px;border-radius:6px}QPushButton:disabled{background:#5a2a2a;color:#aaa}')
-        self.b_pause = QPushButton('⏸ 暫停'); self.b_reset = QPushButton('↺ 清掉這次的紀錄')
-        for w_ in (self.b_plan, self.b_go, self.b_pause, self.b_reset): r.addWidget(w_)
-        r.addStretch(1)
-        self.pinfo = QLabel(''); self.pinfo.setWordWrap(True); self.pinfo.setTextFormat(Qt.RichText); v.addWidget(self.pinfo)
-        self.dk = QWidget(); dkl = QHBoxLayout(self.dk); dkl.setContentsMargins(0, 0, 0, 0); dkl.setSpacing(8); self.dkw = []   # V0.5.96 💽 三顆硬碟曲線
-        for _i in range(3): w_ = RsDiskW(); dkl.addWidget(w_, 1); self.dkw.append(w_)
-        v.addWidget(self.dk); self.dk.hide()
-        self.bar = QProgressBar(); self.bar.setRange(0, 1000); v.addWidget(self.bar)
-        self.st = QLabel(''); self.st.setWordWrap(True); self.st.setTextFormat(Qt.RichText); v.addWidget(self.st)
-        self.gf = QGroupBox('📄 正在處理'); gf = QGridLayout(self.gf); v.addWidget(self.gf); self.fr = {}
-        for r_, (k_, ic_) in enumerate((('c0', '📥 複製'), ('c1', '📥 複製'), ('v', '🔎 確認'))):
-            l1 = QLabel(ic_); l1.setStyleSheet('font-weight:700'); nm = QLabel('—'); nm.setTextFormat(Qt.RichText); nm.setWordWrap(True)
-            pb = QProgressBar(); pb.setRange(0, 1000); pb.setTextVisible(True); pb.setMaximumHeight(16)
-            gf.addWidget(l1, r_ * 2, 0); gf.addWidget(nm, r_ * 2, 1); gf.addWidget(pb, r_ * 2 + 1, 0, 1, 2); self.fr[k_] = (nm, pb)
-        gf.setColumnStretch(1, 1)
-        g3 = QGroupBox('✅ 最近搬好的'); g3v = QVBoxLayout(g3); v.addWidget(g3, 2)
-        self.rec = QTableWidget(0, 6); self.rec.setHorizontalHeaderLabels(['', '檔名', '大小', '到', '複製／比對', '時間'])
-        self.rec.verticalHeader().setVisible(False); self.rec.setEditTriggers(QAbstractItemView.NoEditTriggers); self.rec.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.rec.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch); self.rec.setMinimumHeight(200); g3v.addWidget(self.rec)
-        g2 = QGroupBox('沒搬成的（原檔還在來源硬碟上）'); g2v = QVBoxLayout(g2); v.addWidget(g2, 1)
-        self.fail = QPlainTextEdit(); self.fail.setReadOnly(True); self.fail.setMinimumHeight(120); g2v.addWidget(self.fail)
-        b_rf.clicked.connect(self.load_drives); self.b_plan.clicked.connect(self._plan); self.b_go.clicked.connect(self._go)
-        self.b_pause.clicked.connect(lambda: self._ctl('resume' if self._state == 'pause' else 'pause'))
-        self.b_reset.clicked.connect(lambda: QMessageBox.question(self, '清掉紀錄', '清掉這次的搬移紀錄？（已經搬好的檔不會動）') == QMessageBox.Yes and self._ctl('reset'))
-        for cb in (self.src, self.t1): cb.currentIndexChanged.connect(self._fix)
-        self._state = ''; self._D = []
-        self._mq_build(v)
-        self.load_drives(); self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(2000)
-
-    def _mq_build(self, v):
-        """V0.6.35 📋 多步搬移（手機同一個）：① A 選的資料夾 → C ② A 剩下 → B ③ B 原本的 → A ④ 對調代號."""
-        g = QGroupBox('📋 多步搬移（照順序一步一步搬，空間不夠先停；搬的時候這幾顆冷凍：只能看不能改）'); g.setStyleSheet('QGroupBox{border:2px solid #2f9bff}')
-        gv = QVBoxLayout(g); v.insertWidget(1, g); self._mq_sig = ''
-        r = QHBoxLayout(); gv.addLayout(r); self.mqX = QComboBox(); self.mqY = QComboBox(); self.mqZ = QComboBox()
-        for nm, cb, d in (('A（先清空）', self.mqX, 'D'), ('B（A 剩下的搬來、原本的搬去 A）', self.mqY, 'H'), ('C（A 選的資料夾先搬來）', self.mqZ, 'G')):
-            r.addWidget(QLabel(nm)); r.addWidget(cb); cb.setProperty('def', d)
-        b = QPushButton('🔍 讀 A 的資料夾大小'); r.addWidget(b); r.addStretch(1); b.clicked.connect(lambda: self._mq('mq_scan'))
-        gv.addWidget(QLabel('① A 選的資料夾 → C　② A 剩下的 → B　③ B 原本的 → A　④ 到磁碟管理對調 A／B 代號（SortCut 用序號認得，紀錄都在）'))
-        self.mq_tree = QTreeWidget(); self.mq_tree.setHeaderLabels(['A 上的資料夾（勾＝① 先搬到 C）', '大小', '檔案數']); self.mq_tree.setMinimumHeight(180); gv.addWidget(self.mq_tree)
-        self.mq_tree.setColumnWidth(0, 420)
-        self.mq_info = QLabel(''); self.mq_info.setWordWrap(True); self.mq_info.setTextFormat(Qt.RichText); gv.addWidget(self.mq_info)
-        r2 = QHBoxLayout(); gv.addLayout(r2); self.mq_b = {}
-        for k, t in (('mq_create', '✅ 檢查空間、記下 B 原本的檔'), ('mq_go', '🚚 開始／▶ 繼續'), ('mq_pause', '⏸ 暫停'), ('mq_swapped', '✔ 代號換好了'), ('mq_cancel', '✖ 取消計畫')):
-            bb = QPushButton(t); r2.addWidget(bb); self.mq_b[k] = bb; bb.clicked.connect(lambda _c=False, k=k: self._mq(k))
-        r2.addStretch(1)
-
-    def _mq_only(self):
-        out = []
-        for i in range(self.mq_tree.topLevelItemCount()):
-            it = self.mq_tree.topLevelItem(i)
-            if it.checkState(0) == Qt.Checked: out.append(it.data(0, Qt.UserRole)); continue
-            for k in range(it.childCount()):
-                c = it.child(k)
-                if c.checkState(0) == Qt.Checked: out.append(c.data(0, Qt.UserRole))
-        return [x for x in out if x]
-
-    def _mq(self, a):
-        X, Y, Z = (cb.currentData() for cb in (self.mqX, self.mqY, self.mqZ))
-        if a == 'mq_scan': return bg(lambda: self.o().mq_scan(X), lambda r: self.win.msg('📋 ' + r.get('message', '')))
-        if a == 'mq_create':
-            only = self._mq_only()
-            if not only: QMessageBox.information(self, '📋 多步搬移', f'先勾 {X}: 上要先搬到 {Z}: 的資料夾'); return
-            return bg(lambda: self.o().mq_create(X, Y, Z, only), lambda r: self.win.msg('📋 ' + r.get('message', '')))
-        if a == 'mq_go':
-            if QMessageBox.question(self, '📋 多步搬移', '確定開始搬？\n\n• 先停好轉檔／H265（手上的停下、放回排隊），確認沒有在動才開始\n• 搬的時候這幾顆冷凍：SortCut、整理、H265 只能看不能改\n• 一步做完自動接下一步') != QMessageBox.Yes: return
-            return bg(lambda: self.o().mq_go(), lambda r: self.win.msg('📋 ' + r.get('message', '')))
-        if a == 'mq_cancel' and QMessageBox.question(self, '📋 多步搬移', '取消這個計畫？（已經搬好的不會變回去）') != QMessageBox.Yes: return
-        bg(lambda: self.o().mq_ctl(a[3:]), lambda r: self.win.msg('📋 ' + r.get('message', '')))
-
-    def _mq_show(self, j):
-        D = j.get('drives') or []; Q = j.get('mq') or {}; M = j.get('mqs') or {}; FZ = j.get('freeze') or {}; st = Q.get('state') or ''
-        ks = ','.join(d['X'] for d in D)
-        if ks != getattr(self, '_mq_ks', ''):
-            self._mq_ks = ks
-            for cb in (self.mqX, self.mqY, self.mqZ):
-                cur = cb.currentData() or Q.get({'D': 'X', 'H': 'Y', 'G': 'Z'}.get(cb.property('def'), ''), '') or cb.property('def'); cb.blockSignals(True); cb.clear()
-                for d in D: cb.addItem(f"{d['X']}:{(' ' + d['label']) if d.get('label') else ''}　{core.fmt_b(d['used'])}／{core.fmt_b(d['total'])}", d['X'])
-                i = cb.findData(cur); cb.setCurrentIndex(max(0, i)); cb.blockSignals(False)
-        sig = f"{M.get('X')}{M.get('t')}{len(M.get('tops') or [])}"
-        if sig != self._mq_sig and (M.get('tops') or []):
-            self._mq_sig = sig; self.mq_tree.clear()
-            for t in M['tops']:
-                if t['rel'] == '（根目錄的檔）': continue
-                it = QTreeWidgetItem([f"📁 {t['rel']}", core.fmt_b(t['b']), f"{t['n']:,}"]); it.setData(0, Qt.UserRole, t['rel']); it.setCheckState(0, Qt.Unchecked)
-                it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-                for k in t.get('kids') or []:
-                    c = QTreeWidgetItem([k['rel'], core.fmt_b(k['b']), f"{k['n']:,}"]); c.setData(0, Qt.UserRole, k['rel']); c.setCheckState(0, Qt.Unchecked); it.addChild(c)
-                self.mq_tree.addTopLevelItem(it)
-        h = []
-        if FZ.get('on'): h.append(f"<b style='color:#4dc9ff'>🧊 {' '.join(x + ':' for x in FZ.get('letters') or [])} 冷凍中</b>（SortCut、整理、H265 只能看不能改；搬完或暫停就解凍）")
-        if j.get('waiting') or j.get('pmsg'): h.append('⏳ ' + _html.escape(j.get('pmsg') or '等轉檔／H265 停好…'))
-        if M.get('msg'): h.append(_html.escape(M['msg']))
-        if Q.get('X'):
-            s_ = Q.get('s') or [0, 0, 0]
-            for i, x in enumerate(Q.get('steps') or []):
-                dn = next((d for d in Q.get('done') or [] if d['i'] == i), None); cur = i == int(Q.get('i') or 0) and st == 'run'
-                h.append(f"{'✔' if dn else '▶' if cur else '○'} <b>{_html.escape(x['title'])}</b>" + (f'　{core.fmt_b(s_[i])}' if i < 3 else '') + (f"　搬好 {dn['n']:,} 個" + (f"・沒搬成 {dn['fail']}" if dn.get('fail') else '') if dn else ''))
-            if Q.get('collide_n'): h.append(f"⚠ {Q['collide_n']} 個同路徑同名（搬到 {Q['Y']}: 時自動加 (2)）")
-            for p_ in Q.get('problems') or []: h.append(f"<span style='color:#ff6b6b'>✖ {_html.escape(p_)}</span>")
-            if Q.get('notice'): h.append(f"<b style='color:#3fb37f'>{_html.escape(Q['notice'])}</b>")
-            if Q.get('msg'): h.append(_html.escape(Q['msg']))
-        self.mq_info.setText('<br>'.join(h))
-        en = {'mq_create': st in ('', 'bad', 'done'), 'mq_go': st in ('ready', 'stopped'), 'mq_pause': st == 'run', 'mq_swapped': st == 'swap', 'mq_cancel': bool(Q) and st != 'run'}
-        for k, b_ in self.mq_b.items(): b_.setEnabled(en.get(k, False))
-
-    def o(self):
-        import vs_rsplit as RS
-        return RS.get(ENG)
-
-    def load_drives(self):
-        def get():
-            o = self.o(); return o.drives(), (o.meta('plan') or {})
-        bg(get, self._drives)
-
-    def _drives(self, r):
-        L, P = r; self._D = L or []; V = {}                                     # V0.5.91 資料庫在背景讀（畫面不等）
-        want = [P.get('src') or 'R'] + list(P.get('tgts') or [])
-        for cb in (self.src, self.t1, self.t2): V[cb] = cb.currentData()
-        big = [d['X'] for d in sorted(self._D, key=lambda d: -d['free']) if d['X'] != want[0]]
-        j_ = self.mode.findData(P.get('mode') or 'cls')
-        if j_ >= 0: self.mode.setCurrentIndex(j_)
-        for i, cb in enumerate((self.src, self.t1, self.t2)):
-            cb.blockSignals(True); cb.clear()
-            if cb is self.t2: cb.addItem('—（不用第二顆，全部搬到 ①）', '-')                 # V0.6.76 整顆搬到另一顆就好
-            for d in self._D: cb.addItem(f"{d['X']}:（{d['label'] or '沒有名稱'}）用了 {fmt_b(d['used'])}／{fmt_b(d['total'])}・剩 {fmt_b(d['free'])}", d['X'])
-            w_ = V[cb] or (want[i] if i < len(want) else ('-' if i == 2 and P.get('tgts') else '')) or (big[i - 1] if 0 < i <= len(big) else '')
-            j = cb.findData(w_)
-            if j >= 0: cb.setCurrentIndex(j)
-            cb.blockSignals(False)
-        self._fix()
-
-    def _fix(self, *_a):
-        S = self.src.currentData()
-        if self.t1.currentData() == S:
-            for j in range(self.t1.count()):
-                if self.t1.itemData(j) != S: self.t1.setCurrentIndex(j); break
-        if self.t2.currentData() in (S, self.t1.currentData()): self.t2.setCurrentIndex(max(0, self.t2.findData('-')))
-
-    def _plan(self):
-        S, A, B = self.src.currentData(), self.t1.currentData(), self.t2.currentData()
-        if B == '-': B = ''
-        if not (S and A) or len({x for x in (S, A, B) if x}) != len([x for x in (S, A, B) if x]): return QMessageBox.information(self, '選硬碟', '來源和目的要是不同的硬碟')
-        self.b_plan.setEnabled(False); self.b_plan.setText('🔍 計算中…（檔案多要等一下）'); ENG.log.w(f'🚚 電腦按了「先算一下」：{S}: → {A}:' + (f' ＋ {B}:' if B else '（只搬到一顆）'))
-        M = self.mode.currentData() or 'auto'
-        bg(lambda: self.o().plan(S, [A, B] if B else [A], M), self._planned, lambda ex: self._planned({'ok': False, 'message': str(ex)}))
-
-    def _planned(self, r):
-        self.b_plan.setEnabled(True); self.b_plan.setText('🔍 先算一下怎麼分（只讀，不會動檔案）')
-        if not r.get('ok'): QMessageBox.warning(self, '算不出來', r.get('message', '沒成功'))
-        self.refresh()
-
-    def _go(self):
-        if self._state == 'pause':                                               # V0.5.99 代號對不上：先問要不要照序號改過去
-            VB = [c for c in (getattr(self, '_vols', None) or []) if not c.get('ok')]
-            if VB:
-                M = {c['X']: c['found'] for c in VB if c.get('found')}
-                txt = '\n'.join(f"{c['role']}：原本 {c['X']}:（{c.get('label') or ''}）→ " + (f"現在是 {c['found']}:" if c.get('found') else '找不到（還沒接上？）') for c in VB)
-                if len(M) == len(VB) and QMessageBox.question(self, '💽 硬碟代號換了', f'重開機後代號跑掉了（用硬碟序號認出來的）：\n\n{txt}\n\n要把搬移清單和 SortCut／整理的紀錄改成新代號嗎？（檔案不動）') == QMessageBox.Yes:
-                    ENG.log.w(f'🚚 電腦按了改代號：{M}')
-                    return bg(lambda: self.o().remap(M), lambda r: (QMessageBox.information(self, '💽 硬碟代號', r.get('message', '')), self.refresh()))
-                if len(M) != len(VB): return QMessageBox.warning(self, '💽 硬碟代號', f'有硬碟還找不到：\n\n{txt}\n\n請先接好再按繼續（網頁版可以手動選代號）')
-                return
-            return self._ctl('resume')
-        P = getattr(self, '_P', None) or {}
-        if QMessageBox.question(self, '🚚 開始轉移', f"確定開始？\n\n{P.get('src')}: 上 {P.get('n', 0):,} 個檔、{fmt_b(P.get('total'))} 會分到 {'： ＋ '.join(P.get('tgts') or [])}:。\n"
-                                f"每個檔整檔比對過才刪 {P.get('src')}: 上的那個。開始後背景工作會先停，搬完自動恢復。") != QMessageBox.Yes: return
-        self._ctl('start')
-
-    def _ctl(self, a):
-        ENG.log.w(f'🚚 電腦按了 R 碟搬移：{a}')
-        def done(r):
-            if not r.get('ok'): QMessageBox.information(self, 'R 碟搬移', r.get('message', '沒成功'))
-            self.refresh()
-        bg(lambda: self.o().ctl(a), done)
-
-    def _pace(self, d):
-        ENG.log.w(f'🚚 電腦改 R 碟搬移速度：{d}')
-        bg(lambda: self.o().set_pace(d), lambda r: self.refresh())
-
-    def refresh(self):
-        if self._busy or not self.isVisible(): return
-        self._busy = True
-        bg(lambda: self.o().view(), self._show, lambda ex: setattr(self, '_busy', False))
-
-    def _show(self, j):
-        self._busy = False
-        try: self._mq_show(j)
-        except Exception: ENG.log.err('📋 多步搬移畫面')
-        try:
-            st = j.get('state') or ''; self._state = st; P = j.get('plan') or {}; self._P = P; self._vols = j.get('vols') or []; T = list(P.get('tgts') or []); busy = st in ('run', 'pause')
-            self.g.setEnabled(not busy and st != 'done'); self.b_plan.setEnabled(not busy and st != 'done')
-            if j.get('planning'): self.b_plan.setEnabled(False); self.b_plan.setText('🔍 ' + (j.get('pmsg') or '計算中…')); self.g.setEnabled(False)
-            elif not self.b_plan.isEnabled() and not busy and st != 'done': self.b_plan.setText('🔍 先算一下怎麼分（只讀，不會動檔案）')
-            self.b_go.setEnabled(st in ('planned', 'pause') and not j.get('draining')); self.b_go.setText('▶ 繼續轉移' if st == 'pause' else '🚚 開始轉移')
-            self.b_pause.setText('⏸ 暫停（手上的做完再停）')
-            self.b_pause.setEnabled(st == 'run'); self.b_reset.setEnabled(st in ('planned', 'done', 'pause'))
-            h = ''
-            if P.get('ok'):
-                h = f"<b>📋 分法：{P['src']}: 共 {P['n']:,} 個檔、{fmt_b(P['total'])}</b><br>" + '<br>'.join(
-                    f"<b>{t}:</b> 放 {P['pern'].get(t, 0):,} 個、{fmt_b(P['per'].get(t, 0))}・搬完後剩 <b>{fmt_b(P['free'][t] - P['per'].get(t, 0))}</b>" for t in T)
-                if P.get('mode') == 'cls':
-                    h += (f"<br>📂 已分類 {P.get('cls_n', 0):,} 個 {fmt_b(P.get('cls_b'))} → <b>{T[0]}:</b>　🆕 還沒分類 {P.get('unc_n', 0):,} 個 {fmt_b(P.get('unc_b'))} → <b>{T[1]}:</b>"
-                          + (f"<br><span style='color:#f0ad4e'>⚠ {T[1]}: 放不下全部還沒分類的：{P['spill_n']:,} 個 {fmt_b(P['spill_b'])} 補到 {T[0]}:</span>" if P.get('spill_n') else ''))
-                U = P.get('units') or []
-                h += '<br><small>' + '　'.join(f"{u['tgt']}: {_hesc(u['rel'])}（{fmt_b(u['b'])}）" for u in U[:40]) + (f'　…共 {len(U)} 個' if len(U) > 40 else '') + '</small>'
-            self.pinfo.setText(h)
-            pc = float(j.get('pct') or 0); self.bar.setValue(int(pc * 10)); self.bar.setVisible(busy or st == 'done')
-            s = ''
-            if busy or st == 'done':
-                C = j.get('cur') or {}
-                s = (f"<b>{'▶ 搬移中' if st == 'run' else '⏸ 暫停中' if st == 'pause' else '✔ 搬完了'}　{pc}%</b>　已搬好（比對過、原檔已刪）<b>{j['done_n']:,}</b> 個 {fmt_b(j['done_b'])}・還剩 <b>{j['pend_n']:,}</b> 個 {fmt_b(j['pend_b'])}"
-                     + (f"・<span style='color:#ff6b6b'>沒搬成 {j['fail_n']}</span>" if j.get('fail_n') else '')
-                     + (f"<br>最近 10 分鐘 <b>{fmt_b(j.get('rate'))}/s</b>・平均 {fmt_b(j.get('avg'))}/s・硬碟讀寫 {fmt_b(j.get('io'))}/s・已經跑了 {int(j.get('act', 0) // 3600)} 小時 {int(j.get('act', 0) % 3600 // 60)} 分"
-                        + (f"<br>⏱ 預計完成 <b style='color:#4dd68a'>{time.strftime('%m/%d %H:%M', time.localtime(j['fin_at']))}</b>（還要 {int(j['eta'] // 3600)} 小時 {int(j['eta'] % 3600 // 60)} 分）" if j.get('eta') else '') if busy else '')
-                     + ''.join(f"<br><b>{t}:</b> 好了 {v['done_n']:,} 個 {fmt_b(v['done_b'])}・還剩 {v['pend_n']:,} 個 {fmt_b(v['pend_b'])}" for t, v in (j.get('per') or {}).items())
-                     + (f"<br>📥 複製到 {C.get('copy_t')}:：{_hesc(C['copy'])}" if C.get('copy') else '') + (f"<br>🔎 比對 {C.get('verify_t')}:：{_hesc(C['verify'])}" if C.get('verify') else ''))
-                if st == 'done':
-                    s += f"<br><br><b>{P.get('src')}: 上還剩 {j.get('left_n', 0)} 個檔</b>" + ('・已經清空 ✔' if not j.get('left_n') else '：' + '<br>'.join(_hesc(x) for x in j.get('left_ex') or []))
-            if st == 'pause':
-                s = ("<div style='color:#f0c27a;font-size:15px'>⏳ 收尾中：手上正在搬的做完、確認完就停，請等一下…（還不要關機）</div>" if j.get('draining') else
-                     f"<div style='color:#4dd68a;font-size:15px'>✔ 已停好，可以關機了。重開機後<b>不會自己開始</b>，按「▶ 繼續轉移」才會從 {float(j.get('pct') or 0):.1f}% 接著搬。</div>") + \
-                    ''.join(f"<div>{'✔' if c.get('ok') else '⚠'} {c.get('role')}：原本 {c.get('X')}:（{_hesc(c.get('label') or '')}）" + ('' if c.get('ok') else (f" → 現在是 {c['found']}:" if c.get('found') else ' → 找不到')) + '</div>' for c in (j.get('vols') or [])) + s
-            self.st.setText(s)
-            A = j.get('pace') or {}; run = st == 'run'
-            if not self.sl.isSliderDown():
-                self.sl.blockSignals(True); self.sl.setValue(max(1, int(A.get('man') or 100) // 5)); self.sl.blockSignals(False); self.slv.setText(f"{A.get('man') or 100}%")
-            self.b_smart.setChecked(bool(A.get('smart'))); self.b_smart.setText('🧠 智能（開）' if A.get('smart') else '🧠 智能')
-            self.sl.setStyleSheet('' if not A.get('smart') else 'QSlider{opacity:0.5}')
-            jv_ = self.ver.findData(A.get('verify') or 'quick')
-            if jv_ >= 0 and not self.ver.view().isVisible(): self.ver.setCurrentIndex(jv_)
-            j_ = self.ser.findData(A.get('ser') or 'auto')
-            if j_ >= 0 and not self.ser.view().isVisible(): self.ser.setCurrentIndex(j_)
-            B = A.get('busy') or {}
-            self.pinf.setText((f"現在用 <b>{A.get('pct')}%</b>・{_hesc(A.get('why') or '')}・{'一次寫一顆（U、V 輪流）' if A.get('serial') else '兩顆同時寫（R 同時讀兩個檔）'}" if run else
-                               ((('🧠 智能：自己看 TikLive、CPU、溫度、硬碟忙不忙來調' if A.get('smart') else '✋ 手動：照拉桿的百分比（TikLive 要用時一樣會自動讓）') if _tk_seen() else
-                                 ('🧠 智能：自己看 CPU、溫度、硬碟忙不忙來調' if A.get('smart') else '✋ 手動：照拉桿的百分比'))))
-                              + (f"・🌡 {A['temp']:.0f}°C" if A.get('temp') else '') + ('・💽 ' + ' '.join(f'{x}: {b}%' for x, b in B.items()) if B else '')
-                              + ''.join(f"<br><small>{_hesc(x)}</small>" for x in (A.get('log') or [])[:3]))
-            self.gf.setVisible(busy)
-            DV = j.get('drv') or []; self.dk.setVisible(busy and bool(DV)); T_ = list(P.get('tgts') or [])
-            for i_, w_ in enumerate(self.dkw):
-                if i_ < len(DV):
-                    X_ = DV[i_]['X']; w_.set(DV[i_], '#f0a33a' if X_ == P.get('src') else '#2f9bff' if T_ and X_ == T_[0] else '#26b39a'); w_.show()
-                else: w_.hide()
-            FC_ = list(j.get('f_copies') or ([j['f_copy']] if j.get('f_copy') else []))
-            for k_, F_ in (('c0', FC_[0] if FC_ else None), ('c1', FC_[1] if len(FC_) > 1 else None), ('v', j.get('f_ver'))):
-                nm, pb = self.fr[k_]
-                if F_:
-                    nm.setText(f"<b>{_hesc(F_['name'])}</b>　→ {F_['tgt']}:　{fmt_b(F_['size'])}　" + ('⏳ 等另一邊用完硬碟' if F_.get('wait') else f"{fmt_b(F_['bps'])}/s・{F_['sec']:.0f} 秒"))
-                    nm.setToolTip(F_.get('dst') or ''); pb.setValue(int(F_['pct'] * 10)); pb.setFormat(f"{F_['pct']:.1f}%　{fmt_b(F_['done'])}／{fmt_b(F_['size'])}")
-                else: nm.setText('<span style="color:#888">沒有</span>'); pb.setValue(0); pb.setFormat('')
-            R_ = j.get('recent') or []; self.rec.setRowCount(len(R_))
-            for i_, r_ in enumerate(R_):
-                vals = ['✔' if r_.get('ok') else '✖', r_.get('n', ''), fmt_b(r_.get('b')), (r_.get('t') or '?') + ':',
-                        f"{r_.get('dc', 0):.0f} 秒／{r_.get('dv', 0):.0f} 秒" if r_.get('ok') else (r_.get('err') or ''), time.strftime('%H:%M:%S', time.localtime(r_.get('ts', 0)))]
-                for c_, x_ in enumerate(vals):
-                    it_ = QTableWidgetItem(str(x_))
-                    if c_ == 0: it_.setForeground(QColor('#4dd68a' if r_.get('ok') else '#ff6b6b'))
-                    if c_ == 1: it_.setToolTip(r_.get('d') or '')
-                    self.rec.setItem(i_, c_, it_)
-            F = j.get('fails') or []
-            self.fail.setPlainText('\n'.join(f"{x['src']}　← {x.get('err') or ''}" for x in F) if F else '（沒有）')
-        except Exception: ENG.log.err('🚚 R 碟搬移畫面')
-
-
 class MovePage(QWidget):
     def __init__(self, win):
         super().__init__(); self.win = win; self.plan = None
@@ -5247,8 +4943,6 @@ class SetPage(QWidget):
         self.wh_m.currentIndexChanged.connect(lambda _i: (ENG.cfg.set('wheel_mult', float(self.wh_m.currentData())), self.win.msg(f'🖱 滾輪 ×{self.wh_m.currentData():g}')))
         self.wh_s.toggled.connect(lambda on: ENG.cfg.set('wheel_smooth', bool(on)))
         f.addRow('捲動速度', self.wh_m); f.addRow(self.wh_s)
-        self.c_shz = QCheckBox('左邊選單顯示 HotZone 的項目（這台沒設定過 HotZone 時預設藏起來）'); self.c_shz.setChecked(ENG.cfg.get('nav_show_hz') is True)   # V0.6.47
-        self.c_shz.toggled.connect(lambda on: (ENG.cfg.set('nav_show_hz', bool(on)), self.win.nav.apply_collapse())); f.addRow(self.c_shz)
         self.ui_sc = QComboBox(); self.ui_sc.addItems(['100%（原本）', '110%', '125%', '150%'])                      # V0.7.24 🎨 字體大小（老花友善）：下次開 SortCut 生效
         _sc = {1.0: 0, 1.1: 1, 1.25: 2, 1.5: 3}.get(float(ENG.cfg.get('ui_scale') or 1.0), 0); self.ui_sc.setCurrentIndex(_sc)
         self.ui_sc.currentIndexChanged.connect(lambda i: (ENG.cfg.set('ui_scale', [1.0, 1.1, 1.25, 1.5][i]), self.win.msg('🎨 字體大小：下次打開 SortCut 生效（工作列右鍵 → 結束，再打開）', 10000)))
@@ -5363,8 +5057,8 @@ class SetPage(QWidget):
             if v.itemAt(i_) is not None and v.itemAt(i_).spacerItem() is not None: v.takeAt(i_)
         rest = list(G); jumps = []; hdrs = []
         bar = QWidget(); bl = QVBoxLayout(bar); bl.setContentsMargins(0, 0, 0, 6)
-        go = [QPushButton('🔧 設定：整理（FileCompare）'), QPushButton('🔥 設定：HotZone')]
-        go[0].clicked.connect(lambda: self.win.nav.setCurrentRow(62)); go[1].clicked.connect(lambda: self.win.nav.setCurrentRow(33))
+        go = [QPushButton('🔧 設定：整理（FileCompare）')]
+        go[0].clicked.connect(lambda: self.win.nav.setCurrentRow(62))
         for nm, keys in self.SECTIONS:
             L = [g_ for g_ in rest if any(str(g_.title()).startswith(k) for k in keys)]
             if not L: continue
@@ -5886,7 +5580,6 @@ class HelpPage(QWidget):
 <li>找東西：篩選有「沒看過、收藏、有初剪、顏色標籤、有備註、已歸檔」；🧪 開「進階搜尋」可以打 &gt;1h 4k hevc 這種條件。</li>
 <li>電腦怪怪的、畫面卡：LOG 頁有錯誤紀錄、卡頓紀錄（會記卡在哪一行）、當機傾印，可以「📤 匯出最近 7 天」給我看。</li>
 <li>重複的影片：🧪 實驗工作區「🔍 找重複」看大小／長度，「🧬 找畫面相似」看畫面（轉過檔、縮小的也找得到）；選一部按「🆚 並排比較」決定留哪部，或「🏷 每組只留最大的」一次標 F。</li>
-<li>🔥 HotZone（整進 SortCut 了）：左邊「HotZone 檔案／圖片與影片／傳輸與熱區／系統」就是 HotZone 原本的各頁，點了直接在 SortCut 裡面顯示（HotZone 的畫面嵌在右邊，要電腦上的 Python 裝 PySide6）。「HotZone 總管」管背景引擎、整合資料。第一次：①「🔍 檢查環境」②沒裝好按「📦 安裝需要的套件」（用電腦上的 Python 3.11）③原本的 HotZoneFM.exe 還在跑就按「🔁 接手」，沒在跑就按「▶ 啟動背景引擎」（Windows 會問一次系統管理員權限）④「🪟 打開 HotZone」。設定、搬檔佇列、熱區、索引、保管區都還是讀原本 HotZone 的資料夾。硬碟協調員：同一顆 HDD 兩邊都在大量讀寫、忙碌一直很高時只讓一邊做（你排的優先，背景工作輪流），每一次讓誰都記在 HotZone 頁和 LOG。</li>
 <li>🔁 轉檔工作區：①「➕ 選檔加入」選要轉的（非 MP4 → H.265 MP4、H.264 MP4 → H.265、或兩種）、類型、大小範圍、資料夾（含子資料夾），排序可以選「💡 最省空間優先」（位元率高的先轉）；②「⚙ 轉檔中」看進度、重新排序、暫停；③「✔ 轉檔完成」看轉檔前後大小差多少，雙擊打開轉好的 MP4 抽檢（或按「🎲 隨機抽 5 部」），沒問題再按「🗑 刪除已轉檔完成的原檔」。轉好的放在原本的資料夾，原檔先搬到那顆硬碟最外層的 DELETE 資料夾；預覽圖、分級、人物都沿用不重做。每部都會自動檢查長度和畫質（SSIM），轉了沒變小的會自動放棄、留原檔。<br>
 🎯 <b>自動方式（預設）</b>：每一部先從 10%／30%／50%／70%／90% 各取一小段，用顯示卡試不同 CQ，找「畫質分數（SSIM）還在 0.985 以上」最省的那個再整部轉，轉完不再整部重比。
 轉完沒到目標的：先按「🔍 沒到目標的重新驗證畫質」（之前 .ts 這類分數算錯的很多其實沒問題），還是沒到的再按「🔁 沒到目標的全部重轉」（用 DELETE 裡的原檔重轉，到目標才換掉舊的，原檔留在 DELETE 等你刪），或「↩ 全部還原」。</li>
@@ -7243,327 +6936,6 @@ class FCEmbedPage(QWidget):
         self.win.msg('📥 複製舊 FileCompare 資料中…（大的話要幾分鐘）', 60000); bg(job, done, lambda e: (tm.stop(), QMessageBox.warning(self, '📥 匯入', f'複製失敗：{e}')))
 
 
-class HZEmbedPage(QWidget):
-    """HotZone 的畫面嵌在 SortCut 裡（V0.1.56）：用電腦上的 Python＋PySide6 開一個沒有邊框的 HotZone 視窗，把它放進這一頁；
-    左邊選單點 HotZone 的哪一頁，就叫它切過去（HotZone 自己的左側選單藏起來）。整個是一個程式的感覺。"""
-    def __init__(self, win):
-        super().__init__(); self.win = win; self.srv = None; self.sock = None; self.proc = None; self.container = None; self.fw = None; self.want = ''; self.buf = b''; self._t_start = 0
-        self.name = f'VideoSift_HZEmbed_{os.getpid()}_{int(time.time())}'
-        v = QVBoxLayout(self); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
-        self.msgw = QFrame(); self.msgw.setObjectName('hero'); mv = QVBoxLayout(self.msgw); mv.setContentsMargins(20, 18, 20, 18)
-        self.msg = shrinkable(QLabel('HotZone 準備中…'), True); self.msg.setStyleSheet('font-size:15px;background:transparent'); mv.addWidget(self.msg)
-        self.b1 = QPushButton('▶ 啟動 HotZone 背景引擎'); self.b1.setObjectName('start'); self.b2 = QPushButton('📦 安裝 PySide6（HotZone 畫面要用）'); self.b3 = QPushButton('🔥 到 HotZone 總管'); self.b4 = QPushButton('🔄 重新開 HotZone 畫面')
-        mv.addWidget(flow_row([self.b1, self.b2, self.b4, self.b3])); mv.addStretch(1)
-        self.host = QWidget(); self.hl = QVBoxLayout(self.host); self.hl.setContentsMargins(0, 0, 0, 0)
-        v.addWidget(self.msgw); v.addWidget(self.host, 1); self.host.hide()
-        self.b1.clicked.connect(lambda: bg(lambda: ENG.hz.start('HotZone 頁'), lambda r: (self.win.msg('🔥 ' + r['message'], 8000), QTimer.singleShot(4000, self.ensure))))
-        self.b2.clicked.connect(lambda: bg(lambda: ENG.hz.install(True), lambda r: self.win.msg('🔥 ' + r['message'], 10000)))
-        self.b3.clicked.connect(lambda: self.win.nav.setCurrentRow(11)); self.b4.clicked.connect(lambda: (self._kill(), self.ensure()))
-        self.tm = QTimer(self); self.tm.timeout.connect(self._watch); self.tm.start(1500)
-
-    def _show_msg(self, text, start=False, pyside=False, again=False):
-        self.msg.setText(text); self.b1.setVisible(start); self.b2.setVisible(pyside); self.b4.setVisible(again); self.msgw.show()
-        if self.container is None: self.host.hide()
-
-    def show_hz(self, pid):
-        self.want = pid; self.ensure(); self.send('go ' + pid)
-
-    def ensure(self):
-        H = getattr(ENG, 'hz', None)
-        if H is None: self._show_msg('HotZone 模組沒有載入（LOG 有原因）'); return
-        if self.container is not None and self.sock is not None: return
-        if self.proc is not None and self.proc.poll() is None and time.time() - self._t_start < 40: return          # 正在開
-        if getattr(H, 'migrating', False): self._show_msg('🔥 HotZone 資料整合中，好了會自動打開…'); return
-        def chk():
-            pg = H.ping(fresh=True); env = H.env if (H.env or {}).get('exe') else H.check_env(); return pg, env
-        bg(chk, self._ensure2)
-
-    def _ensure2(self, r):
-        pg, env = r; H = ENG.hz
-        if getattr(H, 'migrating', False): self._show_msg('🔥 HotZone 資料整合中，好了會自動打開…'); return
-        if not pg: self._show_msg('🔥 HotZone 背景引擎沒有在跑。按「▶ 啟動」（Windows 會問一次系統管理員權限）；第一次用請先到「HotZone 總管」檢查環境。', start=True); return
-        if not (env or {}).get('pyside6'):
-            self._show_msg('🔥 HotZone 的畫面要用電腦上 Python 的 PySide6（含網頁元件）才能嵌進 SortCut。按「📦 安裝 PySide6」（大約 10 分鐘），裝好會自動打開。', pyside=True); return
-        if self.container is not None and self.sock is not None: return
-        if self.proc is not None and self.proc.poll() is None and time.time() - self._t_start < 40: return
-        from PySide6.QtNetwork import QLocalServer
-        if self.srv is None:
-            QLocalServer.removeServer(self.name); self.srv = QLocalServer(self); self.srv.listen(self.name); self.srv.newConnection.connect(self._conn)
-        try:
-            import vs_hotzone as VH
-            self.proc = subprocess.Popen([H.pyw(env), H.boot_path(), '--root', str(H.root()), '--embed', self.name], creationflags=core.NO_WINDOW, stdin=subprocess.DEVNULL,
-                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, env=VH.clean_env())
-            self._t_start = time.time(); ENG.log.w(f'🔥 打開嵌進 SortCut 的 HotZone 畫面（{self.name}）')
-            self._show_msg('🔥 正在打開 HotZone…（第一次大約 5～10 秒）')
-        except Exception as ex: self._show_msg(f'HotZone 畫面開不起來：{ex}', again=True)
-
-    def _conn(self):
-        s_ = self.srv.nextPendingConnection()
-        if s_ is None: return
-        self.sock = s_; self.buf = b''; s_.readyRead.connect(self._read); s_.disconnected.connect(self._gone)
-
-    def _read(self):
-        if self.sock is None: return
-        self.buf += bytes(self.sock.readAll())
-        while b'\n' in self.buf:
-            line, self.buf = self.buf.split(b'\n', 1); cmd = line.decode('utf-8', 'replace').strip()
-            if cmd.startswith('hwnd '):
-                try: self._embed(int(cmd[5:]))
-                except Exception: ENG.log.err('嵌入 HotZone 畫面')
-
-    def _embed(self, hwnd):
-        if self.container is not None: self.container.setParent(None); self.container.deleteLater(); self.container = None
-        self.fw = QWindow.fromWinId(hwnd); self.container = QWidget.createWindowContainer(self.fw, self.host)
-        self.container.setFocusPolicy(Qt.StrongFocus); self.container.setMinimumSize(200, 200); self.hl.addWidget(self.container)
-        self.msgw.hide(); self.host.show(); ENG.log.w('🔥 HotZone 畫面嵌進 SortCut 了')
-        if self.want: self.send('go ' + self.want)
-
-    def send(self, line):
-        try:
-            if self.sock is not None: self.sock.write((line + '\n').encode('utf-8')); self.sock.flush(); self.sock.waitForBytesWritten(300)
-        except Exception: pass
-
-    def _detach(self):
-        """先把 HotZone 的視窗從 SortCut 拿出來，免得 SortCut 關掉時把別的程式的視窗一起毀掉."""
-        try:
-            if self.fw is not None: self.fw.hide(); self.fw.setParent(None)
-        except Exception: pass
-        if self.container is not None:
-            try: self.container.setParent(None); self.container.deleteLater()
-            except Exception: pass
-        self.container = None; self.fw = None
-
-    def _gone(self):
-        try:
-            snd = self.sender()
-            if snd is not None and self.sock is not None and snd is not self.sock: return     # 舊的那個斷了（HotZone 自己重開畫面），新的照用
-        except Exception: pass
-        if self.sock is None and self.container is None: return
-        self.sock = None; self._detach(); self.host.hide()
-        if not self.win.quitting: self._show_msg('HotZone 畫面關掉了（背景引擎還在跑的話，搬檔、熱區照常）。', again=True); ENG.log.w('🔥 嵌進來的 HotZone 畫面關掉了')
-
-    def _watch(self):
-        if self.proc is not None and self.proc.poll() is not None and self.sock is None and self.container is None and self.isVisible():
-            self.proc = None; self._show_msg('HotZone 畫面沒有打開（LOG\\videosift_boot_log.txt 在 HotZone 資料夾）。', again=True); self._t_try = time.time() + 60
-        elif self.isVisible() and self.container is None and self.proc is None and time.time() - getattr(self, '_t_try', 0) > 8:
-            self._t_try = time.time(); self.ensure()                              # 引擎剛啟動、PySide6 剛裝好：自動再試
-
-    def _kill(self):
-        self._detach(); self.send('quit')
-        try:
-            if self.sock is not None: self.sock.disconnectFromServer()
-        except Exception: pass
-        self.sock = None; self.host.hide()
-        try:
-            if self.proc is not None and self.proc.poll() is None: QTimer.singleShot(1500, lambda p=self.proc: p.poll() is None and p.kill())
-        except Exception: pass
-        self.proc = None
-
-    def shutdown(self):
-        self._kill()
-        try:
-            if self.srv is not None: self.srv.close()
-        except Exception: pass
-
-
-class HotZonePage(QWidget):
-    """🔥 HotZone（V0.1.55 整進 SortCut）：背景引擎狀態、啟動／停止／接手原本的 HotZoneFM.exe、打開 HotZone 視窗、硬碟協調員."""
-    def __init__(self, win):
-        super().__init__(); self.win = win; v = QVBoxLayout(self); v.setContentsMargins(10, 8, 10, 8); v.setSpacing(8)
-        hero = QFrame(); hero.setObjectName('hero'); hv = QVBoxLayout(hero); hv.setContentsMargins(12, 10, 12, 10); v.addWidget(hero)
-        self.h1 = QLabel('🔥 HotZone 總管'); self.h1.setStyleSheet('font-weight:900;font-size:16px;background:transparent'); hv.addWidget(self.h1)
-        self.h2 = shrinkable(QLabel(''), True); self.h2.setObjectName('muted'); self.h2.setTextFormat(Qt.RichText); hv.addWidget(self.h2)
-        self.b_start = QPushButton('▶ 啟動背景引擎'); self.b_start.setObjectName('start'); self.b_stop = QPushButton('⏹ 停止'); self.b_take = QPushButton('🔁 接手原本的 HotZone')
-        self.b_open = QPushButton('🗂 打開 HotZone 檔案總管'); self.b_open.setStyleSheet('QPushButton{font-weight:800}'); self.b_root = QPushButton('📁 HotZone 資料夾…')
-        self.b_win = QPushButton('🪟 另開視窗'); self.b_win.setToolTip('不嵌在 SortCut 裡，另外開一個 HotZone 視窗（或 Edge 視窗）')
-        hv.addWidget(flow_row([self.b_open, self.b_start, self.b_take, self.b_stop, self.b_root, self.b_win]))
-        mg = QFrame(); mg.setObjectName('card'); ml = QVBoxLayout(mg); ml.setContentsMargins(10, 8, 10, 8); hv.addWidget(mg); self.mig_box = mg
-        self.mig_l = shrinkable(QLabel(''), True); self.mig_l.setStyleSheet('background:transparent'); self.mig_l.setTextFormat(Qt.RichText); ml.addWidget(self.mig_l)
-        self.b_mig = QPushButton('📦 把偵測到的 HotZone 資料整合進 SortCut'); self.b_mig.setObjectName('start')
-        self.b_keep = QPushButton('📌 就用原本的資料夾（不整合）'); self.b_keep.setToolTip('不複製，SortCut 直接讀寫原本的 HotZone 資料夾（設定、佇列、熱區、索引都照舊）')
-        self.b_diag = QPushButton('🩺 連線診斷'); self.b_diag.setToolTip('一步一步檢查為什麼連不上原本的 HotZone 資料')
-        self.b_rep = QPushButton('📄 整合明細'); self.b_rep.hide()
-        ml.addWidget(flow_row([self.b_mig, self.b_keep, self.b_diag, self.b_rep]))
-        self.cand_w = QWidget(); self.cand_l = QVBoxLayout(self.cand_w); self.cand_l.setContentsMargins(0, 0, 0, 0); ml.addWidget(self.cand_w); self._cands_k = None
-        self.diag = shrinkable(QLabel(''), True); self.diag.setTextFormat(Qt.RichText); self.diag.setStyleSheet('background:transparent'); self.diag.hide(); ml.addWidget(self.diag)
-        g = QGroupBox('Python 環境（HotZone 的背景引擎用電腦上的 Python 3.11 跑，跟人臉辨識同一個）'); gl = QVBoxLayout(g); v.addWidget(g)
-        self.envl = shrinkable(QLabel('還沒檢查'), True); gl.addWidget(self.envl)
-        self.b_chk = QPushButton('🔍 檢查環境'); self.b_ins = QPushButton('📦 安裝需要的套件（Pillow、numpy、OpenCV）'); self.b_ins_w = QPushButton('📦 再裝視窗用的 PySide6（可以從檔案總管拖檔案進來）')
-        self.c_auto = QCheckBox('開 SortCut 時，如果 HotZone 沒在跑就自動啟動（會問一次系統管理員權限；HotZone 設定裡開「開機自動啟動」就不用問）')
-        gl.addWidget(flow_row([self.b_chk, self.b_ins, self.b_ins_w])); gl.addWidget(self.c_auto)
-        g2 = QGroupBox('現在在做什麼'); g2l = QVBoxLayout(g2); v.addWidget(g2)
-        self.sum = shrinkable(QLabel(''), True); self.sum.setTextFormat(Qt.RichText); g2l.addWidget(self.sum)
-        self.hot = _table(['磁碟', '熱區狀態', '說明', '外圈進度', '速度', '還要'], (60, 90, 360, 80, 90, 90)); self.hot.setMaximumHeight(180); g2l.addWidget(self.hot)
-        self.notes = shrinkable(QLabel(''), True); self.notes.setObjectName('muted'); g2l.addWidget(self.notes)
-        g3 = QGroupBox('⚖ 硬碟協調員（SortCut 和 HotZone 不同時把同一顆 HDD 頂在 100%）'); g3l = QVBoxLayout(g3); v.addWidget(g3)
-        rule = QLabel('同一顆 HDD 兩邊都在大量讀寫、忙碌一直很高（15 秒以上）時只讓一邊做：你排的工作優先（HotZone 搬檔佇列、SortCut 轉檔／初剪）；'
-                      '兩邊都是背景工作（預覽圖、讀影片資訊、熱區搬移、圖片分析）就輪流。被讓的那邊只是先不開新的，做到一半的照做完；不搶了 1 分鐘後兩邊照常。')
-        shrinkable(rule, True); rule.setObjectName('muted'); g3l.addWidget(rule)
-        self.c_arb = QCheckBox('開啟硬碟協調員'); self.sp_slice = QSpinBox(); self.sp_slice.setRange(1, 120); self.sp_slice.setSuffix(' 分鐘換一次')
-        self.sp_busy = QSpinBox(); self.sp_busy.setRange(50, 100); self.sp_busy.setSuffix(' % 以上算忙'); self.sp_mbps = QSpinBox(); self.sp_mbps.setRange(1, 500); self.sp_mbps.setSuffix(' MB/s 以上算 HotZone 在用')
-        g3l.addWidget(flow_row([self.c_arb, QLabel('背景工作輪流'), self.sp_slice, QLabel('忙碌'), self.sp_busy, QLabel('HotZone'), self.sp_mbps]))
-        self.arb = _table(['硬碟', '現在讓給', '原因', '從什麼時候'], (70, 100, 520, 110)); self.arb.setMaximumHeight(150); g3l.addWidget(self.arb)
-        self.arblog = QPlainTextEdit(); self.arblog.setReadOnly(True); self.arblog.setMaximumHeight(130); g3l.addWidget(self.arblog)
-        v.addStretch(1)
-        c = self.H().cfg() if self.H() else {}
-        self.c_auto.setChecked(bool(c.get('auto'))); self.c_arb.setChecked(c.get('arb', True) is not False); self.sp_slice.setValue(int(c.get('slice_min') or 10))
-        self.sp_busy.setValue(int(c.get('busy_pct') or 85)); self.sp_mbps.setValue(int(c.get('hz_mbps') or 3))
-        self.c_auto.toggled.connect(lambda on: self.H() and self.H().set_cfg(auto=bool(on))); self.c_arb.toggled.connect(lambda on: self.H() and self.H().set_cfg(arb=bool(on)))
-        self.sp_slice.valueChanged.connect(lambda x: self.H() and self.H().set_cfg(slice_min=int(x))); self.sp_busy.valueChanged.connect(lambda x: self.H() and self.H().set_cfg(busy_pct=int(x)))
-        self.sp_mbps.valueChanged.connect(lambda x: self.H() and self.H().set_cfg(hz_mbps=int(x)))
-        self.b_start.clicked.connect(self._start); self.b_stop.clicked.connect(self._stop); self.b_take.clicked.connect(self._take)
-        self.b_open.clicked.connect(lambda: self.win.nav.setCurrentRow(21)); self.b_win.clicked.connect(lambda: self._do(lambda H: H.open_ui())); self.b_root.clicked.connect(self._pick_root)
-        self.b_mig.clicked.connect(self._migrate); self.b_keep.clicked.connect(self._keep); self.b_diag.clicked.connect(self._diag)
-        self.b_rep.clicked.connect(lambda: getattr(self, '_rep', '') and QDesktopServices.openUrl(QUrl.fromLocalFile(self._rep)))
-        self.b_chk.clicked.connect(lambda: (self.envl.setText('檢查中…（5～20 秒）'), self._do(lambda H: (H.check_env(), {'ok': True, 'message': '檢查好了'})[1])))
-        self.b_ins.clicked.connect(lambda: self._do(lambda H: H.install(False))); self.b_ins_w.clicked.connect(lambda: self._do(lambda H: H.install(True)))
-        self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(2000)
-
-    def H(self): return getattr(ENG, 'hz', None)
-
-    def _do(self, fn):
-        H = self.H()
-        if H is None: self.win.msg('HotZone 模組沒有載入（LOG 有原因）'); return
-        bg(lambda: fn(H), lambda r: (self.win.msg('🔥 ' + str((r or {}).get('message') or ''), 10000), self.refresh()))
-
-    def _start(self):
-        H = self.H()
-        if H is None: return
-        if not H.looks_like_root(H.root()) and QMessageBox.question(self, 'HotZone', f'還沒找到原本的 HotZone 資料夾（現在：{H.root()}）。\n\n'
-                '直接啟動＝全新開始（原本的設定、搬檔佇列、熱區、索引都不會有）。\n要連原本的資料，請按「否」，再按「📁 HotZone 資料夾…」選原本的資料夾（或按「🩺 連線診斷」）。\n\n還是要全新開始？') != QMessageBox.Yes: return
-        self._do(lambda H: H.start('手動'))
-
-    def _stop(self):
-        if QMessageBox.question(self, 'HotZone', '停止 HotZone 背景引擎？（搬檔佇列、熱區搬移會停；做到一半的下次啟動會接著做）') == QMessageBox.Yes: self._do(lambda H: H.stop('手動'))
-
-    def _take(self):
-        if QMessageBox.question(self, '接手原本的 HotZone', '讓原本的 HotZoneFM.exe 背景引擎結束，改由 SortCut 裡的 HotZone 接著跑？\n\n設定、搬檔佇列、熱區、索引、保管區都照舊（同一個資料夾）；'
-                                '沒做完的搬檔會接著做。Windows 會問一次系統管理員權限。') == QMessageBox.Yes:
-            self._do(lambda H: H.takeover())
-
-    def _migrate(self):
-        H = self.H()
-        if H is None: return
-        src = str(H.root()); dst = str(H.home())
-        if QMessageBox.question(self, '整合進 SortCut', f'把 HotZone 的資料（設定、搬檔佇列、熱區、索引、保管區紀錄、LOG）\n從　{src}\n複製到　{dst}\n之後都用 SortCut 裡的？\n\n'
-                                '• HotZone 背景引擎、HotZone 畫面（包括原本的 HotZoneFM.exe）會先關掉，複製好再啟動（Windows 會問一次系統管理員權限），做到一半的搬檔會接著做\n'
-                                '• 被占用的檔案會等一下再試；真的複製不到的會列出來，已經複製好的下次不用重來\n'
-                                '• 原本的資料夾不刪，留著當備份；之後請不要再開那裡的 HotZoneFM.exe' +
-                                (f'\n\n⚠ {dst} 裡已經有一份 HotZone 資料，會先改名成 Data.舊_日期時間 留著（不會刪）' if (Path(dst) / 'Data').exists() and not (Path(dst) / '.vs_migrating').exists() else '')) != QMessageBox.Yes: return
-        self.b_mig.setEnabled(False); self.b_keep.setEnabled(False); self.mig_l.setText('📦 整合中…'); self._mig_busy = True
-        def prog(m): BUS.call.emit(lambda: self.mig_l.setText('📦 ' + esc_html(m))) if hasattr(BUS, 'call') else None
-        before = self.win._hz_before
-        def done(r):
-            self._mig_busy = False; self.b_mig.setEnabled(True); self.b_keep.setEnabled(True); self.win.msg('🔥 ' + r['message'], 15000)
-            self._rep = r.get('report') or ''; self.b_rep.setVisible(bool(self._rep))
-            if r.get('ok'): QMessageBox.information(self, 'HotZone 整合', r['message'])
-            else:
-                F = r.get('fails') or []
-                det = ('\n\n沒複製到的（前 15 個）：\n' + '\n'.join(f"• {x['file']}　← {x['why']}" for x in F[:15])) if F else ''
-                QMessageBox.warning(self, 'HotZone 整合', r['message'] + det)
-            self.refresh()
-        bg(lambda: self.H().migrate(prog, before), done, err=lambda ex: (setattr(self, '_mig_busy', False), self.b_mig.setEnabled(True), self.b_keep.setEnabled(True), self.mig_l.setText(f'📦 整合時出錯：{esc_html(str(ex))}')))
-
-    def _keep(self):
-        H = self.H()
-        if H is None: return
-        if QMessageBox.question(self, 'HotZone', f'不整合，SortCut 直接用原本的 HotZone 資料夾？\n{H.root()}\n\n（之後想整合，按「📦 整合」還是可以）') != QMessageBox.Yes: return
-        self._do(lambda H: H.keep_original())
-
-    def _diag(self):
-        H = self.H()
-        if H is None: return
-        self.diag.show(); self.diag.setText('🩺 檢查中…（5～30 秒）')
-        def got(r):
-            ic = lambda ok: "<span style='color:#45d483'>✔</span>" if ok else ("<span style='color:#ff6b6b'>✖</span>" if ok is False else '•')
-            self.diag.setText('<b>🩺 連線診斷</b><br>' + '<br>'.join(ic(x['ok']) + ' ' + esc_html(x['text']) for x in r.get('items') or []))
-        bg(H.diagnose, got, err=lambda ex: self.diag.setText(f'🩺 診斷出錯：{esc_html(str(ex))}'))
-
-    def _use_root(self, d):
-        H = self.H()
-        if H is None or not d: return
-        if QMessageBox.question(self, 'HotZone', f'改用這個 HotZone 資料夾？\n{d}\n\n（在跑的 HotZone 用的是別的資料夾的話，會自動重新啟動）') != QMessageBox.Yes: return
-        self.win.msg('🔥 換 HotZone 資料夾中…', 8000)
-        bg(lambda: H.set_root(d, self.win._hz_before), lambda r: (self.win.msg('🔥 ' + r['message'], 12000), self.refresh()))
-
-    def _pick_root(self):
-        d = QFileDialog.getExistingDirectory(self, '選 HotZone 的資料夾（有 HotZoneFM.exe 或 Data\\settings.json 的那個）')
-        if not d: return
-        H = self.H()
-        if H is None: return
-        if not H.looks_like_root(d) and QMessageBox.question(self, 'HotZone', f'{d}\n看起來不是 HotZone 的資料夾（沒有 HotZoneFM.exe 或 Data\\settings.json）。\n還是要用這個資料夾（全新開始）？') != QMessageBox.Yes: return
-        before = self.win._hz_before
-        self.win.msg('🔥 換 HotZone 資料夾中…', 8000)
-        bg(lambda: H.set_root(d, before), lambda r: (self.win.msg('🔥 ' + r['message'], 12000), self.refresh()))
-
-    def refresh(self):
-        if not self.isVisible() or self.H() is None: return
-        bg(self.H().status, self._got)
-
-    def _got(self, st):
-        e = st.get('env') or {}
-        self.envl.setText(('✔ ' if e.get('ok') else '✖ ') + (f"Python {e.get('py')}（{e.get('exe')}）· Pillow {e.get('pil') or '沒有'} · numpy {e.get('numpy') or '沒有'} · OpenCV {e.get('cv2') or '沒有'} · 視窗用的 PySide6 {e.get('pyside6') or '沒有（用 Edge 視窗開）'}"
-                                                         if e.get('py') else '還沒檢查（按「🔍 檢查環境」）') + ('　📦 安裝中…' if st.get('installing') else ''))
-        if st['running']:
-            who = 'SortCut 在跑' if st['ours'] else '原本的 HotZoneFM.exe 在跑（按「🔁 接手」改由 SortCut 跑）'
-            self.h1.setText(f"🔥 HotZone V{st['ver']}　<span style='color:#45d483'>● 執行中</span>"); self.h1.setTextFormat(Qt.RichText)
-            adm = '系統管理員 ✔' if st.get('admin') else "<span style='color:#f0ad4e'>不是系統管理員（熱區、MFT 索引不能用）</span>"
-            self.h2.setText(f"{who} · 連接埠 {st['port']} · {adm}"
-                            f"<br>資料夾：{esc_html(st['root'])}（設定、搬檔佇列、熱區、索引、保管區都讀這裡）" +
-                            (f"<br><span style='color:#ff6b6b'>⚠ 在跑的 HotZone 用的是另一個資料夾：{esc_html(st.get('eng_root') or '')}（不是上面這個）→ 按「📁 HotZone 資料夾…」重選一次會自動換過去，或按「🩺 連線診斷」</span>" if st.get('other_root') else ''))
-        else:
-            self.h1.setText("🔥 HotZone　<span style='color:#7f8a99'>● 沒有在跑</span>"); self.h1.setTextFormat(Qt.RichText)
-            self.h2.setText(f"資料夾：{esc_html(st['root'])}" + ('' if st.get('root_found') else '（還沒找到原本的 HotZone：按「📁 HotZone 資料夾…」選，或直接啟動＝全新開始）') +
-                            ('<br>先按「🔍 檢查環境」，沒裝好就按「📦 安裝需要的套件」，再按「▶ 啟動背景引擎」' if not e.get('ok') else '<br>按「▶ 啟動背景引擎」（Windows 會問一次系統管理員權限）'))
-        self.b_take.setVisible(bool(st['running'] and not st['ours'])); self.b_stop.setEnabled(bool(st['running'])); self.b_open.setEnabled(bool(st['running']))
-        if getattr(self, '_mig_busy', False): pass
-        elif st.get('migrating'):
-            self.mig_l.setText('📦 ' + esc_html(st.get('mig_msg') or '整合中…') + '（從手機開始的）'); self.b_mig.setEnabled(False); self.b_keep.setEnabled(False)
-        elif st.get('migrated'):
-            mf = (st.get('cfg') or {}).get('migrated_from')
-            self.b_mig.setEnabled(True); self.b_keep.setEnabled(True)
-            self.mig_l.setText('✔ HotZone 的資料已經整合在 SortCut 裡：' + esc_html(st['home']) + (f'（原本的 {esc_html(mf)} 留著當備份）' if mf else '')); self.b_mig.hide(); self.b_keep.hide()
-        elif st.get('keep_orig'):
-            self.mig_l.setText(f"✔ 直接用原本的 HotZone 資料夾：<b>{esc_html(st['root'])}</b>（不整合；想整合還是可以按下面的按鈕）")
-            self.b_mig.show(); self.b_mig.setEnabled(bool(st.get('root_found'))); self.b_keep.hide()
-        else:
-            part = "<br><span style='color:#f0ad4e'>上次整合沒做完：再按一次只補沒複製到的。</span>" if st.get('mig_partial') else ''
-            self.mig_l.setText((f"目前用的是偵測到的 HotZone 資料夾：<b>{esc_html(st['root'])}</b><br>按下面的按鈕，把它整合進 SortCut（複製到 {esc_html(st['home'])}，之後都用那裡的；原本的留著當備份），"
-                                "或者不整合、直接用原本的資料夾。連不上就按「🩺 連線診斷」。" if st.get('root_found') else
-                                f"還沒找到原本的 HotZone 資料夾（現在：{esc_html(st['root'])}）。按「📁 HotZone 資料夾…」選有 HotZoneFM.exe 或 Data\\settings.json 的那個，或按「🩺 連線診斷」看找到了哪些。") + part)
-            self.b_mig.show(); self.b_mig.setEnabled(bool(st.get('root_found'))); self.b_keep.setVisible(bool(st.get('root_found')))
-        if not st.get('root_found') and not st.get('migrated') and not getattr(self, '_auto_diag', False) and self.H() is not None:
-            self._auto_diag = True; bg(self.H().diagnose)                          # 還沒找到原本的：自動找一次，把找到的列出來
-        ck = json.dumps([c.get('path') for c in st.get('cands') or []])
-        if ck != self._cands_k:                                                   # 診斷找到的其他 HotZone 資料夾：一鍵改用
-            self._cands_k = ck
-            while self.cand_l.count():
-                it = self.cand_l.takeAt(0); w = it.widget()
-                if w is not None: w.deleteLater()
-            if st.get('cands'):
-                hd = QLabel('<b>電腦上找到的其他 HotZone 資料夾</b>（最後改動越新的，越可能是平常在用的）'); hd.setTextFormat(Qt.RichText); hd.setStyleSheet('background:transparent'); self.cand_l.addWidget(hd)
-            for c in st.get('cands') or []:
-                lb = shrinkable(QLabel(f"{c.get('path')}　·　佇列 {c.get('queue', 0)} 筆　·　最後改動 " + (time.strftime('%Y-%m-%d %H:%M', time.localtime(c['t'])) if c.get('t') else '—') + ('　·　有 HotZoneFM.exe' if c.get('exe') else '')), True)
-                lb.setStyleSheet('background:transparent'); bt = QPushButton('用這個'); bt.clicked.connect(lambda _=False, p=c.get('path'): self._use_root(p))
-                self.cand_l.addWidget(flow_row([bt, lb]))
-        q = st.get('queue') or {}; ix = st.get('index') or {}
-        self.sum.setText((f"搬檔佇列：在跑 <b>{q.get('running', 0)}</b> · 排隊 {q.get('queued', 0)} · 等待 {q.get('waiting', 0)}" + (f" · {fmt_b(q.get('speed') or 0)}/s" if q.get('speed') else '') +
-                          (' · <b style="color:#f0ad4e">全部暫停中</b>' if q.get('paused_all') else '') + ('　｜　熱區：<b style="color:#f0ad4e">暫停中</b>' if st.get('hot_paused') else '') +
-                          (f"　｜　索引：{esc_html(str(ix.get('msg') or ix.get('state') or ''))[:80]}" if isinstance(ix, dict) and (ix.get('msg') or ix.get('state')) else ''))
-                         if st['running'] else '—')
-        H = st.get('hot') or []; self.hot.setRowCount(len(H))
-        for i, h in enumerate(H):
-            for j, val in enumerate((h.get('letter') or '', h.get('state') or '', h.get('msg') or '', f"{h.get('pct_in') or 0:.0f}%" if h.get('pct_in') is not None else '',
-                                     (fmt_b(h.get('rate') or 0) + '/s') if h.get('rate') else '', eta_txt(h.get('eta')) if h.get('eta') else '')):
-                self.hot.setItem(i, j, _ti(val))
-        self.notes.setText('　'.join('⚠ ' + str(n.get('text') or '') for n in (st.get('notices') or [])[-5:]))
-        A = st.get('arb') or []; self.arb.setRowCount(len(A))
-        for i, a in enumerate(A):
-            for j, val in enumerate((a['disk'], 'SortCut' if a['owner'] == 'vs' else 'HotZone', a['why'], time.strftime('%H:%M:%S', time.localtime(a['since'])))): self.arb.setItem(i, j, _ti(val))
-        txt = '\n'.join(time.strftime('%m-%d %H:%M:%S', time.localtime(x['t'])) + f"　{x['disk']}　→ {x['why']}" for x in reversed(st.get('arb_log') or [])) or '（還沒有搶過硬碟）'
-        if self.arblog.toPlainText() != txt: self.arblog.setPlainText(txt)
-
-
 class ReportChart(QWidget):
     """V0.2.35 最近 14 天每天分級幾部（S／A／E／F 疊起來）."""
     def __init__(self, days):
@@ -8727,10 +8099,6 @@ class NavDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-HZ_PAGES = {20: 'home', 21: 'explorer', 22: 'search', 23: 'space', 24: 'dupes', 25: 'vault', 26: 'images', 27: 'comfy', 28: 'video', 29: 'queue', 30: 'compare',
-            31: 'hot', 32: 'disks', 33: 'settings', 34: 'log', 35: 'help'}      # SortCut 選單頁碼 → HotZone 頁面（HotZone 的畫面嵌在 SortCut 裡）
-
-
 class AdvPage(QWidget):
     """V0.7.17 🧩 進階功能：新功能不再擠在左邊選單，這裡一格一格點進去（手機「工具」也一樣有一格）."""
 
@@ -8769,11 +8137,6 @@ class AdvPage(QWidget):
             ix_ = AI_._G(ENG)['ev'].get('index') or {}
             if ix_.get('run'): live[79] = f"▶ 建索引 {ix_.get('done', 0):,}／{ix_.get('total', 0):,} 張"
         except Exception: pass
-        try:
-            import vs_bdcmp as BD_
-            J_ = BD_._job(ENG)
-            if J_.get('run'): live[76] = '▶ ' + str(J_.get('msg') or '比對中')
-        except Exception: pass
         self._fill(live)
 
 
@@ -8782,21 +8145,17 @@ class NavList(QListWidget):
     GROUPS = [('① 檔案管理（16 格快速檢索）', '#2f9bff', [(71, 'FileCompare 總覽', '📊'), (44, '影片快速分類（16 格）', '🎞'), (40, '整理總覽', '🏠'), (43, '整理精靈', '🚀'), (45, '資料夾包', '📦'), (50, '搜尋篩選', '🔎')]),
               ('② 檔案剪輯（10 秒一張截圖）', '#4dc9ff', [(70, 'VideoSift 總覽', '📊'), (0, '檔案總管＋初剪', '▦'), (6, '操作紀錄', '📒')]),
               ('③ 畫質降容量（SSIM）', '#f0ad4e', [(72, 'H265 總覽', '📊'), (74, '檔案總覽（哪裡最大・搜尋）', '🗺'), (1, '轉檔（H.265）', '🔁'), (57, '影片瘦身（畫質目標）', '🗜'), (14, '滾動式參數', '📈'), (13, '碼率測試', '🧪')]),
-              ('④ 隔離區・壞掉的檔（待修）', '#ff6b6b', [(49, '損毀檢查', '🩺'), (66, 'SortCut 讀不了的影片', '⚠'), (51, '隔離區', '🧺'), (52, '雜物清理', '🧹'), (25, 'HotZone 保管區', '🛟')]),
-              ('⑤ 重複檔案', '#b48cff', [(47, '重複檔', '🔁'), (48, '重複資料夾', '📁'), (46, '重複資料夾最佳解', '🧭'), (24, 'HotZone 重複檔', '👯')]),
-              ('⑥ 照片分類與找圖', '#ff7eb6', [(75, 'JPG 圖片快速分類', '🖼'), (53, '相似／連拍', '🖼'), (54, '依日期整理', '📅'), (55, '時間軸', '🗓'), (56, '照片地圖', '🗺'), (59, '活動', '🧳'), (60, '最愛', '⭐'),
-                                       (26, 'HotZone 圖片分類', '🎨'), (27, '生圖比較', '🖼')]),
-              ('HotZone 檔案與硬碟', '#43d9ff', [(11, 'HotZone 總管', '🔥'), (20, 'HotZone 總覽', '📋'), (21, 'HotZone 檔案總管', '🗂'), (22, '搜尋', '🔍'), (23, '空間分析', '📊'),
-                                          (28, '影片工具', '🎬'), (29, '傳輸佇列', '⇅'), (30, '資料夾同步', '⇄'), (31, '熱處理', '♨'), (32, '磁碟', '💽')]),
+              ('④ 隔離區・壞掉的檔（待修）', '#ff6b6b', [(49, '損毀檢查', '🩺'), (66, 'SortCut 讀不了的影片', '⚠'), (51, '隔離區', '🧺'), (52, '雜物清理', '🧹')]),
+              ('⑤ 重複檔案', '#b48cff', [(47, '重複檔', '🔁'), (48, '重複資料夾', '📁'), (46, '重複資料夾最佳解', '🧭')]),
+              ('⑥ 照片分類與找圖', '#ff7eb6', [(75, 'JPG 圖片快速分類', '🖼'), (53, '相似／連拍', '🖼'), (54, '依日期整理', '📅'), (55, '時間軸', '🗓'), (56, '照片地圖', '🗺'), (59, '活動', '🧳'), (60, '最愛', '⭐')]),
               ('電腦與背景', '#45d483', [(2, '後台狀態', '🖥'), (78, '進階功能（搬檔、比對、新功能）', '🧩'), (42, '整理的後台', '⚙'), (41, '資料分析', '📈'), (58, '備份檢查', '💾'),
                                     (61, '整理的操作紀錄', '🧾')]),
-              ('設定與說明', '#9aa5b3', [(3, '設定：SortCut', '⚙'), (62, '設定：整理（FileCompare）', '🔧'), (33, '設定：HotZone', '🔥'), (5, '版本與更新', '⟳'),
-                                     (8, '使用說明', '📖'), (64, '說明：整理', '📖'), (35, '說明：HotZone', '❓'), (4, 'LOG', '📜'), (63, 'LOG：整理', '📜'), (34, 'LOG：HotZone', '📜')])]
+              ('設定與說明', '#9aa5b3', [(3, '設定：SortCut', '⚙'), (62, '設定：整理（FileCompare）', '🔧'), (5, '版本與更新', '⟳'),
+                                     (8, '使用說明', '📖'), (64, '說明：整理', '📖'), (4, 'LOG', '📜'), (63, 'LOG：整理', '📜')])]
     ADV = [('🧠 AI', [(79, 'AI 找照片', '🧠', '打「聖誕節」「狗狗」就找到照片、以圖搜圖、一次分類（自己電腦跑，不上傳）')]),
            ('📱 手機入口', [(81, '其他手機入口（工作／私人…）', '📱', '再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）')]),
-           ('📥 照片整理', [(80, 'IG 整理', '📥', '各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'), (82, '跳舞精華', '💃', '螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）'), (83, 'YouTube（官方介面）', '▶', '登入自己的頻道：讀出全部影片、把私人改成不公開')]),
-           ('🚛 搬檔與比對', [(77, '穩定搬檔', '🚛', '排隊、不卡硬碟：一筆一筆排，同一顆硬碟一次一筆、不同硬碟同時傳'), (76, '兩邊比對', '🔁', '舊資料包 vs 硬碟：幾 % 已經有了、抽查內容、比影片長度'),
-                              (73, '多步搬硬碟（D⇄H）', '🚚', '照順序搬：選的 → C、剩下 → B、B 原本的 → A'), (15, '整顆搬到另一顆', '📦', '整顆硬碟搬到另一顆，預覽圖、紀錄跟著走')]),
+           ('📥 照片整理', [(80, 'IG 整理', '📥', '各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'), (82, '跳舞精華', '💃', '螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）')]),
+           ('🚛 搬檔', [(77, '穩定搬檔', '🚛', '左邊放要搬的、右邊選目的資料夾、中間調速度：排隊慢慢搬，不會把硬碟吃滿'), (15, '整顆搬到另一顆', '📦', '整顆硬碟搬到另一顆，預覽圖、紀錄跟著走')]),
            ('🧪 新功能', [(16, '新功能工具箱', '🧰', '每個新功能一張卡：亮的一按就用、暗的一按先打開'), (7, '實驗工作區', '🧪', '所有實驗功能的開關')])]   # V0.7.17 🧩 進階功能：新功能不擠在左邊選單
     ADV_PAGES = {pg for _g, L in ADV for pg, *_x in L}
     NAMES = {**{pg: (ic, nm) for _g, L in ADV for pg, nm, ic, _d in L}, **{pg: (ic, nm) for _g, _c, L in GROUPS for pg, nm, ic in L}}
@@ -8812,7 +8171,7 @@ class NavList(QListWidget):
             for pg, nm, ic in L:
                 it = QListWidgetItem(nm); it.setData(Qt.UserRole, pg); it.setData(Qt.UserRole + 1, col); it.setData(Qt.UserRole + 2, 'item'); it.setData(Qt.UserRole + 3, ic)
                 it.setToolTip(nm); self.addItem(it); self._items[pg] = it; its.append(it)
-                if pg == 73:                                                     # V0.5.85 🚚 紅色、粗體：很重要
+                if False:                                                     # V0.5.85 🚚 紅色、粗體：很重要
                     try: f_ = it.font(); f_.setBold(True); it.setFont(f_); it.setForeground(QColor('#ff5252'))
                     except Exception: pass
             self._groups.append((h, gname, its))
@@ -8859,15 +8218,6 @@ class NavList(QListWidget):
                     shut |= {g for _h, g, _i in self._groups if now - float(seen.get(g, 0)) > 14 * 86400 and g not in (ENG.cfg.get('nav_keep') or [])}
         return shut
 
-    @staticmethod
-    def _no_hz():
-        """V0.6.47 介面簡化：這台沒設定過 HotZone → 選單裡 HotZone 的項目先藏起來（設定 →「顯示 HotZone 選單」可以打開）."""
-        try:
-            if ENG.cfg.get('nav_show_hz') is True: return False
-            H = getattr(ENG, 'hz', None)
-            return not (H is not None and (H.cfg() or {}).get('root'))
-        except Exception: return False
-
     def _seen(self, g):
         try:
             seen = dict(ENG.cfg.get('nav_seen') or {}); now = time.time()
@@ -8899,10 +8249,9 @@ class NavList(QListWidget):
         """收起來的分組只留標題（目前這頁所在的組一定打開）；V0.5.70 只顯示目前這一邊（🎛 左上角切換）的分組."""
         try:
             shut = self._shut(); cur = self._items.get(self._page); m = getattr(self, 'mode', '')
-            nohz = self._no_hz()
             for h, name, its in self._groups:
                 gm = self.group_mode(name); away = bool(m and gm and gm != m and cur not in its)
-                vis = [it for it in its if not (nohz and ('HotZone' in (it.text() or '') or 'HotZone' in name) and it is not cur)]
+                vis = list(its)
                 h.setHidden(away or not vis)
                 off = away or (name in shut and cur not in its)
                 for it in its: it.setHidden(off or it not in vis)
@@ -8996,7 +8345,7 @@ class CoverPage(QWidget):
     COVER_BTNS = [(44, '①', '檔案管理', '16 格快速分類到資料夾', '#2f9bff'), (0, '②', '檔案剪輯', '每 10 秒一張・分級・初剪', '#4dc9ff'),
                   (1, '③', '畫質降容量', '轉 H.265・SSIM 畫質目標', '#f0ad4e'), (49, '④', '隔離區・壞檔', '損毀檢查・修復・隔離', '#ff6b6b'),
                   (47, '⑤', '重複檔案', '指紋比對・最佳解', '#b48cff'), (53, '⑥', '照片分類', '相似・日期・地圖・活動', '#ff7eb6'),
-                  (2, '🖥', '後台', '背景工作・硬碟狀態', '#45d483'), (3, '⚙', '設定', 'SortCut／整理／HotZone', '#9aa5b3')]   # V0.5.09 照工作流程
+                  (2, '🖥', '後台', '背景工作・硬碟狀態', '#45d483'), (3, '⚙', '設定', 'SortCut／整理', '#9aa5b3')]   # V0.5.09 照工作流程
 
     def __init__(self, win):
         super().__init__(); self.win = win; self.t0 = time.time()
@@ -9353,29 +8702,22 @@ class Main(QMainWindow):
         self.sys_panel.clicked.connect(lambda: self.b_perf.toggle())
         self.browse = BrowsePage(self); self.conv = ConvPage(self); self.bgp = BgPage(self); self.setp = SetPage(self); self.logp = LogPage(self); self.upd = UpdPage(self)
         self.opsp = OpsPage(self); self.lab = LabPage(self); self.helpp = HelpPage(self); self.people = PeoplePage(self)
-        self.hzp = HotZonePage(self); self.hzembed = HZEmbedPage(self)
-        try:
-            if getattr(ENG, 'hz', None) is not None: ENG.hz.ui_before = self._hz_before   # 手機按整合時也能先關掉嵌著的 HotZone 畫面
-        except Exception: pass
-        for w in (self.browse, self.conv, self.bgp, self.setp, self.logp, self.upd, self.opsp, self.lab, self.helpp, self.people, QWidget(), self.hzp):     # 第 10 頁是「分級」（用檔案總管），佔個位
+        for w in (self.browse, self.conv, self.bgp, self.setp, self.logp, self.upd, self.opsp, self.lab, self.helpp, self.people, QWidget(), QWidget()):     # 第 10 頁是「分級」（用檔案總管），佔個位；第 11 頁原本 HotZone（V0.8.37 拿掉）
             self.stack.addWidget(w if w is self.browse else scroll_wrap(w))          # V0.1.53 每一頁都不會把視窗撐寬（太窄就出現捲軸）
-        self.stack.addWidget(self.hzembed)                                       # 第 12 個：HotZone 的各頁（嵌進來的 HotZone 畫面）
+        self.stack.addWidget(QWidget())                                          # 第 12 個：原本 HotZone 的各頁（V0.8.37 拿掉，佔位）
         self.brtest = BrTestPage(self); self.stack.addWidget(scroll_wrap(self.brtest))   # 第 13 個：🧪 碼率測試（V0.1.60）
         self.learnp = LearnPage(self); self.stack.addWidget(scroll_wrap(self.learnp))     # 第 14 個：📈 滾動式參數（V0.1.65）
         self.movep = MovePage(self); self.stack.addWidget(scroll_wrap(self.movep))       # 第 15 個：🚚 搬硬碟（V0.2.28）
         self.toolp = ToolboxPage(self); self.stack.addWidget(scroll_wrap(self.toolp))    # 第 16 個：🧰 新功能工具箱（V0.2.52）
         self.fcp = FCEmbedPage(self); self.stack.addWidget(self.fcp)                     # 第 17 個：🗂 整理（FileCompare 整套，V0.5.00）
         self.dash = DashPage(self); self.stack.addWidget(self.dash)                       # 第 18 個：📊 一頁總覽（SortCut／FileCompare／H265，V0.5.70）
-        self.rsp = RSplitPage(self); self.stack.addWidget(scroll_wrap(self.rsp))           # 第 19 個：🚚 R 碟清空搬移（V0.5.85）
+        self.stack.addWidget(QWidget())                                                   # 第 19 個：原本 🚚 R 碟清空搬移（V0.8.37 拿掉，佔位）
         self.explore = ExplorePage(self); self.stack.addWidget(self.explore)                 # 第 20 個：🗺 檔案總覽（V0.6.19）
         try:
             import vs_jpgpage as JPGP; self.jpgp = JPGP.JpgPage(self)
         except Exception: ENG.log.err('🖼 JPG 頁'); self.jpgp = QLabel('🖼 JPG 圖片快速分類載入失敗（LOG 有原因）')
         self.stack.addWidget(self.jpgp)                                                   # 第 21 個：🖼 JPG 圖片快速分類（V0.6.71）
-        try:
-            import vs_bdpage as BDP; self.bdp = BDP.BdCmpPage(self, ENG)
-        except Exception: ENG.log.err('🔁 兩邊比對頁'); self.bdp = QLabel('🔁 兩邊比對載入失敗（LOG 有原因）')
-        self.stack.addWidget(self.bdp)                                                    # 第 22 個：🔁 兩邊比對（V0.6.77）
+        self.stack.addWidget(QWidget())                                                   # 第 22 個：原本 🔁 兩邊比對（V0.8.37 拿掉，佔位）
         try:
             import vs_xferpage as XFP; self.xfp = XFP.XferPage(self, ENG)
         except Exception: ENG.log.err('🚛 穩定搬檔頁'); self.xfp = QLabel('🚛 穩定搬檔載入失敗（LOG 有原因）')
@@ -9397,12 +8739,6 @@ class Main(QMainWindow):
             import vs_dancepage as DNP; self.dnp = DNP.DancePage(self, ENG)
         except Exception: ENG.log.err('💃 跳舞精華頁'); self.dnp = QLabel('💃 跳舞精華載入失敗（LOG 有原因）')
         self.stack.addWidget(self.dnp)                                                    # 第 28 個：💃 跳舞精華（V0.7.47）
-        try:
-            import vs_ytpage as YTP; self.ytp = YTP.YtPage(self, ENG)
-        except Exception as ex:
-            ENG.log.err('▶ YouTube 頁'); import traceback as _tb; self.ytp = QLabel('▶ YouTube 頁載入失敗：\n' + ''.join(_tb.format_exception(ex))[-1500:])
-            self.ytp.setWordWrap(True); self.ytp.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.stack.addWidget(self.ytp)                                                    # 第 29 個：▶ YouTube（V0.7.62）
         self.stack.setMinimumWidth(420); self.stat.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.nav.setCurrentRow(0)
         self.b_bg.clicked.connect(lambda: self.nav.setCurrentRow(2)); self.b_hide.clicked.connect(self.to_tray); self.b_perf.toggled.connect(self.perf)
@@ -9503,7 +8839,6 @@ class Main(QMainWindow):
         self.cover = CoverPage(self); self.outer.addWidget(self.cover); self.outer.addWidget(self.mainw)
         sc = QShortcut(QKeySequence('Ctrl+L'), self); sc.setContext(Qt.ApplicationShortcut); sc.activated.connect(self.show_cover)
         sck = QShortcut(QKeySequence('Ctrl+K'), self); sck.setContext(Qt.ApplicationShortcut); sck.activated.connect(self.cmd_palette)        # V0.2.30
-        scar = QShortcut(QKeySequence('Ctrl+Shift+R'), self); scar.setContext(Qt.ApplicationShortcut); scar.activated.connect(self.open_archive)   # V0.6.06 🗄 封存的功能
         scu = QShortcut(QKeySequence('Ctrl+Shift+U'), self); scu.setContext(Qt.ApplicationShortcut); scu.activated.connect(lambda: self.up_board_dlg() if lab_cfg().get('copy_to') else self.msg('📋 上傳看板要先打開「📤 複製到上傳資料夾」'))   # V0.4.41
         scpv = QShortcut(QKeySequence('Ctrl+Shift+H'), self); scpv.setContext(Qt.ApplicationShortcut); scpv.activated.connect(lambda: self.b_pv.toggle() if lab_cfg().get('privacy') else self.msg('🙈 隱私模糊在 🧪 實驗工作區 →「🆕 新功能」打開'))
         sckh = QShortcut(QKeySequence('Ctrl+/'), self); sckh.setContext(Qt.ApplicationShortcut); sckh.activated.connect(self.keys_dlg)          # V0.2.39
@@ -9542,8 +8877,6 @@ class Main(QMainWindow):
     def handoff(self):
         """舊視窗要被新版取代：停計時器、收托盤、關浮窗；不碰引擎."""
         self._handoff = True; self.quitting = True
-        try: self.hzembed.shutdown()                                             # 嵌進來的 HotZone 畫面：新視窗會自己再開一個
-        except Exception: pass
         for L_ in (LOADER, getattr(getattr(self, 'browse', None), 'cload', None)):
             try: L_.stop = True; L_.ev.set()
             except Exception: pass
@@ -9923,7 +9256,7 @@ class Main(QMainWindow):
             t = QLabel('<h3>FileCompare 整套搬進 SortCut 了（取代原本的「審核」，👤 人物拿掉）</h3>'
                        '<p>左邊選單照工作流程排，從上往下做：</p>' + ''.join(f'<p style="margin:2px 0"><span style="color:{c};font-weight:700">■</span> {n}</p>' for c, n in G) +
                        '<p style="margin-top:10px">• 兩邊不會同時大量讀同一顆硬碟（整理會讓 SortCut 先用）；同一部影片不會兩邊都轉檔。<br>'
-                       '• 設定分三個：設定：SortCut／設定：整理／設定：HotZone（左邊「設定與說明」）。<br>'
+                       '• 設定分兩個：設定：SortCut／設定：整理（左邊「設定與說明」）。<br>'
                        '• 手機：下面「🗂 整理」；「工具」最上面有 ①～⑥。</p>'
                        '<p><b>舊電腦用過 FileCompare？</b> 把舊的 FileCompare 資料夾裡的 <b>Data</b> 整個複製過來，按下面「📥 匯入」，重開就接上（R 碟代號要一樣）。</p>')
             t.setWordWrap(True); t.setTextFormat(Qt.RichText); v.addWidget(t, 1)
@@ -10297,13 +9630,6 @@ class Main(QMainWindow):
             self.enter(MODE_DASH[m])
         except Exception: ENG.log.err('🎛 切換')
 
-    def open_archive(self):
-        """V0.6.06 🗄 封存的功能（Ctrl+Shift+R）：R 碟清空搬移不在選單裡，避免誤按."""
-        try:
-            if self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
-            self._page(73); self.msg('🚚 多步搬硬碟（也在左邊「電腦與背景」裡）', 4000)
-        except Exception: ENG.log.err('🗄 打開封存的功能')
-
     def enter(self, page):
         self.outer.setCurrentIndex(1); was_ = self.nav.currentRow(); self.nav.setCurrentRow(int(page))
         if was_ == int(page): self._page(int(page))
@@ -10341,6 +9667,7 @@ class Main(QMainWindow):
             try: QTimer.singleShot(300, lambda: self._cloud_check(False))
             except Exception: pass
         if i == 10: i = 44                                                       # V0.5.00 舊的「🗂 審核」→ 🗂 整理的「影片快速分類」
+        if i in (11, 19, 73, 76, 83) or 20 <= i <= 35: i = 70                    # V0.8.37 拿掉的頁（HotZone、R 碟清空搬移、兩邊比對、YouTube）→ 總覽
         if i == 9: i = 40                                                        # 👤 人物 拿掉了 → 整理總覽
         if i == 66 and hasattr(self, 'browse'):                                  # V0.5.42 ④ 的「SortCut 讀不了的影片」＝檔案總管篩「⚠ 讀不了」（全部資料夾）
             try: self.nav.setCurrentRow(0); self.browse.use_view({'name': '⚠ 讀不了／可能壞掉', 'folder': '', 'flt': 'bad', 'sort': 'name', 'sub': True})
@@ -10352,12 +9679,6 @@ class Main(QMainWindow):
             pm = self.nav.page_mode(i)
             if pm and pm != getattr(self.nav, 'mode', ''): self.nav.mode = pm; self.msw.set(pm); ENG.cfg.set('nav_mode', pm); self.nav.apply_collapse()
         except Exception: pass
-        if i == 73 and hasattr(self, 'rsp'):                                     # V0.5.85 🚚 R 碟清空搬移（V0.6.06 封存：只能用 Ctrl+Shift+R 打開，不記成「上次停在」）
-            self.stack.setCurrentIndex(19)
-            if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
-            try: self.ptitle.setText('🚚 多步搬硬碟')
-            except Exception: pass
-            ENG.log.w('畫面：切到「🚚 R 碟清空搬移」'); self.rsp.refresh(); return
         if i == 78 and hasattr(self, 'advp'):                                    # V0.7.17 🧩 進階功能（入口：一格一格）
             self.stack.setCurrentIndex(24)
             if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
@@ -10368,14 +9689,6 @@ class Main(QMainWindow):
         if i in NavList.ADV_PAGES and self.nav.currentRow() != i:
             try: it_ = self.nav._items.get(78); self.nav.blockSignals(True); QListWidget.setCurrentItem(self.nav, it_); self.nav.blockSignals(False); self.nav._page = i
             except Exception: pass
-        if i == 83 and hasattr(self, 'ytp'):                                     # V0.7.62 ▶ YouTube
-            self.stack.setCurrentIndex(self.stack.indexOf(self.ytp))
-            if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
-            if self._cover_ready: ENG.cfg.set('last_page', int(i))
-            try: self.ptitle.setText('▶ YouTube')
-            except Exception: pass
-            if hasattr(self.ytp, 'refresh'): self.ytp.refresh()
-            return
         if i == 82 and hasattr(self, 'dnp'):                                     # V0.7.47 💃 跳舞精華
             self.stack.setCurrentIndex(self.stack.indexOf(self.dnp))
             if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
@@ -10416,14 +9729,6 @@ class Main(QMainWindow):
             except Exception: pass
             if hasattr(self.xfp, 'refresh'): self.xfp.refresh()
             return
-        if i == 76 and hasattr(self, 'bdp'):                                     # V0.6.77 🔁 兩邊比對
-            self.stack.setCurrentIndex(22)
-            if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
-            if self._cover_ready: ENG.cfg.set('last_page', int(i))
-            try: self.ptitle.setText('🔁 兩邊比對')
-            except Exception: pass
-            if hasattr(self.bdp, 'refresh'): self.bdp.refresh(True)
-            return
         if i == 75 and hasattr(self, 'jpgp'):                                    # V0.6.71 🖼 JPG 圖片快速分類
             self.stack.setCurrentIndex(21)
             if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
@@ -10454,13 +9759,6 @@ class Main(QMainWindow):
             try: self.ptitle.setText(f'🗂 整理 · {self.nav.page_icon(i)} {self.nav.page_name(i)}')
             except Exception: pass
             ENG.log.w(f'畫面：切到 🗂 整理「{self.nav.page_name(i)}」'); self.fcp.show_fc(FC_PAGES[i]); return
-        if i in HZ_PAGES:                                                        # 🔥 HotZone 的頁面：同一個嵌進來的 HotZone 畫面切到那一頁
-            self.stack.setCurrentIndex(12)
-            if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
-            if self._cover_ready: ENG.cfg.set('last_page', int(i))
-            try: self.ptitle.setText(f'🔥 HotZone · {self.nav.page_name(i)}'.replace('HotZone · HotZone ', 'HotZone · '))
-            except Exception: pass
-            ENG.log.w(f'畫面：切到 HotZone「{self.nav.page_name(i)}」'); self.hzembed.show_hz(HZ_PAGES[i]); return
         self.stack.setCurrentIndex(0 if review else i)
         if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)      # 程式自己切頁（例如「到這部」）就離開封面
         if self._cover_ready and i not in (4, 5, 10): ENG.cfg.set('last_page', int(i))
@@ -10632,14 +9930,6 @@ class Main(QMainWindow):
             if g.get('mem_t'): rows.append(('VRAM', 100 * g['mem'] / g['mem_t'], f'{100 * g["mem"] / g["mem_t"]:.0f}%', None, '#9aa5b3', None))
         self.sys_panel.set_rows(rows)
 
-    def _hz_before(self):
-        """（背景執行緒呼叫）在畫面執行緒關掉嵌著的 HotZone 畫面，等它真的結束."""
-        ev = threading.Event()
-        def k():
-            try: self.hzembed._kill()
-            finally: ev.set()
-        BUS.call.emit(k); ev.wait(10); time.sleep(3)
-
     def msg(self, s, ms=6000):
         self.statusBar().showMessage(str(s), ms); ENG.log.w('畫面：' + str(s))
 
@@ -10772,8 +10062,6 @@ class Main(QMainWindow):
         try:
             s_ = web_server(create=False)
             if s_ is not None: s_.close()
-        except Exception: pass
-        try: self.hzembed.shutdown()
         except Exception: pass
         try:                                                                    # 🗂 整理（FileCompare）的背景工作也收掉
             import fc_app as F_

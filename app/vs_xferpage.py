@@ -7,7 +7,7 @@ import os, time
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import (QCheckBox, QStyledItemDelegate, QMenu, QStyle, QTreeWidget, QTreeWidgetItem, QHeaderView, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QFileDialog, QListWidget, QListWidgetItem, QFrame,
-                               QProgressBar, QComboBox, QScrollArea, QInputDialog, QMessageBox, QSizePolicy)
+                               QProgressBar, QComboBox, QScrollArea, QInputDialog, QMessageBox, QSizePolicy, QSlider)
 
 
 def _fb(b):
@@ -272,7 +272,13 @@ class XferPage(QWidget):
         for txt, fn in (('＋ 資料夾', self._add_dir), ('＋ 檔案', self._add_files), ('📋 貼路徑', self._paste), ('✕ 拿掉選的', self._rm), ('清空', self._clr)):
             b = QPushButton(txt); b.clicked.connect(fn); lb.addWidget(b)
         lb.addStretch(1)
-        ar = QLabel('➜'); ar.setStyleSheet('font-size:26px;color:#8a96a8'); row.addWidget(ar)
+        mc = QVBoxLayout(); row.addLayout(mc)                                     # V0.8.37 中間：拉速度（不把硬碟吃滿）
+        mc.addWidget(QLabel('<b>⚡ 速度</b>'), 0, Qt.AlignHCenter)
+        self.spd = QSlider(Qt.Vertical); self.spd.setRange(0, 20); self.spd.setMinimumHeight(110); self.spd.setToolTip('最下面＝🧠 自動（塞住就降）；往上每格 +25 MB/s，最高 500 MB/s')
+        self.spd_l = QLabel('🧠 自動'); self.spd_l.setAlignment(Qt.AlignHCenter); mc.addWidget(self.spd, 0, Qt.AlignHCenter); mc.addWidget(self.spd_l); mc.addStretch(1)
+        self.spd.valueChanged.connect(lambda v: self.spd_l.setText('🧠 自動' if not v else f'{v * 25} MB/s'))
+        self.spd.sliderReleased.connect(lambda: self._setup(cap=self.spd.value() * 25))
+        ar = QLabel('➜'); ar.setStyleSheet('font-size:26px;color:#8a96a8'); mc.addWidget(ar, 0, Qt.AlignHCenter)
         rc = QVBoxLayout(); row.addLayout(rc, 2); rc.addWidget(QLabel('<b>➡ 目標資料夾</b>'))
         self.dst = DropList(self._set_dst, '把目標資料夾拖到這裡'); self.dst.setMaximumHeight(96); rc.addWidget(self.dst)
         rb = QHBoxLayout(); rc.addLayout(rb)
@@ -281,9 +287,6 @@ class XferPage(QWidget):
         rb.addStretch(1); rc.addStretch(1)
         o = QHBoxLayout(); dv.addLayout(o)
         o.addWidget(QLabel('方式：')); self.mode = QComboBox(); self.mode.addItem('📄 複製（原本的留著）', 'copy'); self.mode.addItem('✂ 搬移（確認好才刪原本的）', 'move'); o.addWidget(self.mode)
-        o.addWidget(QLabel('　速度上限：')); self.cap = QComboBox()
-        for c_, n_ in ((0, '🧠 自動（塞住就降）'), (50, '50 MB/s'), (100, '100 MB/s'), (200, '200 MB/s')): self.cap.addItem(n_, c_)
-        o.addWidget(self.cap)
         self.aft = QComboBox()
         for k_, n_ in (('', '全部做完後：不動'), ('sleep', '全部做完後：😴 睡眠'), ('off', '全部做完後：⏻ 關機（60 秒後）')): self.aft.addItem(n_, k_)
         self.aft.activated.connect(lambda _i: self.win.msg(self.XF.set_after(self.E, self.aft.currentData()).get('message', ''), 3000))
@@ -304,7 +307,7 @@ class XferPage(QWidget):
                 self.cfl.setCurrentIndex(0); return
             self._setup(conflict=self.cfl.currentData())
         self.cfl.activated.connect(cf_); o.addStretch(1)
-        self.mode.activated.connect(lambda _i: self._setup(mode=self.mode.currentData())); self.cap.activated.connect(lambda _i: self._setup(cap=self.cap.currentData()))
+        self.mode.activated.connect(lambda _i: self._setup(mode=self.mode.currentData()))
         self.go = QPushButton('▶ 開始傳送（排進下面的清單）'); self.go.setMinimumHeight(46)
         self.go.setStyleSheet('QPushButton{font-size:16px;font-weight:700;color:white;border:0;border-radius:10px;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #1e7d4a,stop:1 #2f9bff)}QPushButton:disabled{background:#3a4656;color:#8a96a8}')
         self.go.clicked.connect(self._go); dv.addWidget(self.go)
@@ -573,7 +576,7 @@ class XferPage(QWidget):
             self.junk.blockSignals(True); self.junk.setChecked(bool(D.get('junk'))); self.junk.blockSignals(False)
             self.cfl.setCurrentIndex(1 if D.get('conflict') == 'newer' else 0)
             self.vfy.blockSignals(True); self.vfy.setChecked(bool(D.get('verify'))); self.vfy.setVisible(D['mode'] != 'move'); self.vfy.blockSignals(False)
-            self.mode.setCurrentIndex(1 if D['mode'] == 'move' else 0); i = self.cap.findData(int(D.get('cap') or 0)); self.cap.setCurrentIndex(max(0, i))
+            self.mode.setCurrentIndex(1 if D['mode'] == 'move' else 0); self.spd.blockSignals(True); self.spd.setValue(min(20, round(int(D.get('cap') or 0) / 25))); self.spd.blockSignals(False); self.spd_l.setText('🧠 自動' if not D.get('cap') else f"{int(D['cap'])} MB/s")
             self.go.setEnabled(bool(D['src'] and D['dst']))
         sm = D.get('sum') or {}; scan = bool(sm.get('scan'))
         tsig = (tuple(D['src']), tuple(str(i.get('dup')) for i in D.get('items') or []), tuple((x['id'], x['state']) for x in j['jobs']))   # V0.6.85 數字變不重畫

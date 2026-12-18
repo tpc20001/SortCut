@@ -807,10 +807,6 @@ def cap(kind, n):
 
 
 def hold(kind):
-    try:                                                                        # V0.5.85 🚚 R 碟清空搬移中：所有新工作先不開（不讀 R、硬碟留給搬移）
-        R_ = getattr(sys, '_vs_rsplit', None); o_ = (R_ or {}).get('obj')
-        if o_ is not None and o_.run: return '🚚 R 碟清空搬移中：其他背景工作先停，搬完自動恢復'
-    except Exception: pass
     y = get()
     try: return y.hold(kind) if y is not None else ''
     except Exception: return ''

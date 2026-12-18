@@ -634,12 +634,6 @@ def _others(E):
             b = [x for x in r.get('busy') or [] if not x.startswith('🚛')]
             if b: D[str(r['d'])[:1].upper()] = b
     except Exception: pass
-    try:
-        import vs_rsplit
-        o = vs_rsplit.get()
-        if o is not None and (o.state() == 'run' or (o.mq() or {}).get('state') in ('run', 'wait')):
-            for X in o.freeze_letters(): D.setdefault(str(X)[:1].upper(), []).append('🚚 多步搬硬碟')
-    except Exception: pass
     _OT['t'] = time.time(); _OT['v'] = D; return D
 
 

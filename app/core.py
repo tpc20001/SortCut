@@ -695,10 +695,6 @@ def keep_awake(on):
 
 def send_to_recycle(path):
     """Windows：丟到資源回收筒（可以救回來）."""
-    try:                                                                        # V0.6.35 🧊 搬硬碟中冷凍的硬碟：不能丟
-        import vs_freeze as FZ_
-        if FZ_.blocked(path): return False
-    except Exception: pass
     if not IS_WIN: return False
     try:
         import ctypes
@@ -860,10 +856,18 @@ class Engine:
         except Exception: self.faces = None; self.log.err('👤 人物模組載入')
         self._mv_lock = _keep(adopt, '_mv_lock', threading.Lock); self._mv_st = _keep(adopt, '_mv_st', lambda: {'run': False, 'phase': '', 'cur': '', 'speed_now': 0.0, 'total_b': 0, 'total_n': 0})
         self.lane_hold = _keep(adopt, 'lane_hold', dict)                        # V0.1.55 硬碟協調員：{道: (到什麼時候, 為什麼)} 這段時間不開新工作
-        try:
-            import vs_hotzone                                                   # V0.1.55 🔥 HotZone（背景引擎用另外的 Python 跑）
-            self.hz = vs_hotzone.HotZoneManager(self, adopt=getattr(adopt, 'hz', None))
-        except Exception: self.hz = None; self.log.err('🔥 HotZone 模組載入')
+        self.hz = None                                                          # V0.8.37 🔥 HotZone 拿掉了（使用者決定）：還在跑的背景引擎叫它結束一次
+        if not self.cfg.get('hz_retired'):
+            def _hz_bye(H0=getattr(adopt, 'hz', None)):
+                try:
+                    import vs_hotzone
+                    H = H0 or vs_hotzone.HotZoneManager(self)
+                    try: H.shutdown()
+                    except Exception: pass
+                    if H.ping(fresh=True): H.stop('SortCut 拿掉 HotZone：')
+                    self.cfg.set('hz_retired', True)
+                except Exception: self.cfg.set('hz_retired', True)
+            threading.Thread(target=_hz_bye, name='HzBye', daemon=True).start()
         try:
             import vs_usb                                                       # V0.1.91 🔌 USB 硬碟斷線自動救回
             self.usb = vs_usb.UsbGuard(self, adopt=getattr(adopt, 'usb', None))
@@ -913,7 +917,7 @@ class Engine:
                       lambda self, v: setattr(self, '_op_cur', v))
 
     # ================================================================ V0.1.65 後台總控制
-    BG_KINDS = [('conv', '🔁', '轉檔'), ('thumb', '🖼', '預覽圖'), ('probe', '🔍', '讀影片資訊'), ('faces', '👤', '人臉辨識'), ('cut', '✂', '初剪'), ('op', '📦', '搬檔'), ('hotzone', '🔥', 'HotZone 熱區／圖片分析'), ('pack', '💽', '資料存到各硬碟'), ('move', '🚚', '搬硬碟')]
+    BG_KINDS = [('conv', '🔁', '轉檔'), ('thumb', '🖼', '預覽圖'), ('probe', '🔍', '讀影片資訊'), ('faces', '👤', '人臉辨識'), ('cut', '✂', '初剪'), ('op', '📦', '搬檔'), ('pack', '💽', '資料存到各硬碟'), ('move', '🚚', '搬硬碟')]
 
     th_paused = property(lambda self: bool(self.bg_pause.get('thumb')), lambda self, v: self.bg_set_pause('thumb', v))
     cv_paused = property(lambda self: bool(self.bg_pause.get('conv')), lambda self, v: self.bg_set_pause('conv', v))
@@ -1014,8 +1018,6 @@ class Engine:
             if kind == 'pack': return 1 if getattr(self, '_pk_busy', False) else 0
             if kind == 'move': return 1 if (getattr(self, '_mv_st', None) or {}).get('run') else 0
             if kind == 'faces': return 1 if (getattr(self, 'faces', None) is not None and self.faces.running()) else 0
-            if kind == 'hotzone':
-                H = getattr(self, 'hz', None); return 1 if (H is not None and H.status().get('running')) else 0
         except Exception: return 0
         return 0
 
@@ -1035,8 +1037,6 @@ class Engine:
             try:
                 if kind == 'faces' and getattr(self, 'faces', None) is not None:
                     if on and self.faces.running(): self.faces.stop('後台暫停')
-                if kind == 'hotzone' and getattr(self, 'hz', None) is not None:
-                    for path in ('/api/hot/pause', '/api/images/pause'): self.hz.api(path, {'on': on})
             except Exception: self.log.err('後台暫停')
         return True
 
@@ -1198,12 +1198,6 @@ class Engine:
         try:                                                                    # V0.6.08 🛟 主程式優先（畫面、手機永遠先；卡了背景馬上退）
             import vs_mainfirst; vs_mainfirst.attach(self)
         except Exception: self.log.err('🛟 主程式優先')
-        try:                                                                    # V0.5.85 🚚 R 碟清空搬移：上次沒搬完的接著搬
-            import vs_rsplit; vs_rsplit.boot(self)
-        except Exception: self.log.err('🚚 R 碟清空搬移')
-        try:
-            if self.hz is not None: self.hz.start_thread()                     # 熱更新：舊的協調員停、新的接手
-        except Exception: self.log.err('🔥 HotZone 協調員')
         if old is not None:
             try: old.cfg = self.cfg                                             # 舊的做完手上那部之前，也讀新的設定
             except Exception: pass
@@ -1361,9 +1355,6 @@ class Engine:
             except Exception: pass
         try:
             if self.faces is not None and self.faces.running(): self.faces.stop('關閉 SortCut')
-        except Exception: pass
-        try:
-            if getattr(self, 'hz', None) is not None: self.hz.shutdown()       # HotZone 引擎照常跑（跟原本一樣）
         except Exception: pass
         busy = len(self.th_active) + len(self.cv_active) + (1 if self.cut_cur else 0)
         for p in list(self.procs): p.kill()
@@ -6433,22 +6424,6 @@ class Engine:
         op = self.op_cur
         out.append({'k': 'op', 'icon': '📦', 'name': '搬檔（歸檔、收藏、待刪）', 'state': 'run' if op else ('wait' if self.op_q else 'idle'),
                     'items': [{'name': str((op or {}).get('title') or (op or {}).get('name') or ''), 'pct': None, 'sub': ''}] if op else [], 'left': len(self.op_q), 'speed': '', 'eta': None, 'note': ''})
-        H = getattr(self, 'hz', None)
-        if H is not None:                                                        # 🔥 HotZone（另外的程式，在這裡一起看）
-            try:
-                hs = H.status()
-                if hs['running']:
-                    q = hs.get('queue') or {}; hot = [v for v in hs.get('hot') or [] if v.get('state') in ('moving', 'evicting', 'planning')]
-                    items = [{'name': f"{v.get('letter')} 熱區：{v.get('msg') or v.get('state')}", 'pct': v.get('pct_in'), 'sub': (fmt_b(v.get('rate') or 0) + '/s') if v.get('rate') else ''} for v in hot]
-                    if q.get('running'): items.insert(0, {'name': f"搬檔佇列 {q.get('running')} 個在跑", 'pct': None, 'sub': (fmt_b(q.get('speed') or 0) + '/s') if q.get('speed') else ''})
-                    note = '　'.join(f"⚖ {a['disk']}：{a['why']}" for a in hs.get('arb') or [])
-                    out.append({'k': 'hotzone', 'icon': '🔥', 'name': 'HotZone（搬檔佇列、熱區、索引）' + ('' if hs['ours'] else '（原本的 HotZoneFM.exe）'),
-                                'state': 'run' if (q.get('running') or hot) else ('wait' if q.get('queued') else 'idle'), 'items': items,
-                                'left': int(q.get('queued') or 0) or None, 'speed': '', 'eta': None, 'note': note or ('熱區暫停中' if hs.get('hot_paused') else '')})
-                else:
-                    out.append({'k': 'hotzone', 'icon': '🔥', 'name': 'HotZone（搬檔佇列、熱區、索引）', 'state': 'idle', 'items': [], 'left': None, 'speed': '', 'eta': None,
-                                'note': '背景引擎沒有在跑（🔥 HotZone 頁可以啟動）'})
-            except Exception: pass
         for t in self.tasks_list()[-60:]:                                        # 其他（找相似、資料庫備份、清理…）
             if t['state'] == 'run' and t['kind'] not in ('scan', 'thumb', 'conv', 'cut', 'op'):
                 out.append({'k': 'task' + str(t['id']), 'icon': '⚙', 'name': t['title'], 'state': 'run', 'items': [{'name': t.get('msg', ''), 'pct': t.get('pct'), 'sub': ''}], 'left': None, 'speed': '', 'eta': None, 'note': ''})

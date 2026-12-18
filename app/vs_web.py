@@ -124,13 +124,13 @@ def tailscale_serve_off(local_port):
 
 VS_FC_HINTS = {12: '🎞 每部影片 16 格一次看完、按數字分到資料夾；SortCut 已經做好預覽圖的直接拿來用，不會再讀一次影片。要剪片段 → ②「檔案總管＋初剪」。',
                19: '🗜 影片瘦身＝從整理掃到的影片挑大的瘦身；要整批轉 H.265 用 ③「🔁 轉檔」。兩邊都是 SSIM 畫質目標，同一部不會兩邊都轉；SortCut 轉檔中時這裡會先等（不搶顯示卡）。',
-               2: '🔁 這裡用指紋比對，有「最佳解」、搬到隔離區可以復原 → 建議以這裡為主；HotZone 的「👯 重複檔」是另一套，不用兩邊都跑。',
-               4: '🧺 整理搬走的、修不好的都在這裡（可以復原）；HotZone 刪掉的在 ④「🛟 HotZone 保管區」。',
+               2: '🔁 這裡用指紋比對，有「最佳解」、搬到隔離區可以復原 → 可以放心用這裡。',
+               4: '🧺 整理搬走的、修不好的都在這裡（可以復原）。',
                3: '🩺 損毀檢查會把影片整部解碼一次（很花硬碟時間）；SortCut 在用同一顆硬碟時它會自動讓路。',
                1: '⚙ 這裡是整理（FileCompare）自己的背景工作；SortCut 的在「🖥 後台狀態」（那頁最上面也有一行整理的摘要）。「全部暫停／全部繼續」兩邊一起；SortCut 在用同一顆硬碟時，這裡的項目會寫「🤝 讓 SortCut 先用」。',
                6: '📜 這是整理（FileCompare）的 LOG；SortCut 的在「設定與說明 → LOG」。SortCut LOG 頁按「📤 匯出最近 7 天」會兩邊一起打包。',
                22: '🧾 這裡是整理（FileCompare）搬過的檔（分類、隔離、依日期整理…），可以搬回；SortCut 自己的待刪、歸檔、轉檔記在 ②「📒 操作紀錄」。',
-               14: '🖼 相似／連拍是「長得像」的照片一組一組挑。要找「聖誕節」這種內容：現在可以用 ⑥「📅 依日期整理」「🗓 時間軸」（例如 12 月下旬），或 HotZone 的「🎨 圖片分類」；AI 看懂照片內容的搜尋之後會加（放 🧪 實驗功能）。'}   # V0.5.18 電腦版、手機共用
+               14: '🖼 相似／連拍是「長得像」的照片一組一組挑。要找「聖誕節」這種內容：現在可以用 ⑥「📅 依日期整理」「🗓 時間軸」（例如 12 月下旬）；要找照片內容用「🧠 AI 大腦」。'}   # V0.5.18 電腦版、手機共用
 
 
 def yield_api(S, req):
@@ -624,47 +624,6 @@ class WebServer:
             except Exception: pass
         self._ui(go)
 
-    def api_bdcmp(self, req):
-        """V0.6.77 🔁 兩邊比對（舊資料包 vs 硬碟，只比檔名＋大小）：GET 看；POST {a: start|stop|del}."""
-        import vs_bdcmp as BD
-        E = self.E()
-        if req.method == 'GET':
-            if req.q('a') == 'reports': return jresp({'ok': True, 'reports': BD.reports(E)})   # V0.6.92 之前的報告
-            if req.q('a') == 'html':                                                # V0.7.15 📄 一頁 HTML 報告
-                from urllib.parse import quote as _qt
-                return Resp(200, BD.html_report(E).encode('utf-8'), 'text/html; charset=utf-8', {'Content-Disposition': "attachment; filename*=UTF-8''" + _qt('兩邊比對報告_' + time.strftime('%Y%m%d') + '.html'), 'Cache-Control': 'no-store'})
-            if req.q('a') == 'tree': return jresp(BD.tree(E, req.q('d', ''), [x for x in req.q('kinds', 'same,gone,only').split(',') if x]))   # V0.6.78 樹狀圖
-            if req.q('a') == 'csv':                                                 # V0.6.78 匯出清單
-                return Resp(200, BD.csv_text(E, [x for x in req.q('kinds', 'same,gone,only').split(',') if x]).encode('utf-8'), 'text/csv; charset=utf-8',
-                            {'Content-Disposition': "attachment; filename*=UTF-8''bdcmp.csv", 'Cache-Control': 'no-store'})
-            if req.q('a') == 'file':                                                # V0.6.78 直接看左邊的檔（支援 Range）
-                p = BD.file_path(E, req.q('rel', ''))
-                if not p: return Resp(404, b'', 'text/plain')
-                total = os.path.getsize(p); a_, b_ = 0, total - 1; code = 200
-                m = re.match(r'bytes=(\d*)-(\d*)', req.headers.get('range') or '')
-                if m:
-                    if m.group(1): a_ = int(m.group(1)); b_ = int(m.group(2)) if m.group(2) else total - 1
-                    elif m.group(2): a_ = max(0, total - int(m.group(2)))
-                    b_ = min(b_, total - 1)
-                    if a_ > b_: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
-                    code = 206
-                import mimetypes
-                ct = CT.get(Path(p).suffix.lower()) or mimetypes.guess_type(p)[0] or 'application/octet-stream'
-                return Resp(code, b'', ct, {'Cache-Control': 'no-store'}, file=(p, a_, b_, total))
-            return jresp(BD.view(E, req.q('kind', ''), req.q('top', ''), int(req.q('off', '0') or 0), int(req.q('lim', '200') or 200), req.q('q', '')))
-        d = req.json() or {}; a = d.get('a')
-        if d.get('a') == 'weekly': return jresp(BD.weekly_set(E, bool(d.get('on'))))
-        if a == 'start': return jresp(BD.start(E, d.get('left'), d.get('right')))
-        if a == 'open_report': return jresp(BD.open_report(E, d.get('id') or 0))
-        if a == 'verify': return jresp(BD.verify(E))
-        if a == 'dur': return jresp(BD.dur_check(E))
-        if a == 'to_xfer_plan': p_ = BD.to_xfer_plan(E, d.get('kinds') or ['only']); p_.pop('pairs', None); return jresp(p_)
-        if a == 'to_xfer': return jresp(BD.to_xfer(E, d.get('kinds') or ['only'], d.get('mode') or 'copy'))
-        if a == 'stop': return jresp(BD.stop(E))
-        if a == 'del': return jresp(BD.delete(E, d.get('kinds') or ['same'], d.get('top') or ''))
-        if a in ('open', 'reveal'): return jresp(BD.open_file(E, d.get('rel', ''), a))
-        return jresp({'ok': False, 'message': '不認得的動作'}, 400)
-
     def api_xfer(self, req):
         """V0.6.83 🚛 穩定搬檔：GET 看；POST {a: setup|enqueue|ctl}."""
         import vs_xfer as XF
@@ -714,20 +673,6 @@ class WebServer:
             r_.rate = float(DN._cfg(E).get('upmb') or 0) * 1048576; r_.onsend = lambda n_, p_=req.q('p', ''), w_=who, a0=a_, t_=total: DN.dl_prog(w_, p_, a0 + n_, t_); return r_
         d = req.json() or {}
         return jresp(DN.helper_api(E, d, who, d.get('a')))
-
-    def api_yt(self, req):
-        """V0.7.62 ▶ YouTube 官方介面：GET 狀態；POST setup|login|logout|scan|unlist|stop."""
-        import vs_yt as YT
-        E = self.E()
-        if req.method == 'GET': return jresp(YT.state(E))
-        d = req.json() or {}; a = d.get('a')
-        if a == 'setup': return jresp(YT.setup(E, d.get('cid'), d.get('sec')))
-        if a == 'login': return jresp(YT.login(E))
-        if a == 'logout': return jresp(YT.logout(E))
-        if a == 'scan': return jresp(YT.scan(E))
-        if a == 'unlist': return jresp(YT.unlist(E, d.get('n') or 5))
-        if a == 'stop': return jresp(YT.stop(E))
-        return jresp({'ok': False, 'message': '不懂'})
 
     def api_griddeck(self, req):
         """V0.7.92 GET /api/griddeck/status：唯讀狀態（對齊 GridDeck；TikLive 九宮格接這個）。只能讀，不能改."""
@@ -916,30 +861,6 @@ class WebServer:
             return jresp(AI.classify(E, P, d.get('dst', ''), d.get('mode', 'copy'), note='🧠 ' + str(d.get('q') or '')))
         return jresp({'ok': False, 'message': '不認得的動作'}, 400)
 
-    def api_rsplit(self, req):
-        """V0.5.85 🚚 R 碟清空搬移：GET 看進度；POST {a: plan|start|pause|resume|reset, src, t1, t2}."""
-        import vs_rsplit as RS
-        E = self.E(); o = RS.get(E)
-        if req.method == 'GET' and req.q('lite'):                               # V0.6.52 每一頁的小通知用（很輕）
-            Q = o.mq() or {}
-            P = o.meta('plan') or {} if Q.get('state') == 'run' else {}
-            return jresp({'ok': True, 'mq': {k: Q.get(k) for k in ('state', 'notice', 'msg', 'i')}, 'step': P.get('step', ''), 'st': o.state() if Q else ''})
-        if req.method != 'GET':
-            if self.is_ro(req): return jresp({'ok': False, 'message': '👀 這支手機是唯讀登入：只能看，不能改'})
-            d = req.json() or {}; a = d.get('a', '')
-            try:
-                if a == 'speed': r = o.set_pace(d)
-                elif a == 'plan': r = o.plan(d.get('src') or 'R', [d.get('t1'), d.get('t2')], d.get('mode') or 'auto')
-                elif a == 'mq_scan': r = o.mq_scan(d.get('X'))                                       # V0.6.35 📋 多步搬移
-                elif a == 'mq_create': r = o.mq_create(d.get('X'), d.get('Y'), d.get('Z'), d.get('only') or [])
-                elif a == 'mq_go': r = o.mq_go()
-                elif a.startswith('mq_'): r = o.mq_ctl(a[3:])
-                else: r = o.ctl(a, d.get('map') if a == 'remap' else None)
-            except Exception as ex: E.log.err('🚚 R 碟搬移'); r = {'ok': False, 'message': f'出錯：{ex}'}
-            E.log.w(f'🚚 手機／網頁按了 R 碟搬移：{a} → {r.get("message", "") or ("OK" if r.get("ok") else "")}')
-            return jresp(r)
-        return jresp(o.view())
-
     def api_yield(self, req):
         """V0.5.71 🤝 讓路給 TikLive：GET 看等級；POST {on, max, nv} 改設定."""
         return jresp(yield_api(self, req))
@@ -980,15 +901,7 @@ class WebServer:
                       'still_left': (E.still_left_c() if ((E.cfg.get('lab') or {}).get('still_scan') or (E.cfg.get('lab') or {}).get('smart_card')) else None),
                       'auto_rule': getattr(E, '_ar_last', None),
                       'theme_hours': [int((E.cfg.get('lab') or {}).get('theme_from', 7)), int((E.cfg.get('lab') or {}).get('theme_to', 19))],
-                      'copy': (E.copy_view() if (E.cfg.get('lab') or {}).get('copy_to') and hasattr(E, 'copy_view') else None), 'hz_on': self._hz_on(E)})
-
-    @staticmethod
-    def _hz_on(E):
-        """V0.6.69 這台有沒有設定 HotZone（沒有＝手機工具也不列 HotZone，跟電腦選單一樣）."""
-        try:
-            if E.cfg.get('nav_show_hz') is True: return True
-            H = getattr(E, 'hz', None); return bool(H is not None and (H.cfg() or {}).get('root'))
-        except Exception: return True
+                      'copy': (E.copy_view() if (E.cfg.get('lab') or {}).get('copy_to') and hasattr(E, 'copy_view') else None)})
 
     def api_folders(self, req):
         E = self.E(); F = E.folders(); roots = [str(r) for r in E.cfg.get('roots') or []]
@@ -1351,34 +1264,6 @@ class WebServer:
             R = [dict(r) for r in E.db.q('SELECT id,name,folder,size,cv_state,cv_err FROM files WHERE cv_state IN (4,6) AND missing=0 ORDER BY cv_t DESC, id DESC LIMIT 1500')]
             return jresp({'ok': True, 'rows': R})
         return jresp({'ok': False, 'message': '不認得'})
-
-    def api_hz(self, req):
-        """🔥 HotZone：狀態、啟動／停止／接手、檢查環境、安裝、協調員設定."""
-        E = self.E(); H = getattr(E, 'hz', None)
-        if H is None: return jresp({'ok': False, 'message': 'HotZone 模組沒有載入'})
-        if req.method == 'POST':
-            d = req.json(); a = d.get('a'); E.log.w(f'📱 手機：HotZone {a}')
-            if a in ('start', 'stop', 'takeover', 'check', 'diag', 'use', 'keep'):   # V0.1.87 會等很久的（UAC、等引擎結束、PowerShell）：在背景做，手機看狀態
-                if a == 'use':
-                    pth = str(d.get('path') or '')
-                    if not any(os.path.normcase(c['path']) == os.path.normcase(pth) for c in (H.cands or [])): return jresp({'ok': False, 'message': '這個資料夾不在找到的清單裡（先按「🩺 連線診斷」）'})
-                F = {'start': lambda: H.start('手機'), 'stop': lambda: H.stop('手機'), 'takeover': H.takeover, 'keep': H.keep_original,
-                     'check': lambda: (H.check_env(), {'ok': True, 'message': '檢查好了'})[1], 'diag': H.diagnose,
-                     'use': lambda: H.set_root(pth, getattr(H, 'ui_before', None))}[a]
-                return jresp(H.run_job(a, F))
-            if a == 'open': r = H.open_ui()
-            elif a == 'migrate': r = H.migrate_bg('手機')
-            elif a == 'install': r = H.install(bool(d.get('window')))
-            elif a == 'cfg':
-                try:
-                    kw = {k: (d[k] is True or str(d[k]).lower() in ('1', 'true', 'on')) for k in ('auto', 'arb') if k in d}
-                    for k, lo, hi in (('slice_min', 1, 120), ('busy_pct', 50, 100), ('hz_mbps', 1, 500)):
-                        if k in d: kw[k] = max(lo, min(hi, int(d[k])))
-                except (TypeError, ValueError): return jresp({'ok': False, 'message': '數值不對'}, 400)
-                H.set_cfg(**kw); r = {'ok': True, 'message': '✔ 已儲存'}
-            else: return jresp({'ok': False, 'message': '不認得的動作'})
-            return jresp(r)
-        st = H.status(); st['ok'] = True; return jresp(st)
 
     def api_ops(self, req):
         E = self.E(); L = E.oplog_query(req.q('q'), req.q('kind'), int(req.q('days', '30') or 30), 500)

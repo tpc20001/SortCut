@@ -86,7 +86,6 @@ def main():
     w.outer.setCurrentIndex(1)
     for pg in list(A.NavList.NAMES):
         step(f'頁面 {pg} {A.NavList.NAMES[pg][1]}', lambda pg=pg: (w._page(pg), pump(0.6), shot(w, f'p{pg:02d}')))
-    step('封存頁（Ctrl+Shift+R）', w.open_archive)
     def yd():
         d = A.YieldDlg(w); d.show(); pump(1.0); d.load(); pump(0.5); shot(d, 'yield'); d.close()
     step('讓路視窗', yd)
@@ -145,51 +144,6 @@ def main():
             P.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt_.Key_Backspace, Qt_.NoModifier)); pump(0.3)
             if (P.it.get(f0) or {}).get('cat'): raise RuntimeError('JPG：Backspace 沒有取消分類')
     step('🖼 JPG 圖片快速分類', jpg)
-    def bdc():                                                                  # V0.6.77 🔁 兩邊比對
-        import vs_bdcmp as BD
-        d = Path(tempfile.mkdtemp()); (d / 'L' / 'a').mkdir(parents=True); (d / 'R' / 'x').mkdir(parents=True)
-        for i in range(10):
-            (d / 'L' / 'a' / f'f{i}.mp4').write_bytes(os.urandom(1000 + i))
-            if i < 7: (d / 'R' / 'x' / f'f{i}.mp4').write_bytes((d / 'L' / 'a' / f'f{i}.mp4').read_bytes())
-        A.ENG.cfg.set('bdcmp_ui', {'left': str(d / 'L'), 'right': str(d / 'R')}); w._page(76); pump(0.5); w.bdp._go()
-        for _ in range(50):
-            pump(0.2)
-            if not BD._job(A.ENG)['run']: break
-        w.bdp.refresh(True); pump(0.5); shot(w, 'bdcmp'); j = BD.view(A.ENG)
-        print(f"  🔁 兩邊比對：{j.get('pct_n')}%", flush=True)
-        if j.get('pct_n') != 70.0: raise RuntimeError(f"兩邊比對應該 70%，得到 {j.get('pct_n')}")
-        P = w.bdp
-        if P.tr.topLevelItemCount() < 1: raise RuntimeError('兩邊比對：樹狀圖是空的')
-        it = P.tr.topLevelItem(0); it.setExpanded(True); pump(0.5)
-        if it.childCount() != 10: raise RuntimeError(f'兩邊比對：展開資料夾應該 10 個檔，得到 {it.childCount()}')
-        P.ck['same'].setChecked(False); pump(0.5); it = P.tr.topLevelItem(0); it.setExpanded(True); pump(0.5)
-        if it.childCount() != 3: raise RuntimeError(f'兩邊比對：只看 ❓ 應該 3 個，得到 {it.childCount()}')
-        shot(w, 'bdcmp_tree')
-        (d / 'R' / 'x' / 'f7.mp4').write_bytes((d / 'L' / 'a' / 'f7.mp4').read_bytes()); time.sleep(1.1); w.bdp._go()          # V0.6.92 第二次比：留報告、比上次多幾 %
-        for _ in range(50):
-            pump(0.2)
-            if not BD._job(A.ENG)['run']: break
-        j = BD.view(A.ENG); R = BD.reports(A.ENG)
-        print(f"  📚 報告 {len(R)} 份；比上次 {j.get('pct_n')} vs {(j.get('prev') or {}).get('pct_n')}", flush=True)
-        if len(R) < 2 or not j.get('prev') or j['prev'].get('pct_n') != 70.0 or j.get('pct_n') != 80.0: raise RuntimeError('兩邊比對：報告／比上次不對')
-        r = BD.open_report(A.ENG, R[-1]['id']); w.bdp.refresh(True); pump(0.3)
-        if not r.get('ok') or BD.view(A.ENG).get('pct_n') != 70.0: raise RuntimeError(f'兩邊比對：打開舊報告不對 {r}')
-        (d / 'R' / 'x' / 'f0.mp4').write_bytes(bytes(1000)); w.bdp._verify()                                                       # V0.6.93 🔬 抽查內容
-        for _ in range(50):
-            pump(0.2)
-            if not BD._job(A.ENG)['run']: break
-        vf = BD.view(A.ENG).get('vf') or {}; w.bdp.refresh(True); pump(0.3); shot(w, 'bdcmp_verify')
-        print(f'  🔬 抽查：{vf}', flush=True)
-        if vf.get('ok') != 6 or vf.get('bad') != 1: raise RuntimeError(f'兩邊比對：抽查內容應該 6 一樣 1 不一樣，得到 {vf}')
-        import vs_xfer as XF                                                                                                       # V0.6.94「只有左邊有」→ 穩定搬檔
-        r = BD.to_xfer(A.ENG, ['only'])
-        if not r.get('ok'): raise RuntimeError(f'兩邊比對 → 穩定搬檔：{r}')
-        for _ in range(60):
-            pump(0.2)
-            if all(j['state'] == 'done' for j in XF.view(A.ENG)['jobs']): break
-        if not (d / 'R' / 'a' / 'f9.mp4').exists(): raise RuntimeError('兩邊比對 → 穩定搬檔：右邊沒有 a/f9.mp4')
-        XF.ctl(A.ENG, 0, 'clear_done')
-    step('🔁 兩邊比對', bdc)
     def xfer():                                                                 # V0.6.83 🚛 穩定搬檔：兩筆排隊、搬移後來源清掉
         import vs_xfer as XF
         d = Path(tempfile.mkdtemp()); (d / 'A' / 's').mkdir(parents=True); (d / 'B').mkdir(); (d / 'O1').mkdir(); (d / 'O2').mkdir()
