@@ -550,7 +550,8 @@ class WebServer:
         nm_ = ''; mk_ = ''
         try: nm_ = self.E().pc_name(); mk_ = str(self.E().pc_mark())[:2]
         except Exception: pass
-        m = {'name': f'{mk_}｜SortCut {nm_}'.strip('｜ '), 'short_name': (f'{mk_}｜SortCut' if mk_ else 'SortCut'),   # V0.7.78 共用規則 1：桌面捷徑也帶電腦編號 'start_url': './', 'scope': './', 'display': 'standalone', 'orientation': 'portrait',
+        m = {'name': f'{mk_}｜SortCut {nm_}'.strip('｜ '), 'short_name': (f'{mk_}｜SortCut' if mk_ else 'SortCut'),   # V0.7.78 共用規則 1：桌面捷徑也帶電腦編號
+             'start_url': './#dvs', 'scope': './', 'display': 'standalone', 'orientation': 'portrait',   # V0.8.36 修：上面那行註解把這些吃掉了（App 會回到安裝時那頁）；一打開＝總覽
              'background_color': '#0b0f14', 'theme_color': '#0b0f14', 'id': 'videosift-phone', 'lang': 'zh-TW',
              'icons': [{'src': 'icon-192.png', 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any'}, {'src': 'icon-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any'},
                        {'src': 'icon-mask.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'}]}

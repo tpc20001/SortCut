@@ -283,7 +283,7 @@ window.addEventListener('popstate',e=>{
   const d=(e.state&&e.state.bk)||0;
   if(BK.length>d){const F_=BK.splice(d);for(let i=F_.length-1;i>=0;i--){try{F_[i](true)}catch(x){}}return}
   if(e.state&&e.state.root){
-    if(S.tab!=='fx'||(location.hash&&location.hash!=='#fx')){history.pushState({guard:1},'','#fx');route();return}
+    const HM='#'+(LS.get('mode','vs')==='h265'?'dh':'dvs');if(location.hash!==HM){history.pushState({guard:1},'',HM);route();return}   // V0.8.36 最上層按返回＝回「總覽」（以前回 10 秒剪輯）
     if(Date.now()-LASTBACK<2200){history.back();return}
     LASTBACK=Date.now();toast('再按一次返回鍵離開');history.pushState({guard:1},'')}});
 function layer(el,onClose,reuse){let done=false;const close=fromBack=>{if(done)return Promise.resolve();done=true;try{onClose&&onClose()}catch(e){}el.remove();return fromBack===true?Promise.resolve():bkDone(close)};
@@ -401,7 +401,7 @@ function shell(){
   if(location.hash==='#'+b.dataset.t){window.scrollTo({top:0,behavior:'smooth'});return}closeAll().then(()=>{location.hash=b.dataset.t})};
   const hh=()=>document.documentElement.style.setProperty('--hh',$('header').offsetHeight+'px');hh();window.addEventListener('resize',hh);
   if(!SHELL){window.addEventListener('hashchange',route);SHELL=true;
-    const start=(location.hash&&!/^#fx\b/.test(location.hash)?location.hash:'#'+(LS.get('mode','vs')==='h265'?'dh':'dvs'));   // V0.8.35 一打開一律先到「總覽」（不再回到上次的 10 秒剪輯：有私人影片）try{history.replaceState({root:1},'',start);history.pushState({guard:1},'',start)}catch(e){}
+    const start=(location.hash&&!/^#(fx|rv|ppl)?$/.test(location.hash.replace(/\/.*$/,''))&&!/^#fx/.test(location.hash)?location.hash:'#'+(LS.get('mode','vs')==='h265'?'dh':'dvs'));if(location.hash!==start)try{history.replaceState(null,'',start)}catch(e){}   // V0.8.35 一打開一律先到「總覽」（不再回到上次的 10 秒剪輯：有私人影片）try{history.replaceState({root:1},'',start);history.pushState({guard:1},'',start)}catch(e){}
     sysFabInit();setInterval(poll,3000)}
   route();poll();
 }
