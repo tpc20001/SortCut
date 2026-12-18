@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS facedone(img INTEGER PRIMARY KEY, n INTEGER);
 CREATE TABLE IF NOT EXISTS person(id INTEGER PRIMARY KEY, name TEXT DEFAULT '', kind TEXT DEFAULT '', hidden INTEGER DEFAULT 0, cover INTEGER DEFAULT 0, t REAL);
 CREATE TABLE IF NOT EXISTS t.th(img INTEGER PRIMARY KEY, jpg BLOB);
 CREATE TABLE IF NOT EXISTS t.fth(face INTEGER PRIMARY KEY, jpg BLOB);
+CREATE TABLE IF NOT EXISTS vids(vid TEXT PRIMARY KEY, img INTEGER, size INTEGER, taken REAL, t REAL);
 ''')
         for col in ('vid TEXT', 'vt REAL'):                                    # V0.7.21 影片：這張是哪部影片的第幾秒（預覽圖）
             try: c.execute(f'ALTER TABLE img ADD COLUMN {col}')
@@ -348,7 +349,9 @@ class Indexer(threading.Thread):
                         if vid_ != vm[p][0] or (vt_ or 0) != (vm[p][1] or 0): fix.append((vm[p][0], vm[p][1], i_))
                     elif vid_ is not None: have[p] = (i_, sz_, mt_, bad_)
                 for i in range(0, len(fix), 500): db.many('UPDATE img SET vid=?, vt=?, taken=0 WHERE id=?', fix[i:i + 500])
-                if fix: db.commit(); self.W.mat.clear(); st['fixed'] = (st.get('fixed') or 0) + len(fix)
+                if fix:
+                    db.commit(); self.W.mat.clear(); st['fixed'] = (st.get('fixed') or 0) + len(fix)
+                    if self.W.vok: self.W.vids_reset()
             else: have = {r[0]: (r[1], r[2], r[3], r[4]) for r in db.q('SELECT path, id, size, mtime, bad FROM img WHERE vid IS NULL')}
             embs = {m: {r[0] for r in db.q('SELECT img FROM emb WHERE model=?', (m,))} for m in self.models}
             drv = {}
@@ -362,7 +365,7 @@ class Indexer(threading.Thread):
             if gone and not self.stop:
                 for i in range(0, len(gone), 500):
                     g = gone[i:i + 500]; qm = ','.join('?' * len(g))
-                    db.x(f'DELETE FROM emb WHERE img IN ({qm})', g); db.x(f'DELETE FROM t.th WHERE img IN ({qm})', g); db.x(f'DELETE FROM face WHERE img IN ({qm})', g); db.x(f'DELETE FROM facedone WHERE img IN ({qm})', g); db.x(f'DELETE FROM img WHERE id IN ({qm})', g)
+                    db.x(f'DELETE FROM emb WHERE img IN ({qm})', g); db.x(f'DELETE FROM t.th WHERE img IN ({qm})', g); db.x(f'DELETE FROM face WHERE img IN ({qm})', g); db.x(f'DELETE FROM facedone WHERE img IN ({qm})', g); db.x(f'DELETE FROM img WHERE id IN ({qm})', g); db.x(f'DELETE FROM vids WHERE img IN ({qm})', g)
                 db.commit(); self.W.mat.clear()
             todo = []
             for p, (sz, mt) in files.items():
@@ -408,6 +411,7 @@ class Indexer(threading.Thread):
                             elif fresh:
                                 db.x('UPDATE img SET size=?, mtime=?, w=?, h=?, bad=0, taken=? WHERE id=?', (sz, mt, w, h, tk, iid)); db.x('DELETE FROM emb WHERE img=?', (iid,)); db.x('DELETE FROM face WHERE img=?', (iid,)); db.x('DELETE FROM facedone WHERE img=?', (iid,))
                             if th: db.x('INSERT OR REPLACE INTO t.th(img, jpg) VALUES(?,?)', (iid, th))
+                            if p in vm and vm[p][0]: db.x('INSERT OR IGNORE INTO vids(vid, img, size, taken, t) VALUES(?,?,?,0,?)', (vm[p][0], iid, sz, time.time()))   # V0.8.38
                             good.append((iid, im, need))
                         for m, mod in M.items():
                             g = [(iid, im) for iid, im, need in good if m in need]
@@ -535,7 +539,25 @@ HUBW = ['照片', '一張圖片', '畫面', '影片截圖', '一個場景', '人
 class Worker:
     def __init__(self, data):
         self.data = data; self.db = DB(data); self.models = Models(data); self.idx = None; self.mat = {}; self.last = time.time(); self.fixed = 0
-        self.fixed = self.repair()
+        self.fixed = self.repair(); self.vok = False
+        threading.Thread(target=self._vfill, name='VidsFill', daemon=True).start()
+
+    def _vfill(self):
+        """V0.8.38 每支影片一筆（vids 表）：沒打字列影片、資料夾樹只查這張小表（以前每次都把幾十萬張畫面全部掃一遍，等太久就什麼都沒出來）."""
+        try:
+            mk = os.path.join(self.data, 'vids.ok')
+            if not os.path.exists(mk):
+                t0 = time.time(); self.db.x('DELETE FROM vids')
+                self.db.x('INSERT OR IGNORE INTO vids(vid, img, size, taken, t) SELECT vid, MIN(id), size, taken, t FROM img WHERE vid IS NOT NULL AND bad=0 GROUP BY vid'); self.db.commit()
+                open(mk, 'w').write('1'); log(f'vids: 建好 {self.db.q("SELECT COUNT(*) FROM vids")[0][0]} 支（{time.time() - t0:.0f} 秒）')
+            self.vok = True
+        except Exception: log(traceback.format_exc())
+
+    def vids_reset(self):
+        """影片編號改過（repair）→ 下次重建 vids 表."""
+        try: os.remove(os.path.join(self.data, 'vids.ok'))
+        except OSError: pass
+        self.vok = False; threading.Thread(target=self._vfill, name='VidsFill', daemon=True).start()
 
     def repair(self):
         """V0.8.13 自己修：存在 <data>\\vframes\\<key>\\ 的影片畫面，如果索引裡沒記「是哪支影片」（被當成照片）→ 照 meta.json 補回去；特徵、縮圖都留著不用重算.
@@ -559,7 +581,9 @@ class Worker:
             n = len(U)
             if os.sep == '\\':                                                  # 影片路徑寫成斜線的（F:/x\\a.mp4）→ 改成反斜線，點資料夾才比得到
                 n += db.x("UPDATE img SET vid=REPLACE(vid, '/', '\\') WHERE vid LIKE '%/%'").rowcount or 0
-            if n: db.commit(); self.mat.clear(); log(f'repair: 修好 {n} 筆影片畫面')
+            if n:
+                db.commit(); self.mat.clear(); log(f'repair: 修好 {n} 筆影片畫面')
+                if getattr(self, 'vok', False): self.vids_reset()
         except Exception: log(traceback.format_exc())
         return n
 
@@ -839,7 +863,41 @@ class Worker:
         for b in B: self.db.x('UPDATE face SET person=?, auto=0 WHERE person=?', (a, b)); self.db.x('DELETE FROM person WHERE id=?', (b,))
         self.db.commit(); return {'n': len(B)}
 
+    def _vrows(self, f):
+        """V0.8.38 這個資料夾底下（含更下層）的影片：從 vids 小表拿，每支一筆 [vid, img, size, taken, t]."""
+        if not f: return self.db.q('SELECT vid, img, size, taken, t FROM vids')
+        return self.db.q('SELECT vid, img, size, taken, t FROM vids WHERE vid LIKE ? OR vid LIKE ?', (f + '\\%', f + '/%'))
+
+    def _prows(self, f):
+        """V0.8.38 這個資料夾底下的照片（用路徑範圍查，走索引，不掃整張表）."""
+        R = []
+        for sep in ('\\', '/'):
+            a = f + sep; R += self.db.q('SELECT path, id, size, taken, t FROM img WHERE path >= ? AND path < ? AND vid IS NULL AND bad=0', (a, f + chr(ord(sep) + 1)))
+        return R
+
+    def _fast(self, r): return getattr(self, 'vok', False) and not r.get('pid') and (r.get('kind') or 'photo') in ('video', 'all')
+
     def op_dirs(self, r):
+        if self._fast(r) and (r.get('folder') or '').rstrip('\\/'):        # V0.8.38 快的版本
+            kind = r.get('kind'); f = os.path.normpath(r['folder']).rstrip('\\/'); L = len(f) + 1; C = {}; here = [0, 0, None, None]
+            rows = self._vrows(f) + (self._prows(f) if kind == 'all' else [])
+            for p, _i, sz, tk, _t in rows:
+                tk = tk or None; rest = p[L:]; i = min([x for x in (rest.find('\\'), rest.find('/')) if x >= 0] or [-1])
+                x = here if i < 0 else C.setdefault(rest[:i], [0, 0, None, None])
+                x[0] += 1; x[1] += sz or 0
+                if tk: x[2] = tk if x[2] is None else min(x[2], tk); x[3] = tk if x[3] is None else max(x[3], tk)
+            sep = '\\' if '\\' in f or ':' in f[:3] else '/'
+            return {'dirs': [{'path': f + sep + k, 'name': k, 'n': v[0], 'b': v[1], 't0': v[2], 't1': v[3]} for k, v in sorted(C.items(), key=lambda x: x[0].lower())],
+                    'here': here[0], 'here_b': here[1], 'folder': f}
+        if self._fast(r) and r.get('kind') == 'video':                         # 最上層（你選的資料夾）也從小表算
+            out = []
+            for rt in r.get('roots') or []:
+                rt_ = os.path.normpath(rt).rstrip('\\/'); R = self._vrows(rt_); T = [x[3] for x in R if x[3]]
+                out.append({'path': rt_, 'name': rt_, 'n': len(R), 'b': sum(x[2] or 0 for x in R), 't0': min(T) if T else None, 't1': max(T) if T else None})
+            return {'dirs': out, 'here': 0, 'folder': ''}
+        return self._dirs_old(r)
+
+    def _dirs_old(self, r):
         """V0.7.29 資料夾樹：這個資料夾底下有哪些子資料夾（各幾張，含更下層）、直接放在這層的幾張；folder 空＝最上層（你選的那幾個資料夾）."""
         kind = r.get('kind') or 'photo'; vw = 'vid IS NULL' if kind == 'photo' else 'vid IS NOT NULL' if kind == 'video' else '1'
         pc = 'COALESCE(vid, path)'                                              # V0.8.02 影片照「影片本身」所在的資料夾分（畫面存在別的地方）
@@ -868,6 +926,17 @@ class Worker:
     def op_list(self, r):
         """V0.7.29 還沒打字：列出全部（新拍的在前面），一次一頁."""
         off = int(r.get('off') or 0); lim = max(1, min(1000, int(r.get('lim') or 300))); kind = r.get('kind') or 'photo'
+        if self._fast(r):                                                       # V0.8.38 影片從 vids 小表拿（幾十萬張畫面不用每次全掃）
+            f = os.path.normpath(r['folder']).rstrip('\\/') if r.get('folder') else ''
+            rows = self._vrows(f) + (self._prows(f) if kind == 'all' and f else [])
+            if f and r.get('direct'): L = len(f) + 1; rows = [x for x in rows if '\\' not in x[0][L:] and '/' not in x[0][L:]]
+            rows.sort(key=(lambda x: x[0]) if r.get('bypath') else (lambda x: (-((x[3] or 0) or (x[4] or 0)), -x[1])))
+            n = len(rows); ids = [x[1] for x in rows[off:off + lim]]; D = {}
+            for k in range(0, len(ids), 900):
+                g = ids[k:k + 900]
+                for a, b, c, d, v, t in self.db.q(f"SELECT id, path, w, h, vid, vt FROM img WHERE id IN ({','.join('?' * len(g))})", g): D[a] = (a, b, c, d, v, t)
+            R = [D[i] for i in ids if i in D]
+            return {'rows': [{'id': a, 'p': v or b, 's': 0.0, 'w': c, 'h': d, **({'vt': t, 'frame': b} if v else {})} for a, b, c, d, v, t in R], 'n': n, 'off': off}
         W = ['bad=0', 'vid IS NULL' if kind == 'photo' else 'vid IS NOT NULL' if kind == 'video' else '1']; A_ = []
         if r.get('folder'):
             f = os.path.normpath(r['folder']).rstrip('\\/'); W.append('(COALESCE(vid, path) LIKE ? OR COALESCE(vid, path) LIKE ?)'); A_ += [f + '\\%', f + '/%']

@@ -1210,7 +1210,7 @@ async function tAi(){const tb=$('#tb');let selMode=false,T=null,lastH='',R=null,
     let [d,l]=await Promise.all([post({a:'dirs',folder:SC,kind:kd},1),SC?post({a:'list',lim:300,kind:kd,folder:SC,direct:1,pid:PK?+PK:null},1):Promise.resolve({rows:[],n:0})]);
     if(kd==='photo'&&d.ok&&!(l.n||0)&&!(d.dirs||[]).some(x=>x.n)){const d2=await post({a:'dirs',folder:SC,kind:'all'},1);if(d2.ok&&(d2.dirs||[]).some(x=>x.n)||SC){const l2=SC?await post({a:'list',lim:300,kind:'all',folder:SC,direct:1,pid:PK?+PK:null},1):{rows:[],n:0};if((l2.n||0)||(d2.dirs||[]).some(x=>x.n)){kd='all';LS.set('aiKd','all');try{$('#aiKdS')&&($('#aiKdS').innerHTML=kdSeg())}catch(e){}d=d2;l=l2}}}   // V0.8.08 只有影片的資料夾：沒打字也直接列出影片（自動把 🎞 打開）
     if(my!==window._aiSQ||!d.ok||!$('#aiR'))return;let info={};if(SC){const up=await post({a:'dirs',folder:SC.replace(/[\\/][^\\/]*$/,''),kind:kd},1);info=((up.dirs||[]).find(x=>x.path===SC))||{n:(l.n||0)}}
-    OPENR={};R={'📷':{rows:l.rows||[],n:l.n||0,list:true,tree:d,info}};M='📷';q='';show();
+    if(l.ok===false)toast('✖ 列不出來：'+(l.message||''));OPENR={};R={'📷':{rows:l.rows||[],n:l.n||0,list:true,tree:d,info}};M='📷';q='';show();
     if((d.dirs||[]).length===1&&!(l.rows||[]).length){OPENR[d.dirs[0].path]=null;loadDir(d.dirs[0].path)}}
   async function loadDir(p,more){const kd=LS.get('aiKd','photo');const r=await post({a:'list',lim:300,off:more?(OPENR[p]||[]).length:0,kind:kd,folder:p,pid:PK?+PK:null},1);if(!r.ok)return;OPENR[p]=(more?(OPENR[p]||[]):[]).concat(r.rows||[]);show()}
   function scope(p){SC=p;LS.set('aiScope',p);const v=$('#aiQ').value.trim();v?search({q:v},v):listAll(0)}

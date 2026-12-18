@@ -154,6 +154,8 @@ class AiPage(QWidget):
         elif tag == 'list':
             self._moring = False
             if not r.get('ok'): self.l_res.setText('✖ ' + str(r.get('message') or '')); return
+            if not r.get('off') and not r.get('n') and self._kind() == 'photo' and not self.k_v.isChecked():   # V0.8.38 這裡沒照片：自動把 🎞 影片打開再列一次（跟手機一樣）
+                self.k_v.setChecked(True); self._list(0); return
             old = ((self.res.get('📷') or {}).get('rows') or []) if r.get('off') else []
             self.res = {'📷': {'rows': old + (r.get('rows') or []), 'n': r.get('n', 0), 'list': True}}; self.lastq = ''
             if old and self.grid.count() == len(old):                          # 再多列：接在後面加，不整個重畫（捲動位置不跳）

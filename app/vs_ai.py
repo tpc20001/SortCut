@@ -574,6 +574,7 @@ def folder_items(E, keys=None):
         if not (d / '.ok').exists(): continue
         try: m = json.loads((d / 'meta.json').read_text(encoding='utf-8'))
         except Exception: continue
+        if m.get('skip'): continue                                              # V0.8.38 這支自己一支建索引也會出錯：跳過（不要每批都被它拖垮）
         st = int(m.get('step') or VSTEP)
         for f in sorted(d.glob('s*.jpg')):
             try: out.append([str(f), m['vp'], (int(f.stem[1:]) - 1) * st])
@@ -598,7 +599,7 @@ def index_videos(E, models_=None):
                 if keys is None: return json.loads(pf.read_text(encoding='utf-8')) if pf.exists() else []
                 pf.write_text(json.dumps(keys), encoding='utf-8')
             except Exception: return []
-        st = {'seen': 0, 'ok': 0, 'skip': 0, 'bad': 0, 'fail': 0, 'b': 0}
+        st = {'seen': 0, 'ok': 0, 'skip': 0, 'bad': 0, 'fail': 0, 'b': 0, 'skipv': 0}
 
         def msg(t, run=True, **kw):
             G['ev']['index'] = dict({'ev': 'index', 'run': run, 'stage': 'vprep', 'done': st['ok'], 'total': st['seen'], 'err': st['bad']}, msg=t, **kw)
@@ -614,13 +615,23 @@ def index_videos(E, models_=None):
             if r.get('ok') is False: E.log.w(f"🧠 影片建索引：這批交不出去：{r.get('message')}"); return False
             time.sleep(2); last = (-1, time.time())
             while (G['ev'].get('index') or {}).get('run'):                     # 等這批建完；5 分鐘沒進度＝卡住 → 停掉這批、下一批
-                d_ = (G['ev'].get('index') or {}).get('done', 0)
-                if d_ != last[0]: last = (d_, time.time())
+                ix_ = G['ev'].get('index') or {}; d_ = ix_.get('done', 0)
+                if d_ != last[0] or ix_.get('hold'): last = (d_, time.time())    # V0.8.38 讓路（轉檔／TikLive 在用顯示卡）在等 ≠ 卡住
                 elif time.time() - last[1] > 300:
-                    E.log.w('🧠 影片建索引：這批 5 分鐘沒進度，先停掉、跳過（下次再試）')
+                    E.log.w('🧠 影片建索引：這批 5 分鐘沒進度，先停掉（等一下一支一支重試）')
                     try: index_stop(E); G['vstop'] = False
                     except Exception: pass
-                    time.sleep(5); return False
+                    for _ in range(10):
+                        if not (G['ev'].get('index') or {}).get('run'): break
+                        time.sleep(2)
+                    if (G['ev'].get('index') or {}).get('run'):                 # V0.8.38 叫不停＝真的卡死：換一個新的 AI 工人（不然下一批一直「已經在建索引」）
+                        E.log.w('🧠 影片建索引：AI 工人卡死，換一個新的')
+                        try:
+                            with G['lock']: w_ = G.get('w'); G['w'] = None
+                            if w_: w_.stop()
+                        except Exception: pass
+                        G['ev'].pop('index', None)
+                    return False
                 time.sleep(2)
             ix = G['ev'].get('index') or {}
             if ix.get('error') or '出錯' in str(ix.get('msg') or '') or '關掉' in str(ix.get('msg') or ''):
@@ -648,9 +659,19 @@ def index_videos(E, models_=None):
                         if (d0 / k / '.ok').exists(): pass
                 msg(f"🎞 第 {st['b']} 批：建索引 {len(keys)} 支…・已經找得到 {st['ok']:,} 支")
                 if index_batch(keys): st['ok'] += len(keys); fails = 0; G.pop('fst', None)
-                else:
-                    fails += 1; st['fail'] += 1
-                    if fails >= 3: msg(f"影片建索引連續 3 批失敗，先停（已經找得到 {st['ok']:,} 支；再按 🔄 建索引會從沒做的接著做）", run=False); return False
+                else:                                                           # V0.8.38 整批出錯：一支一支重試，找出那支有問題的跳過，其他照做（以前連 3 批就整個停）
+                    st['fail'] += 1
+                    for n_, k in enumerate(keys, 1):
+                        if G.get('vstop'): return False
+                        msg(f"🎞 第 {st['b']} 批有問題：一支一支重試 {n_}／{len(keys)}・已經找得到 {st['ok']:,} 支")
+                        if index_batch([k]): st['ok'] += 1; fails = 0; continue
+                        fails += 1; st['skipv'] = st.get('skipv', 0) + 1
+                        try:
+                            mf = d0 / k / 'meta.json'; m = json.loads(mf.read_text(encoding='utf-8')); m['skip'] = 1
+                            mf.write_text(json.dumps(m, ensure_ascii=False), encoding='utf-8'); E.log.w(f"🧠 影片建索引：這支有問題，跳過：{os.path.basename(m.get('vp') or k)}")
+                        except Exception: pass
+                        if fails >= 8: msg(f"影片建索引連續 8 支都出錯（可能是 AI 工人壞了，看 Data\\ai\\worker.log），先停；已經找得到 {st['ok']:,} 支，再按 🔄 建索引會接著做", run=False); return False
+                    G.pop('fst', None)
                 batch = []; return True
 
             for f in [f for f in (E.cfg.get('ai_folders') or []) if os.path.isdir(f)]:   # ② 邊掃邊做（不先把幾萬支全部看一遍）
@@ -675,7 +696,7 @@ def index_videos(E, models_=None):
                     msg(f"🎞 都抽好了，確認都在索引裡 {i_:,}／{len(ks):,}"); index_batch(ks[i_:i_ + 200])
             msg('🎞 最後：影片庫的預覽圖也補進索引…'); index_batch([], video_items(E))
             G.pop('fst', None)
-            msg(f"✅ 影片好了：這次新做 {st['ok']:,} 支（掃到 {st['seen']:,} 支、之前做好 {st['skip']:,} 支、抽不出畫面 {st['bad']:,} 支、失敗跳過 {st['fail']} 批）", run=False)
+            msg(f"✅ 影片好了：這次新做 {st['ok']:,} 支（掃到 {st['seen']:,} 支、之前做好 {st['skip']:,} 支、抽不出畫面 {st['bad']:,} 支" + (f"、有問題跳過 {st['skipv']} 支" if st.get('skipv') else '') + "）", run=False)
             E.log.w('🧠 ' + G['ev']['index']['msg'])
         except Exception as ex:
             G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': f'影片建索引失敗：{ex}'[:200]}; E.log.err('🧠 影片建索引')
