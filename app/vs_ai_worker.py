@@ -44,7 +44,6 @@ CREATE TABLE IF NOT EXISTS facedone(img INTEGER PRIMARY KEY, n INTEGER);
 CREATE TABLE IF NOT EXISTS person(id INTEGER PRIMARY KEY, name TEXT DEFAULT '', kind TEXT DEFAULT '', hidden INTEGER DEFAULT 0, cover INTEGER DEFAULT 0, t REAL);
 CREATE TABLE IF NOT EXISTS t.th(img INTEGER PRIMARY KEY, jpg BLOB);
 CREATE TABLE IF NOT EXISTS t.fth(face INTEGER PRIMARY KEY, jpg BLOB);
-CREATE TABLE IF NOT EXISTS vids(vid TEXT PRIMARY KEY, img INTEGER, size INTEGER, taken REAL, t REAL);
 ''')
         for col in ('vid TEXT', 'vt REAL'):                                    # V0.7.21 影片：這張是哪部影片的第幾秒（預覽圖）
             try: c.execute(f'ALTER TABLE img ADD COLUMN {col}')
@@ -545,6 +544,7 @@ class Worker:
     def _vfill(self):
         """V0.8.38 每支影片一筆（vids 表）：沒打字列影片、資料夾樹只查這張小表（以前每次都把幾十萬張畫面全部掃一遍，等太久就什麼都沒出來）."""
         try:
+            self.db.x('CREATE TABLE IF NOT EXISTS vids(vid TEXT PRIMARY KEY, img INTEGER, size INTEGER, taken REAL, t REAL)'); self.db.commit()   # V0.8.40 不放在開工人的那一步（資料庫被鎖住時工人一開就關）
             mk = os.path.join(self.data, 'vids.ok')
             if not os.path.exists(mk):
                 t0 = time.time(); self.db.x('DELETE FROM vids'); self.db.commit()
@@ -997,7 +997,15 @@ def main():
         except Exception: pass
     except Exception as ex:
         out({'ev': 'fatal', 'message': f'缺套件：{ex}'}); return 2
-    W = Worker(A.data); out({'ev': 'ready', **W.op_info({})})
+    for k in range(12):                                                         # V0.8.40 資料庫被上一個工人鎖住：等一下再開（以前直接關掉 →「AI 工人一開就關了」）
+        try: W = Worker(A.data); break
+        except Exception as ex:
+            log(traceback.format_exc())
+            if 'locked' in str(ex) and k < 11: time.sleep(10); continue
+            out({'ev': 'fatal', 'message': f'AI 工人開不起來：{type(ex).__name__}: {ex}'[:300]}); return 3
+    try: out({'ev': 'ready', **W.op_info({})})
+    except Exception as ex:
+        log(traceback.format_exc()); out({'ev': 'ready', 'n_img': 0, 'api': 2, 'info_err': str(ex)[:200]})
 
     def idle():
         while True:

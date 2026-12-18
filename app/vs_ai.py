@@ -342,7 +342,13 @@ class Worker:
                 if ev == 'index' and not o.get('run') and o.get('stage') == 'done' and len(o.get('models') or []) == 1 and (o.get('done') or 0) >= 30 and o.get('rate') and not o.get('vids'):
                     _speed(self.E, o['models'][0], o['rate'], '建索引', o.get('done'))      # V0.7.28 這台電腦真的跑出來的速度
             elif o.get('id') in self.wait: w = self.wait[o['id']]; w[1] = o; w[0].set()
-        if not self.ready.is_set(): self.err = self.err or 'AI 工人一開就關了（看 Data\\ai\\worker.log）'; self.ready.set()
+        if not self.ready.is_set():
+            tail = ''
+            try:                                                                # V0.8.40 直接把紀錄最後幾行秀出來（不用自己去翻檔案）
+                L_ = [x.strip() for x in (adir(self.E) / 'worker.log').read_text(encoding='utf-8', errors='replace')[-4000:].splitlines() if x.strip()]
+                tail = ' ／ '.join(L_[-3:])[-300:]
+            except Exception: pass
+            self.err = self.err or ('AI 工人一開就關了' + (f'：{tail}' if tail else '（看 Data\\ai\\worker.log）')); self.ready.set()
         for w in list(self.wait.values()): w[1] = w[1] or {'ok': False, 'message': 'AI 工人關掉了'}; w[0].set()
         for k_ in ('index', 'faces'):                                           # V0.8.13 找臉也一樣（不然一直當成「在忙」，新版 AI 程式換不上去）
             ix = G['ev'].get(k_)
@@ -795,7 +801,42 @@ def dirs(E, folder='', kind='photo'):
 def list_all(E, off=0, lim=300, kind='photo', folder='', pid=None, direct=False):
     """V0.7.29 沒打字時：全部照片（新的在前）."""
     if not (adir(E) / 'ai.sqlite3').exists(): return {'ok': True, 'rows': [], 'n': 0, 'off': 0}
-    return worker(E).call('list', timeout=60, off=int(off), lim=int(lim), kind=kind, folder=folder or None, pid=pid, direct=bool(direct))
+    r = worker(E).call('list', timeout=60, off=int(off), lim=int(lim), kind=kind, folder=folder or None, pid=pid, direct=bool(direct))
+    if r.get('ok') is False and not pid:                                        # V0.8.40 AI 工人開不起來／太忙：直接讀索引（唯讀），沒打字照樣列得出來
+        try:
+            o = _list_ro(E, int(off), int(lim), kind, folder or '', bool(direct)); o['note'] = 'AI 工人沒回應，先直接讀索引：' + str(r.get('message') or '')[:120]; return o
+        except Exception as ex:
+            try: E.log.w(f'🧠 直接讀索引也失敗：{ex}')
+            except Exception: pass
+    return r
+
+
+def _list_ro(E, off, lim, kind, folder, direct):
+    """不靠 AI 工人：唯讀打開索引，影片每支一格（有 vids 小表就用，沒有就從畫面表分組）."""
+    c = sqlite3.connect(f"file:{adir(E) / 'ai.sqlite3'}?mode=ro", uri=True, timeout=10)
+    try:
+        f = os.path.normpath(folder).rstrip('\\/') if folder else ''
+        has_v = bool(c.execute("SELECT 1 FROM sqlite_master WHERE name='vids'").fetchone()) and (adir(E) / 'vids.ok').exists()
+        rows = []
+        if kind in ('video', 'all'):
+            if has_v: sql, a_ = 'SELECT vid, img, taken, t FROM vids', []
+            else: sql, a_ = 'SELECT vid, MIN(id), taken, t FROM img WHERE vid IS NOT NULL AND bad=0', []
+            if f: sql += (' WHERE' if has_v else ' AND') + ' (vid LIKE ? OR vid LIKE ?)'; a_ += [f + '\\%', f + '/%']
+            if not has_v: sql += ' GROUP BY vid'
+            rows += c.execute(sql, a_).fetchall()
+        if kind in ('photo', 'all'):
+            if f:
+                for sep in ('\\', '/'): rows += c.execute('SELECT path, id, taken, t FROM img WHERE path >= ? AND path < ? AND vid IS NULL AND bad=0', (f + sep, f + chr(ord(sep) + 1))).fetchall()
+            else: rows += c.execute('SELECT path, id, taken, t FROM img WHERE vid IS NULL AND bad=0').fetchall()
+        if f and direct: L = len(f) + 1; rows = [x for x in rows if '\\' not in x[0][L:] and '/' not in x[0][L:]]
+        rows.sort(key=lambda x: (-((x[2] or 0) or (x[3] or 0)), -x[1]))
+        ids = [x[1] for x in rows[off:off + lim]]; D = {}
+        for k in range(0, len(ids), 900):
+            g = ids[k:k + 900]
+            for a, b, w, h, v, t in c.execute(f"SELECT id, path, w, h, vid, vt FROM img WHERE id IN ({','.join('?' * len(g))})", g): D[a] = (a, b, w, h, v, t)
+        R = [D[i] for i in ids if i in D]
+        return {'ok': True, 'rows': [{'id': a, 'p': v or b, 's': 0.0, 'w': w, 'h': h, **({'vt': t, 'frame': b} if v else {})} for a, b, w, h, v, t in R], 'n': len(rows), 'off': off}
+    finally: c.close()
 
 
 def bench(E, models_=None, n=32):
