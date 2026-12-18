@@ -621,7 +621,7 @@ def index_videos(E, models_=None):
                     E.log.w('🧠 影片建索引：這批 5 分鐘沒進度，先停掉（等一下一支一支重試）')
                     try: index_stop(E); G['vstop'] = False
                     except Exception: pass
-                    for _ in range(10):
+                    for _ in range(150):                                        # V0.8.39 叫停之後多等一下（最多 5 分鐘）才算卡死；換工人會讓正在搜尋的變「AI 工人關掉了」
                         if not (G['ev'].get('index') or {}).get('run'): break
                         time.sleep(2)
                     if (G['ev'].get('index') or {}).get('run'):                 # V0.8.38 叫不停＝真的卡死：換一個新的 AI 工人（不然下一批一直「已經在建索引」）
@@ -753,6 +753,10 @@ def search(E, text='', iid=None, path='', models_=None, k=200, folder='', neg=''
         if neg: kw['neg'] = neg
         if E.cfg.get('ai_mix') is not False and not kx.get('raw'): kw['boost'] = mix_boost(text)
     r = worker(E).call('search', timeout=300, **kw)
+    if r.get('ok') is False and '關掉' in str(r.get('message') or ''):          # V0.8.39 搜尋到一半工人被換掉／關掉：自動再找一次（新的工人）
+        try: E.log.w('🧠 搜尋時 AI 工人關掉了，自動再找一次')
+        except Exception: pass
+        time.sleep(1); r = worker(E).call('search', timeout=300, **kw)
     if r.get('ok'):
         H = E.cfg.get('ai_hist') or []
         if text: E.cfg.set('ai_hist', ([text] + [h for h in H if h != text])[:5])     # V0.7.37 只留 5 個

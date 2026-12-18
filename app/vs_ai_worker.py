@@ -547,8 +547,11 @@ class Worker:
         try:
             mk = os.path.join(self.data, 'vids.ok')
             if not os.path.exists(mk):
-                t0 = time.time(); self.db.x('DELETE FROM vids')
-                self.db.x('INSERT OR IGNORE INTO vids(vid, img, size, taken, t) SELECT vid, MIN(id), size, taken, t FROM img WHERE vid IS NOT NULL AND bad=0 GROUP BY vid'); self.db.commit()
+                t0 = time.time(); self.db.x('DELETE FROM vids'); self.db.commit()
+                mx = self.db.q('SELECT MAX(id) FROM img')[0][0] or 0
+                for a_ in range(0, mx + 1, 20000):                              # V0.8.39 一小段一小段做（以前一次整張表，資料庫鎖住好幾分鐘 → 建索引、搜尋都在等）
+                    self.db.x('INSERT OR IGNORE INTO vids(vid, img, size, taken, t) SELECT vid, MIN(id), size, taken, t FROM img WHERE id >= ? AND id < ? AND vid IS NOT NULL AND bad=0 GROUP BY vid', (a_, a_ + 20000)); self.db.commit()
+                    time.sleep(0.05)
                 open(mk, 'w').write('1'); log(f'vids: 建好 {self.db.q("SELECT COUNT(*) FROM vids")[0][0]} 支（{time.time() - t0:.0f} 秒）')
             self.vok = True
         except Exception: log(traceback.format_exc())
