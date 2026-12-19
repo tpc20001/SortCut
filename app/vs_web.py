@@ -717,7 +717,7 @@ class WebServer:
         if a == 'mode_add': return jresp(DN.modes_api(E, 'add', m=d.get('m'), t=d.get('t'), note=d.get('note'), e=d.get('e'), pc=d.get('pc')))
         if a == 'mode_upd': return jresp(DN.modes_api(E, 'upd', old=d.get('old'), m=d.get('m'), t=d.get('t'), note=d.get('note'), e=d.get('e'), pc=d.get('pc')))
         if a == 'mode_del': return jresp(DN.modes_api(E, 'del', t=d.get('t')))
-        if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), pxcap=d.get('pxcap'), upmb=d.get('upmb'), dlmb=d.get('dlmb'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto'), amax=d.get('amax')))
+        if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), pxcap=d.get('pxcap'), upmb=d.get('upmb'), dlmb=d.get('dlmb'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto'), amax=d.get('amax'), lpar=d.get('lpar')))
         if a == 'install': return jresp(DN.install(E))
         if a == 'start': return jresp(DN.start(E))
         if a == 'stop': return jresp(DN.stop(E))

@@ -41,6 +41,10 @@ def setup(E, **kw):
         c['cap'] = max(10, min(100, int(kw['cap']))); sb_write(c['cap'])           # V0.7.93 這就是兩邊共用的總上限：寫給 TikLive 看
     for k in ('upmb', 'dlmb'):
         if kw.get(k) is not None: c[k] = max(0.0, min(1000.0, float(kw[k])))
+    if kw.get('lpar') is not None:
+        n_ = max(1, min(5, int(kw['lpar'])))
+        if n_ != int(c.get('lpar') or 1): mark_add(E, f"📍 {lab('')} 這台同時看 {n_} 支（以前 {int(c.get('lpar') or 1)} 支）")   # 記下來，之後比速度
+        c['lpar'] = n_
     if kw.get('amax') is not None: c['amax'] = max(10, min(600, int(kw['amax'])))
     if kw.get('pxcap') is not None: c['pxcap'] = max(0, min(90, int(kw['pxcap'])))
     c['pxcap'] = min(c['pxcap'], c['cap'] - 10)
@@ -995,6 +999,15 @@ def _salvage(E, p, J, R):
             except Exception: pass
 
 
+class _JW(dict):
+    """V0.8.50 本機多條線各自一份（%、暫停、訊息）；「停」看總開關."""
+    def __getitem__(self, k): return S['job']['stop'] if k == 'stop' else dict.get(self, k, '' if k == 'msg' else 0)
+    def get(self, k, d=None): return S['job']['stop'] if k == 'stop' else dict.get(self, k, d)
+
+
+def lpar(E): return max(1, min(5, int(_cfg(E).get('lpar') or 1)))
+
+
 def _job_bg(E):
     J = S['job']
     try:
@@ -1006,21 +1019,36 @@ def _job_bg(E):
                     if R_.get('_bad'): move_bad(E, p, R_.get('_err', ''))
             except Exception: pass
         J['total'] = sum(1 for p in list_src(E) if not _has_res(E, p))
-        while not J['stop'] and S.get('gen') is GEN:                            # 熱更新後舊版這條自己結束
-            if _cfg(E).get('local') is False: J['msg'] = '本機不算（只給幫手電腦算）'; break
-            turn_wait_dance(J)                                                  # V0.8.01 跟 AI 大腦輪流
-            if J['stop']: break
-            p = claim(E, '本機')
-            if not p: break
-            J['cur'] = os.path.basename(p); J['pct'] = 0
+        W_ = {}                                                                  # V0.8.50 本機同時看幾支（使用者調 1～5）：每支一條線，多的先排著；tlm_ai 都是「比平常低」優先權，主程式不會卡
+        def one(i):
+            Jw = _JW(); W_[i] = Jw
             try:
-                t0_ = time.time(); jr(p, **{'s0!': round(t0_, 1)}); R = _scan(E, p, J); R['_by'] = os.environ.get('COMPUTERNAME') or '本機'; R['_hw'] = {'scan': round(time.time() - t0_, 1)}; jr(p, **{'got!': round(time.time(), 1)}); spd_add(R.get('dur'), os.path.getsize(p), time.time() - t0_); turn_after_dance(time.time() - t0_); slot_add(E, R.get('dur'), time.time() - t0_)
-            except SystemExit: release(p); break
-            except Exception as ex:
-                R = {'_err': str(ex)[:300]}
-                if not J['stop']: R = _salvage(E, p, J, R)                      # V0.7.78 後半段壞掉：只看前面好的那段
-            if J['stop']: release(p); break
-            finish(E, p, R, J); J['done'] += 1
+                while not J['stop'] and S.get('gen') is GEN:                    # 熱更新後舊版這條自己結束
+                    if _cfg(E).get('local') is False: J['msg'] = '本機不算（只給幫手電腦算）'; break
+                    if W_.get('empty'): break                                    # 別條已經拿不到了＝這輪看完
+                    if i >= lpar(E): time.sleep(3); continue                    # 調少了：這條先休息（正在看的那支看完才停）
+                    turn_wait_dance(Jw)                                          # V0.8.01 跟 AI 大腦輪流
+                    if J['stop']: break
+                    p = claim(E, '本機')
+                    if not p: W_['empty'] = True; break
+                    Jw['cur'] = os.path.basename(p); Jw['pct'] = 0
+                    try:
+                        t0_ = time.time(); jr(p, **{'s0!': round(t0_, 1)}); R = _scan(E, p, Jw); R['_by'] = os.environ.get('COMPUTERNAME') or '本機'; R['_hw'] = {'scan': round(time.time() - t0_, 1)}; jr(p, **{'got!': round(time.time(), 1)}); spd_add(R.get('dur'), os.path.getsize(p), time.time() - t0_); turn_after_dance(time.time() - t0_); slot_add(E, R.get('dur'), time.time() - t0_)
+                    except SystemExit: release(p); break
+                    except Exception as ex:
+                        R = {'_err': str(ex)[:300]}
+                        if not J['stop']: R = _salvage(E, p, Jw, R)              # V0.7.78 後半段壞掉：只看前面好的那段
+                    if J['stop']: release(p); break
+                    Jw['cur'] = ''; finish(E, p, R, Jw); J['done'] += 1
+            finally: W_.pop(i, None)
+        T_ = [threading.Thread(target=one, args=(i,), name=f'DanceLocal{i}', daemon=True) for i in range(5)]
+        for t_ in T_: t_.start(); time.sleep(0.3)
+        while any(t_.is_alive() for t_ in T_):                                   # 畫面用：正在看的那幾支、平均 %
+            L_ = [w for w in list(W_.values()) if isinstance(w, _JW) and w.get('cur')]
+            J['cur'] = '、'.join(w['cur'] for w in L_); J['pct'] = round(sum(w.get('pct', 0) for w in L_) / len(L_)) if L_ else 0
+            J['paused'] = bool(L_) and all(w.get('paused') for w in L_); J['n'] = len(L_)
+            if L_ and not J['msg'].startswith('本機不算'): J['msg'] = (L_[0].get('msg') or '') + (f'（同時 {len(L_)} 支）' if len(L_) > 1 else '')
+            time.sleep(1)
         J['msg'] = '已停止' if J['stop'] else (J['msg'] if J['msg'].startswith('本機不算') else f"✔ 這輪看完 {J['done']} 支")
     except Exception as ex:
         J['msg'] = f'出錯：{ex}'[:200]
