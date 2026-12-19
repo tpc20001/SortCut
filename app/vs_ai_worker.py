@@ -318,7 +318,14 @@ class Indexer(threading.Thread):
         self.st = {'ev': 'index', 'run': True, 'stage': 'scan', 'done': 0, 'total': 0, 'err': 0, 'rate': 0.0, 'cur': '', 't0': time.time(), 'models': models, 'msg': '看有哪些照片…', 'scan_n': 0}
 
     def emit(self, force=False):
+        if self.st.get('done') != getattr(self, '_dl', None): self._dl = self.st.get('done'); self.tp = time.time()   # V0.8.48 上次有進度的時間
         if force or time.time() - getattr(self, '_te', 0) > 0.5: self._te = time.time(); out(dict(self.st))
+
+    def brief(self):
+        """V0.8.48 別人問「前一個索引是誰」：照片還是影片、做到哪、多久沒動、是不是在讓路."""
+        st = self.st; now = time.time()
+        return {'kind': 'video' if self.items is not None else 'photo', 'stage': st.get('stage'), 'done': st.get('done', 0), 'total': st.get('total', 0), 'msg': str(st.get('msg') or '')[:80],
+                'hold': st.get('hold') or '', 'age': round(now - st.get('t0', now)), 'idle': round(now - getattr(self, 'tp', st.get('t0', now))), 'stop': self.stop}
 
     def run(self):
         st = self.st; db = self.W.db
@@ -735,8 +742,10 @@ class Worker:
         return o
 
     def op_index(self, r):
-        if self.idx and self.idx.is_alive(): return {'ok': False, 'message': '已經在建索引了'}
+        if self.idx and self.idx.is_alive(): return {'ok': False, 'message': '已經在建索引了', 'busy': self.idx.brief()}
         self.idx = Indexer(self, r.get('folders') or [], r.get('models') or ['fake'], r.get('items'), bool(r.get('partial'))); self.idx.start(); return {'message': '開始建索引' + ('（影片預覽圖）' if r.get('items') is not None else '')}
+
+    def op_ixinfo(self, r): return {'busy': self.idx.brief() if self.idx and self.idx.is_alive() else None}
 
     def op_index_stop(self, r):
         if self.idx and self.idx.is_alive(): self.idx.stop = True

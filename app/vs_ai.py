@@ -614,10 +614,26 @@ def index_videos(E, models_=None):
             it = folder_items(E, keys) + (extra or [])
             if not it: return True
             pend(keys); G['ev'].pop('index', None)
+            kick = 0
             for _w in range(720):                                               # 照片索引／別的還在跑 → 等它跑完再交
                 r = worker(E).call('index', timeout=300, folders=[], models=M, items=it, partial=True)
                 if r.get('ok') is not False or '已經在' not in str(r.get('message') or '') or G.get('vstop'): break
-                msg('🎞 這批畫面好了，等前一個索引做完就接著建…'); time.sleep(5)
+                bz = r.get('busy') or {}; ago = lambda s_: f"{int(s_ // 60)} 分鐘" if s_ >= 60 else f"{int(s_)} 秒"
+                who = ('📷 照片索引（自動更新）' if bz.get('kind') == 'photo' else '🎞 上一批影片') + (f"：{bz.get('msg')}" if bz.get('msg') else '') + (f"・{bz.get('done', 0):,}／{bz.get('total', 0):,}" if bz.get('total') else '')
+                why = f"⏸ {bz['hold']}" if bz.get('hold') else (f"已經 {ago(bz.get('idle', 0))} 沒進度" if bz.get('idle', 0) >= 60 else '做著')
+                msg(f"🎞 這批畫面好了，等前一個索引做完就接著建・前一個是 {who}（{why}，跑了 {ago(bz.get('age', 0))}）" if bz else '🎞 這批畫面好了，等前一個索引做完就接著建…')
+                # V0.8.48 不要乾等：照片的自動更新先停（下次自動再補）；影片那批超過 10 分鐘沒進度又沒在讓路＝卡住 → 停掉
+                if bz and not bz.get('stop') and kick < 3 and (bz.get('kind') == 'photo' or (bz.get('idle', 0) > 600 and not bz.get('hold'))):
+                    kick += 1; E.log.w(f'🧠 影片建索引：先停掉前一個索引（{who}）讓這批先做')
+                    try: worker(E).call('index_stop', timeout=30)
+                    except Exception: pass
+                elif bz.get('stop') and bz.get('idle', 0) > 300:                # 叫停了 5 分鐘還不停＝真的卡死：換一個新的 AI 工人
+                    E.log.w('🧠 影片建索引：前一個索引叫不停，換一個新的 AI 工人')
+                    try:
+                        with G['lock']: w_ = G.get('w'); G['w'] = None
+                        if w_: w_.stop()
+                    except Exception: pass
+                time.sleep(5)
             if r.get('ok') is False: E.log.w(f"🧠 影片建索引：這批交不出去：{r.get('message')}"); return False
             time.sleep(2); last = (-1, time.time())
             while (G['ev'].get('index') or {}).get('run'):                     # 等這批建完；5 分鐘沒進度＝卡住 → 停掉這批、下一批
