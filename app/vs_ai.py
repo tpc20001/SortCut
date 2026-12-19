@@ -672,6 +672,13 @@ def index_videos(E, models_=None):
             def flush():
                 nonlocal batch, fails
                 if not batch: return True
+                D_ = sys.modules.get('vs_dance')                                 # V0.8.64 顯示卡分數設 0：連抽畫面也先停（不吃 CPU／硬碟）
+                while D_ and not G.get('vstop'):
+                    try:
+                        if D_.gw_ratio(E, 'brain') > 0: break
+                    except Exception: break
+                    msg('⏸ AI 大腦分數 0：先停（時間到自己接著做）'); time.sleep(20)
+                if G.get('vstop'): return False
                 st['b'] += 1; keys = []
                 for n_, (v, k) in enumerate(batch, 1):                           # ① 抽畫面（一支卡住 1 分鐘會自己跳過）
                     if G.get('vstop'): return False
@@ -725,6 +732,9 @@ def index_videos(E, models_=None):
             G['ev']['index'] = {'ev': 'index', 'run': False, 'msg': f'影片建索引失敗：{ex}'[:200]}; E.log.err('🧠 影片建索引')
         finally:
             G['vprep'] = False
+            ix_ = G['ev'].get('index') or {}
+            if ix_.get('run') and (G.get('vstop') or ix_.get('stage') == 'vprep'):   # V0.8.64 按停之後畫面還一直寫「在建」→ 停不掉的樣子
+                G['ev']['index'] = {'ev': 'index', 'run': False, 'stage': 'vprep', 'msg': '⏹ 停了（再按建索引會從沒做的接著做）'}
     threading.Thread(target=go, name='AiVidPrep', daemon=True).start()
     return {'ok': True, 'message': '🎞 開始準備影片（先看有哪些、抽畫面，再建索引；進度在上面）'}
 

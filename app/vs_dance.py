@@ -493,10 +493,10 @@ def gpu_work(E):
     except Exception: pass
     tl = SBS.get('tl') or {}
     if tl.get('want') and time.time() - float(tl.get('t') or 0) <= 60: W.append({'k': '🟣 TikLive', 'on': 'GPU／CPU', 'state': '、'.join(tl.get('kinds') or []) or '忙', 'share': tl.get('use')})
-    W_ = gw(E); Z_ = (S.get('gwc') or (0, {}, {}))[2]
+    W_ = gw(E); Z_ = (S.get('gwc') or (0, {}, {}))[2]; AC_ = gw_active()
     for w in W:
         k = w.get('c')
-        if k in GWK: w['gw'] = W_.get(k, 1); w['gz'] = Z_.get(k)
+        if k in GWK: w['gw'] = W_.get(k, 1); w['gz'] = Z_.get(k); w['act'] = k in AC_   # V0.8.64 沒在跑的不佔分數
     both = bool(_brain()) and (J.get('run') or HS.get('run'))
     if brain_prio(): tn = f"🧠 AI 大腦插隊中（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘，跳舞先暫停）"
     else: tn = ('輪流：現在輪到 ' + (f"🧠 AI 大腦（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘換回跳舞）" if TURN['who'] == 'ai' and time.time() < TURN['until'] else '💃 跳舞精華（這支看完換 AI 大腦）')) if both else \
