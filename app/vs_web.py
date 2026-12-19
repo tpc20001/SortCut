@@ -702,6 +702,7 @@ class WebServer:
                     if a_ > b_: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
                     code = 206
                 return Resp(code, b'', CT.get(Path(p).suffix.lower()) or 'video/mp4', {'Cache-Control': 'private, max-age=3600'}, file=(p, a_, b_, total))
+            if req.q('a') == 'hours': return jresp(DN.modes_api(E, 'hours', days=int(req.q('days', '1') or 1)))   # V0.8.43 每小時做了多少
             if req.q('a') == 'modes': return jresp(DN.modes_api(E))             # V0.8.22 4080 各模式測試
             if req.q('a') == 'journey': return jresp({'ok': True, 'rows': DN.journey_view(E, int(req.q('n', '60') or 60)), 'marks': DN.marks(E)})
             if req.q('a') == 'lite':                                            # V0.7.75 幫手電腦：手機打開也先顯示小視窗那些（不給檔名）

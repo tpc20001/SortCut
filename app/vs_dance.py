@@ -798,6 +798,71 @@ def mode_view(E):
     return {'modes': MODES, 'rows': out, 'marks': marks(E)[-30:][::-1]}
 
 
+def _jr_all(E, days):
+    """V0.8.43 每小時統計：要幾天就讀幾天（「有紀錄以來」＝全部月份檔）."""
+    if days <= 3: return jr_load(E)
+    out = []; t0 = time.time() - days * 86400
+    try:
+        for f in sorted(jdir2(E).glob('20*.jsonl')):
+            for ln in f.read_text(encoding='utf-8', errors='replace').splitlines():
+                try:
+                    o = json.loads(ln)
+                    if o.get('fin', 0) >= t0: out.append(o)
+                except Exception: pass
+    except Exception: pass
+    return out
+
+
+def hours_view(E, days=1):
+    """V0.8.43 跟 TikLive「3060 最近 24 小時每小時做了多少」一樣：每小時看了幾 GB（分 3060／4080）、時間花在哪、效能推估（全力一天幾 GB）.
+    days：1／3／7／0（0＝有紀錄以來，最多 60 天）."""
+    days = int(days or 0); days = 60 if days <= 0 else min(60, days)
+    R = _jr_all(E, days); now = time.time(); host = (os.environ.get('COMPUTERNAME') or '本機').upper()
+    if days > 1 and R: days = max(1, min(days, int((now - min(o.get('fin') or now for o in R)) // 86400) + 1))   # 有紀錄以來：從第一筆開始
+    NH = days * 24; h_end = int(now // 3600) * 3600 + 3600; h0 = h_end - NH * 3600
+    def hi(t): return int((t - h0) // 3600) if t and h0 <= t < h_end else None
+    V = [{'t': h0 + i * 3600, 'ai': {}, 'px': [0, 0.0, 0.0], 'cut': 0.0, 'aiL': 0.0, 'gpu': {}} for i in range(NH)]
+    for o in R:
+        z = (o.get('z') or 0) / 1e9; by = lab(o.get('by') or host)
+        i = hi(o.get('fin'))
+        if i is not None and not o.get('err'):
+            a_ = V[i]['ai'].setdefault(by, [0, 0.0, 0.0, 0.0]); a_[0] += 1; a_[1] += z; a_[2] += (o.get('dur') or 0) / 3600; a_[3] += o.get('scan') or 0
+            if not o.get('by') or str(o.get('by')).upper() == host: V[i]['aiL'] += o.get('scan') or 0
+            if o.get('cut') is not None: V[i]['cut'] += min(3600.0, float(o['cut']))
+        if o.get('px0') and o.get('px1') and not o.get('via'):
+            j = hi(o['px1'])
+            if j is not None: V[j]['px'][0] += 1; V[j]['px'][1] += z; V[j]['px'][2] += min(3600.0, o['px1'] - o['px0'])
+    for o in HSY:
+        i = hi(o.get('t'))
+        if i is not None and o.get('gpu') is not None: V[i]['gpu'].setdefault(lab(o.get('w')), []).append(float(o['gpu']))
+    rows = []; T = {'px': [0, 0.0, 0.0], 'cut': 0.0, 'aiL': 0.0, 'ai': {}}
+    for x in V:
+        p_, c_, a_ = x['px'][2] / 36, x['cut'] / 36, x['aiL'] / 36; t_ = p_ + c_ + a_
+        if t_ > 100: p_, c_, a_ = p_ * 100 / t_, c_ * 100 / t_, a_ * 100 / t_
+        gp = {k: round(sum(v) / len(v)) for k, v in x['gpu'].items()}
+        lt = time.localtime(x['t'])
+        rows.append({'h': lt.tm_hour, 'd': f'{lt.tm_mon}/{lt.tm_mday}', 'ai': {k: [v[0], round(v[1], 2), round(v[2], 2)] for k, v in x['ai'].items()}, 'px': [x['px'][0], round(x['px'][1], 2)],
+                     'sh': [round(p_), round(c_), round(a_), round(max(0, 100 - p_ - c_ - a_))], 'gpu': gp})
+        for k in range(3): T['px'][k] += x['px'][k]
+        T['cut'] += x['cut']; T['aiL'] += x['aiL']
+        for k, v in x['ai'].items():
+            t = T['ai'].setdefault(k, [0, 0.0, 0.0, 0.0, 0.0])
+            for m in range(4): t[m] += v[m]
+            t[4] += (gp[k] / 100) if k in gp else 1.0                           # 忙了幾小時：有顯示卡用量就用它；沒有＝有做完東西的小時算一整小時
+        for k, g in gp.items():
+            if k not in x['ai']: T['ai'].setdefault(k, [0, 0.0, 0.0, 0.0, 0.0])[4] += g / 100
+    perf = []
+    for k, t in sorted(T['ai'].items(), key=lambda kv: -kv[1][1]):
+        if t[0] and t[4] > 0.2:
+            gph = t[1] / t[4]
+            perf.append({'who': k, 'n': t[0], 'gb': round(t[1], 1), 'vh': round(t[2], 1), 'busy': round(t[4], 1), 'gbph': round(gph, 1), 'mpg': round(60 / gph, 1) if gph else None,
+                         'day': round(gph * 24), 'dayn': round(t[0] / t[4] * 24), 'mpv': round(t[4] * 60 / t[0], 1), 'x': round(t[2] / t[4], 1) if t[4] else None})
+    pxr = round(T['px'][2] / 60 / T['px'][1], 1) if T['px'][1] > 0.5 and T['px'][2] > 300 else None
+    tot = [round(T['px'][2] / (36 * NH)), round(T['cut'] / (36 * NH)), round(T['aiL'] / (36 * NH))]; tot.append(max(0, 100 - sum(tot)))
+    return {'ok': True, 'days': days, 'rows': rows, 'perf': perf, 'px_mpg': pxr, 'px_day': round(24 * 60 / pxr) if pxr else None, 'tot': tot, 'host': lab(host),
+            'gb': round(sum(t[1] for t in T['ai'].values()), 1), 'n': sum(t[0] for t in T['ai'].values())}
+
+
 def journey_view(E, n=60):
     L = jr_load(E)[-n:][::-1]; out = []
     for o in L:
@@ -983,6 +1048,7 @@ def helper_api(E, req_json, who, a):
         return {'ok': True, 'px': px_brief()}
     if a == 'mode':                                                             # V0.8.22 幫手那邊記「現在是什麼模式」（記在主電腦，跟每支的經過一起算）
         op = req_json.get('op')
+        if op == 'hours': return hours_view(E, req_json.get('days') or 1)
         if op == 'add': mode_add(E, req_json.get('m') or '其他', req_json.get('t'), req_json.get('note') or '', req_json.get('e'))
         elif op == 'upd': mode_upd(E, req_json.get('old') or 0, req_json.get('m'), req_json.get('t'), req_json.get('note'), req_json.get('e'))
         elif op == 'del': mode_del(E, req_json.get('t') or 0)
@@ -1279,7 +1345,8 @@ def _sys_bg(E):
                  'rx': round(rx, 2) if rx is not None else None, 'tx': round(tx, 2) if tx is not None else None, 'gname': g.get('name', '')}
             SY['now'] = X
             SY['k'] = SY.get('k', 0) + 1
-            if SY['k'] % 10 == 1: perf_log(E, 'sys', X)                         # V0.7.88 每 30 秒記一筆（之後看什麼時候做了什麼、溫度怎麼變）
+            if SY['k'] % 10 == 1: perf_log(E, 'sys', X)
+            if SY['k'] % 20 == 1 and not _hcfg(E).get('on'): hsy_add(E, os.environ.get('COMPUTERNAME') or '本機', X)   # V0.8.43 主電腦自己也每分鐘記顯示卡用量（每小時統計要比 3060／4080）                         # V0.7.88 每 30 秒記一筆（之後看什麼時候做了什麼、溫度怎麼變）
             for A in list((HS.get('accs') or {}).values()):                     # 正在算（沒在喘口氣）的時候累計，算完平均
                 if HS['sc'].get('on') and not HS.get('paused'):
                     A['n'] += 1
@@ -1759,6 +1826,7 @@ def modes_api(E, op='view', **kw):
     if h.get('on') and h.get('master'):
         try: return dict(_hcall(E, 'mode', dict(kw, op=op), 30), remote=True)
         except Exception as ex: return {'ok': False, 'message': f'連不到主電腦：{ex}'[:160], 'modes': MODES, 'rows': []}
+    if op == 'hours': return hours_view(E, kw.get('days') or 1)
     if op == 'add': mode_add(E, kw.get('m') or '其他', kw.get('t'), kw.get('note') or '', kw.get('e'))
     elif op == 'upd': mode_upd(E, kw.get('old') or 0, kw.get('m'), kw.get('t'), kw.get('note'), kw.get('e'))
     elif op == 'del': mode_del(E, kw.get('t') or 0)
