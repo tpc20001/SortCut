@@ -1192,7 +1192,7 @@ def helper_api(E, req_json, who, a):
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
         if int(_cfg(E).get('pxcap') or 0) > 0:                                  # V0.7.73 先在主電腦轉成 480p 再給幫手（傳得快）；還沒轉好就等一下
             _px_start(E); p = _px_take(who)
-            if not p and (is_direct(E, h) or (_cfg(E).get('pxfall', True) and int(h.get('qn') or 0) < 2)):   # V0.8.33 480p 來不及轉、幫手快沒得算了：直接給原檔（家裡區網傳得快，不要讓 4080 閒著）
+            if not p and is_direct(E, h):                                       # V0.8.60 手動：拉桿 480p＝0 才給原檔（大於 0＝一定等 480p）   # V0.8.33 480p 來不及轉、幫手快沒得算了：直接給原檔（家裡區網傳得快，不要讓 4080 閒著）
                 p = claim(E, who)
                 if p:
                     jr(p, **{'via!': 'lan' if is_direct(E, h) else 'orig'})        # V0.8.35 記下：這支 3060 沒轉 480p（區網直接傳原檔／480p 來不及）
@@ -1354,6 +1354,8 @@ NET_FAST = 20                                                                   
 
 
 def is_direct(E, h):
+    """V0.8.60 使用者定：手動。⚡ 拉桿藍色（轉 480p）＝0 → 幫手直接拿原檔（在家區網）；大於 0 → 一定先轉 480p（在外面）."""
+    return int(_cfg(E).get('pxcap') or 0) == 0
     if not _cfg(E).get('pxauto', True): return False
     if time.time() - float(h.get('net_t') or 0) >= 1800: return False
     return float(h.get('net') or 0) >= NET_FAST or (h.get('rtt') is not None and float(h['rtt']) <= 6)   # V0.8.59 來回 6 毫秒內＝同一個區網（網路忙時量速度會偏低）
