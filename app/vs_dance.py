@@ -671,7 +671,8 @@ def jr_write(E, p, R):
         hw = R.get('_hw') or {}
         o = dict(d, p=p, fin=round(now, 1), by=R.get('_by', ''), dur=R.get('dur'), z=os.path.getsize(p) if os.path.exists(p) else 0,
                  segs=len(R.get('_segs') or []), err=(R.get('_err') or '')[:120], part=R.get('_part'), dl=hw.get('dl'), hq=hw.get('q'), scan=hw.get('scan'),
-                 cut=round(now - d['got'], 1) if d.get('got') else None, mode=mode_at(E, now))
+                 cut=round(now - d['got'], 1) if d.get('got') else None, mode=mode_at(E, now),
+                 kfn=len((R.get('kf') or {}).get('t') or []), dns=round(sum(float(w.get('b', 0)) - float(w.get('a', 0)) for w in R.get('dn') or []), 1), ais=R.get('secs'))   # V0.8.41 AI 時間花在哪：粗看幾格、細看幾秒
         with open(jdir2(E) / f"{time.strftime('%Y-%m')}.jsonl", 'a', encoding='utf-8') as f: f.write(json.dumps(o, ensure_ascii=False) + '\n')
         JRL.append(o); del JRL[:-3000]
     except Exception: pass
@@ -778,7 +779,8 @@ def mode_view(E):
                     'gb': round(sum(o.get('pz') or o.get('z') or 0 for o in G) / 1e9, 2), 'give': len(G), 'dl': _avg([o.get('dl') for o in X]), 'scan': _avg([o.get('scan') for o in X]),
                     'px': len(P), 'pxs': _avg([(o['px1'] - o['px0']) for o in P if o.get('px0')]),
                     'gpu': _avg([o.get('gpu') for o in Y]), 'gt': _avg([o.get('gt') for o in Y]), 'gtmax': max([o['gt'] for o in Y if o.get('gt') is not None] or [None] if Y else [None]),
-                    'cpu': _avg([o.get('cpu') for o in Y]), 'ct': _avg([o.get('ct') for o in Y]), 'ns': len(Y)})
+                    'cpu': _avg([o.get('cpu') for o in Y]), 'ct': _avg([o.get('ct') for o in Y]), 'ns': len(Y),
+                    'dsh': (lambda Z: round(sum(o['dns'] for o in Z) / max(1, sum(o.get('dur') or 0 for o in Z)) * 100) if Z else None)([o for o in X if o.get('dns') is not None])})   # V0.8.41 細看佔全長幾 %
     return {'modes': MODES, 'rows': out, 'marks': marks(E)[-30:][::-1]}
 
 
@@ -793,7 +795,9 @@ def journey_view(E, n=60):
         if o.get('px1') and o.get('give'): st.append(['等幫手來拿', round(o['give'] - o['px1'])])
         if o.get('dl') is not None: st.append([f"傳到 {lab(o.get('by', ''))}", round(o['dl'])])
         if o.get('hq') is not None: st.append([f"{lab(o.get('by', ''))} 排隊", round(o['hq'])])
-        if o.get('scan') is not None: st.append([f"{lab(o.get('by', ''))} AI 看", round(o['scan'])])
+        if o.get('scan') is not None:
+            dd = float(o.get('dur') or 0); ex = f"（粗看 {o['kfn']:,} 格・細看 {round(o['dns'] / 60)} 分鐘＝全長 {round(o['dns'] / dd * 100) if dd else 0}%）" if o.get('kfn') is not None else ''
+            st.append([f"{lab(o.get('by', ''))} AI 看{ex}", round(o['scan'])])
         if o.get('cut') is not None: st.append(['剪精華', round(o['cut'])])
         out.append({'via': {'lan': '🌐 區網直接傳原檔', 'orig': '📦 直接傳原檔'}.get(o.get('via'), '🔵 480p' if o.get('px0') else ''), 'n': o.get('n'), 'dir': os.path.basename(os.path.dirname(o.get('p') or '')), 'z': o.get('z'), 'pz': o.get('pz'), 'dur': o.get('dur'), 'by': lab(o.get('by', '')), 'fin': o.get('fin'),
                     'tot': round(o['fin'] - q0) if q0 else None, 'st': st, 'segs': o.get('segs'), 'err': o.get('err'), 'mode': o.get('mode', ''), 'part': o.get('part')})
