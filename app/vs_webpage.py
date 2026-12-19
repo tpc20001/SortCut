@@ -345,13 +345,14 @@ function liteDraw(L){const d=$('#liteV');if(!d||!L)return;const I=L.inst||{},dl=
     <div style="margin-top:10px">⚡ 這台：${sp(L.spd)}　｜　主電腦：${sp(L.mspd)}</div>
     ${X?`<div class="mu" style="font-size:13px;margin-top:4px">🔵 主電腦轉 480p：${X.on?`同時轉 ${X.n||1} 支・平均 ${X.pct}%`:'沒在轉'}・轉好待傳 ${X.ready} 支・已轉好 ${X.done} 支${X.msg?`・${esc(X.msg)}`:''}</div>`:''}
     <div style="display:flex;align-items:center;gap:8px;margin-top:12px">⚡ 效能<input type="range" id="ltCap" min="10" max="100" step="10" value="${L.cap||90}" class="grow"><b id="ltCapV">${L.cap||90}%</b></div>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px"><input type="checkbox" id="ltKeep" ${(L.cap||90)<=50?'checked':''}> 🧑‍💻 我要用這台電腦（留一半給我：效能 50%）<span class="mu">不勾＝90%</span></label>
     <div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px">同時算 <input id="ltP" type="number" min="1" max="4" step="1" value="${L.par||2}" style="width:52px"> 支<span class="mu">（2 支顯示卡比較跑得滿；太熱調回 1）</span></div>
     <div style="display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;font-size:13px">限速 MB/s<span>⬆ <input id="ltU" type="number" min="0" step="0.5" value="${+L.upmb||0}" style="width:60px"></span><span>⬇ <input id="ltD" type="number" min="0" step="0.5" value="${+L.dlmb||0}" style="width:60px"></span><span class="mu">0＝不限</span></div>
     <div style="display:flex;align-items:center;gap:8px;margin-top:12px"><span class="mu grow" id="ltUp">☁ V${esc(L.ver||'')}</span><button class="pill" id="ltCk">檢查更新</button><button class="pill acc" id="ltGo" style="display:none">⬇ 更新</button></div>
     <div style="display:flex;gap:8px;margin-top:16px"><button class="pill acc grow" id="ltOn" style="padding:10px">${L.on?'⏸ 暫停幫忙':'▶ 開始幫忙'}</button></div></div>`;
   if(keep)return;d.innerHTML=html;
   $('#ltFull').onclick=()=>{sessionStorage.setItem('sc_full','1');clearInterval(LITE_T);d.remove()};
-  const c=$('#ltCap');c.oninput=()=>$('#ltCapV').textContent=c.value+'%';c.onchange=()=>api('/api/dance',{a:'setup',cap:+c.value});
+  const c=$('#ltCap');c.oninput=()=>$('#ltCapV').textContent=c.value+'%';c.onchange=()=>api('/api/dance',{a:'setup',cap:+c.value});$('#ltKeep').onchange=e=>{const v=e.target.checked?50:90;c.value=v;$('#ltCapV').textContent=v+'%';api('/api/dance',{a:'setup',cap:v});};   /* V0.8.45 使用者：打勾＝留 50% 給我，不勾＝90% */
   $('#ltP').onchange=e=>api('/api/dance',{a:'hsetup',par:+e.target.value});
   $('#ltU').onchange=e=>api('/api/dance',{a:'setup',upmb:+e.target.value});$('#ltD').onchange=e=>api('/api/dance',{a:'setup',dlmb:+e.target.value});
   $('#ltOn').onclick=async()=>{await api('/api/dance',{a:'hsetup',on:!L.on});toast(L.on?'暫停了':'開始幫忙')};
@@ -1555,12 +1556,13 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
         <div class="row" style="gap:8px;margin:6px 0;flex-wrap:wrap"><span>⚡ 效能 <b id="dnCapV"></b></span><div class="dual grow" style="margin:0 11px"><i style="left:0;right:0;background:#3a4250"></i><i id="dnBx" style="left:0;background:#4dc9ff"></i><i id="dnBa" style="background:#ff4d8d"></i><input type="range" min="0" max="100" step="10" value="${c.pxcap||0}" id="dnPx"><input type="range" min="10" max="100" step="10" value="${c.cap}" id="dnCap"></div></div>
         <div class="mu" style="font-size:11.5px;margin-top:-4px">右邊粉紅點＝總共用多少；左邊藍點＝其中先拿去把影片轉成 480p 給幫手電腦（有幫手連上才用），剩下的給這台 AI</div>
         <div class="row" style="gap:8px;margin:6px 0;flex-wrap:wrap"><span>🎯 靈敏度 <b id="dnSnV">${(+c.sens).toFixed(1)}</b></span><input type="range" min="0.5" max="2" step="0.1" value="${c.sens}" id="dnSn" class="grow" style="min-width:120px"><span>最短 <input id="dnMin" type="number" min="2" max="120" value="${c.min}" style="width:58px"> 秒</span></div>
+        <div class="row" style="gap:8px;margin:6px 0;flex-wrap:wrap"><span>🔍 細看最多</span><select id="dnAmax">${[[60,'60 分鐘（跟 TikLive 一樣，快）'],[120,'120 分鐘'],[240,'240 分鐘'],[600,'不限（整場站著就整場細看，最慢）']].map(([v,t])=>`<option value="${v}"${(+c.amax||60)===v?' selected':''}>${t}</option>`).join('')}</select><span class="mu" style="font-size:12px">站著的段落每秒看 4 張；超過上限只細看分數最高的</span></div>
         <label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" id="dnAuto"${c.auto?' checked':''}>全自動：AI 沒裝就自己裝（失敗會重試），有新影片就自己看、自己剪</label>
         <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${ST.installed?'':`<button class="pill acc" data-ins ${I.run?'disabled':''}>⬇ 安裝 AI（約 400 MB）</button>`}<button class="pill acc" data-go>▶ 開始看</button><button class="pill" data-stop>⏹ 停</button></div></div>`;
       const cap=$('#dnCap'),px=$('#dnPx'),dr=w=>{let t=+cap.value,x=+px.value;if(x>t-10){if(w==='t')x=Math.max(0,t-10);else t=Math.min(100,x+10)}cap.value=t;px.value=x;$('#dnCapV').textContent=`總 ${t}%＝🔵 轉 480p ${x}%＋🩷 AI ${t-x}%`;$('#dnBx').style.width=x+'%';$('#dnBa').style.left=x+'%';$('#dnBa').style.width=(t-x)+'%'};   // V0.7.74 同一條軸兩個點
       dr();cap.oninput=()=>dr('t');px.oninput=()=>dr('x');cap.onchange=px.onchange=()=>post({a:'setup',cap:+cap.value,pxcap:+px.value});
       const sn=$('#dnSn');sn.oninput=()=>$('#dnSnV').textContent=(+sn.value).toFixed(1);sn.onchange=()=>post({a:'setup',sens:+sn.value});
-      $('#dnMin').onchange=e=>post({a:'setup',min:+e.target.value});$('#dnAuto').onchange=e=>post({a:'setup',auto:e.target.checked})}
+      $('#dnMin').onchange=e=>post({a:'setup',min:+e.target.value});$('#dnAmax').onchange=e=>post({a:'setup',amax:+e.target.value});$('#dnAuto').onchange=e=>post({a:'setup',auto:e.target.checked})}
     const LT=ST.lite||{},hcf=ST.hcfg||{};const ltBox=hcf.on?(()=>{const dl=LT.dl||{},sc=LT.sc||{},X=LT.mpx,sp=x=>x?`${x.x}×・${x.mb} MB/s`:'還在量',bar=p=>`<div class="pg" style="margin:3px 0 8px"><i style="width:${Math.max(0,Math.min(100,p))}%"></i></div>`;   // V0.7.84 這台是幫手：上面先放幫手狀態
       return `<div style="border:1px solid var(--vline);border-radius:12px;padding:8px;margin:6px 0"><b>${LT.run?'🟢':'⚪'} 這台當幫手</b>${(ST.helpers||[]).length?'':''}
         <div style="font-size:13px;margin-top:6px">📥 傳輸：${dl.on?`${fmtB(dl.got)}／${fmtB(dl.z)}`:(LT.on?'等下一支':'—')}</div>${bar(dl.on?dl.got*100/Math.max(1,dl.z):0)}

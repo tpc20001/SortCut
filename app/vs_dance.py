@@ -41,6 +41,7 @@ def setup(E, **kw):
         c['cap'] = max(10, min(100, int(kw['cap']))); sb_write(c['cap'])           # V0.7.93 這就是兩邊共用的總上限：寫給 TikLive 看
     for k in ('upmb', 'dlmb'):
         if kw.get(k) is not None: c[k] = max(0.0, min(1000.0, float(kw[k])))
+    if kw.get('amax') is not None: c['amax'] = max(10, min(600, int(kw['amax'])))
     if kw.get('pxcap') is not None: c['pxcap'] = max(0, min(90, int(kw['pxcap'])))
     c['pxcap'] = min(c['pxcap'], c['cap'] - 10)
     if kw.get('sens') is not None: c['sens'] = max(0.3, min(3.0, float(kw['sens'])))
@@ -513,10 +514,16 @@ def gd_status(E, ver=''):
             't': int(time.time())}
 
 
+def _amax(E):
+    """V0.8.45 細看（每秒 4 張看姿勢）最多幾分鐘：跟 TikLive 一樣預設 60（以前 600＝整場站著就整場細看，慢好幾倍）；幫手照主電腦的設定."""
+    v = HS.get('amax') if _hcfg(E).get('on') else None
+    return max(10, min(600, int(v or _cfg(E).get('amax') or 60)))
+
+
 def _scan(E, p, J):
     """叫 tlm_ai 看一支；效能上限＝跑一段、停一段（例如 50%：跑 6 秒停 6 秒）."""
     d = jdir(E); k = os.urandom(5).hex(); out = d / f'_{k}.json'; ctl = d / f'_{k}.ctl'; prog = d / f'_{k}.prog'
-    cmd = [str(exe(E)), 'scan', '--ff', str(E.ff), '--src', p, '--out', str(out), '--ctl', str(ctl), '--prog', str(prog), '--auto-win', '--auto-max', '600']
+    cmd = [str(exe(E)), 'scan', '--ff', str(E.ff), '--src', p, '--out', str(out), '--ctl', str(ctl), '--prog', str(prog), '--auto-win', '--auto-max', str(_amax(E))]
     kw = {'creationflags': NOWIN | (0x00004000 if os.name == 'nt' else 0)}     # BELOW_NORMAL：比平常用的程式低一點
     erf = d / f'_{k}.err'; eh = open(erf, 'wb')                                # V0.7.69 錯誤訊息寫檔：以前用管子沒人讀，AI 寫多了就塞住、卡在 90% 一整晚
     pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=eh, **kw)
@@ -1012,7 +1019,7 @@ def helper_api(E, req_json, who, a):
         for p_ in req_json.get('hold') or []:                                   # V0.8.33 幫手手上排著的也算「還在做」：續約（以前排太久 15 分鐘就被收回 → 算完交不出去、白做）
             q_ = Q.get(p_)
             if q_ and q_['who'] == who: q_['t'] = now
-        return {'ok': True, 'spd': spd_view(), 'px': px_brief(), 'left': left_brief(E)}         # V0.8.05 還剩幾支（幫手推算要幾天）；順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
+        return {'ok': True, 'spd': spd_view(), 'px': px_brief(), 'left': left_brief(E), 'amax': int(_cfg(E).get('amax') or 60)}         # V0.8.05 還剩幾支（幫手推算要幾天）；順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
     if a == 'take':
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
         if int(_cfg(E).get('pxcap') or 0) > 0:                                  # V0.7.73 先在主電腦轉成 480p 再給幫手（傳得快）；還沒轉好就等一下
@@ -1440,7 +1447,7 @@ def _helper_bg(E):
                 if time.time() - HS.get('net_t', 0) > (600 if float(HS.get('net') or 0) >= NET_FAST else 1800):   # V0.8.34 量跟主電腦的網路速度（區網 10 分鐘一次、外網 30 分鐘一次）
                     _probe(E, 4)
                     if float(HS.get('net') or 0) >= 8: _probe(E, 24)               # 看起來快：再抓大一點量準一點（外網只花 4 MB）
-                hr = _hcall(E, 'hello', {'net': HS.get('net'), 'par': _hcfg(E).get('par', 2), 'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['mleft'] = hr.get('left') or HS.get('mleft')
+                hr = _hcall(E, 'hello', {'net': HS.get('net'), 'par': _hcfg(E).get('par', 2), 'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['amax'] = hr.get('amax') or HS.get('amax'); HS['mleft'] = hr.get('left') or HS.get('mleft')
                 t = _hcall(E, 'take')
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
