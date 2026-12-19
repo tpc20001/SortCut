@@ -42,8 +42,8 @@ def setup(E, **kw):
     for k in ('upmb', 'dlmb'):
         if kw.get(k) is not None: c[k] = max(0.0, min(1000.0, float(kw[k])))
     if kw.get('lpar') is not None:
-        n_ = max(0, min(5, int(kw['lpar'])))
-        if n_ == 0: AT.update(t0=0, hist={}, msg='🧠 智能：先用 2 支量 20 分鐘', n=2)
+        n_ = max(0, min(10, int(kw['lpar'])))
+        if n_ == 0: AT.update(t0=0, hist={}, msg='', n=2)
         nm_ = lambda v: '🧠 智能' if v == 0 else f'{v} 支'
         if n_ != c.get('lpar', 1): mark_add(E, f"📍 {lab('')} 這台同時看 {nm_(n_)}（以前 {nm_(c.get('lpar', 1))}）")   # 記下來，之後比速度
         c['lpar'] = n_
@@ -1031,34 +1031,77 @@ class _JW(dict):
 
 def lpar(E):
     v = _cfg(E).get('lpar')
-    n = int(AT.get('n') or 2) if v == 0 else max(1, min(5, int(v or 1)))       # 0＝🧠 智能：自己試幾支最快
+    n = int(AT.get('n') or 2) if v == 0 else max(1, min(10, int(v or 1)))      # 0＝🧠 智能：自己試幾支最快
     S['lpar'] = n; return n
 
 
 AT = S.setdefault('at', {'n': 2, 't0': 0, 'hist': {}, 'msg': '', 'tx': 0})
 FD = S.setdefault('fd', [])                                                      # 本機看完的：(時間, 影片秒數)
+ATH = S.setdefault('ath', {'n': 2, 't0': 0, 'hist': {}, 'msg': '', 'tx': 0})    # V0.8.55 幫手那台自己的智能
+FDH = S.setdefault('fdh', [])
 
 
-def _autotune(E):
-    """V0.8.53 智能同時看幾支：每 20 分鐘量一次「整台每秒看幾秒影片」；CPU、顯示卡還有空就加一支試試，
-    加了沒變快（或 CPU 快滿）就退回；差不多快就選少的（比較不熱、不搶）。每 3 小時重新試一次."""
-    if _cfg(E).get('lpar') != 0: return
-    now = time.time()
-    if not AT['t0']: AT['t0'] = now; AT['tx'] = now; return
-    if now - AT['tx'] > 3 * 3600: AT['hist'] = {}; AT['tx'] = now
-    win = now - AT['t0']; done = [d for t, d in FD if t >= AT['t0']]
-    if win < 1200 or (len(done) < 3 and win < 3600): return
-    rate = sum(done) / win; n = int(AT['n']); H = AT['hist']
-    H[n] = round(rate if n not in H else (H[n] + rate) / 2, 3)
-    X = SY.get('now') or {}; cpu = float(X.get('cpu') or 0); gpu = float(X.get('gpu') or 0)
-    up, dn = H.get(n + 1), H.get(n - 1)
-    if n > 1 and dn is not None and dn >= H[n] * 0.97: nn = n - 1; why = f'{n - 1} 支差不多一樣快，用少的'
-    elif n < 5 and up is None and cpu < 88: nn = n + 1; why = f'CPU {round(cpu)}%・顯示卡 {round(gpu)}% 還有空，試 {n + 1} 支'
-    elif n < 5 and up is not None and up > H[n] * 1.05 and cpu < 92: nn = n + 1; why = f'{n + 1} 支比較快'
-    else: nn = n; why = f'{n} 支最快'
-    if cpu >= 95 and nn >= n and n > 1: nn = n - 1; why = f'CPU {round(cpu)}% 快滿了，少一支'
-    AT.update(n=nn, t0=now, msg=f"🧠 智能：{why}（量到：" + '、'.join(f'{k} 支 {v}×' for k, v in sorted(H.items())) + '）')
-    if nn != n: mark_add(E, f"📍 {lab('')} 智能調整：同時看 {n} → {nn} 支（{why}）")
+def _tune(E, A, F, get_cfg, save_sweet, who):
+    """V0.8.55 智能同時看幾支（使用者：一支到十支都試，找甜蜜點、記住）.
+    ① 掃一輪：2→3→…→10 支，每種跑一段（先熱身 3 分鐘，至少 12 分鐘、看完 4 支；最多 40 分鐘），量「整台每秒看幾秒影片」；
+       連兩種都比最好的慢一成以上、或 CPU 一直 96% 以上就不再往上加。
+    ② 選最快的（差不到 3% 就選少的：比較不熱、不搶），記成甜蜜點（存在設定裡，之後別的功能也能參考）。
+    ③ 之後每 6 小時只試甜蜜點的上下一支，看要不要換."""
+    if get_cfg() != 0: return
+    now = time.time(); X = SY.get('now') or {}
+    if not A['t0']:
+        sw = save_sweet(None)
+        if sw and sw.get('n'): A.update(n=int(sw['n']), mode='hold', t0=now, tx=now, hist={}, cpu=[0, 0], msg=f"🧠 用記住的甜蜜點 {sw['n']} 支（{sw.get('x')}×）")
+        else: A.update(n=2, mode='sweep', t0=now, tx=now, hist={}, cpu=[0, 0], msg='🧠 開始掃一輪：先 2 支')
+        return
+    A.setdefault('cpu', [0, 0]); A['cpu'][0] += float(X.get('cpu') or 0); A['cpu'][1] += 1
+    t1 = A['t0'] + 180; win = now - t1
+    if win <= 0: return
+    done = [d for t, d in F if t >= t1]
+    if not (win >= 720 and len(done) >= 4) and win < 2400: return
+    rate = round(sum(done) / win, 2); n = int(A['n']); H = A['hist']; H[n] = rate
+    cpu = A['cpu'][0] / max(1, A['cpu'][1]); A['cpu'] = [0, 0]
+    best = max(H.items(), key=lambda kv: kv[1]); seen = '、'.join(f'{k} 支 {v}×' for k, v in sorted(H.items()))
+    def pick():
+        top = max(H.values()); return min(k for k, v in H.items() if v >= top * 0.97)
+    mode = A.get('mode') or 'sweep'
+    if mode == 'sweep':
+        slow = sum(1 for k in sorted(H) if k > best[0] and H[k] < best[1] * 0.9)
+        if n < 10 and slow < 2 and cpu < 96: A.update(n=n + 1, t0=now, msg=f'🧠 掃一輪中：{n} 支＝{rate}×，換 {n + 1} 支（量到：{seen}）'); return
+        nn = pick(); save_sweet({'n': nn, 'x': H[nn], 'hist': dict(H), 't': now})
+        A.update(n=nn, mode='hold', t0=now, tx=now, msg=f'🧠 甜蜜點＝{nn} 支（{H[nn]}× 最快；量到：{seen}）')
+        mark_add(E, f"📍 {who} 智能找到甜蜜點：同時看 {nn} 支（{H[nn]}×；{seen}）"); return
+    if mode == 'hold' and now - A['tx'] < 6 * 3600: A.update(t0=now); return
+    if mode == 'hold':                                                           # 6 小時到：試上下一支
+        A['base'] = n; A['try'] = [k for k in (n + 1, n - 1) if 1 <= k <= 10]; A.update(mode='check', hist={n: rate})
+    T_ = A.get('try') or []
+    if T_: nn = T_.pop(0); A.update(n=nn, t0=now, msg=f'🧠 定期檢查：試 {nn} 支（量到：{seen}）'); return
+    nn = pick(); save_sweet({'n': nn, 'x': H[nn], 'hist': dict(H), 't': now})
+    if nn != A.get('base'): mark_add(E, f"📍 {who} 智能：甜蜜點 {A.get('base')} → {nn} 支（{seen}）")
+    A.update(n=nn, mode='hold', t0=now, tx=now, msg=f'🧠 甜蜜點＝{nn} 支（{H[nn]}×；量到：{seen}）')
+
+
+def _sweet_local(E):
+    def sv(v):
+        if v is None: return E.cfg.get('dance_sweet') or None
+        E.cfg.set('dance_sweet', v)
+    return sv
+
+
+def hpar(E):
+    v = _hcfg(E).get('par', 2)
+    return int(ATH.get('n') or 2) if v == 0 else max(1, min(10, int(v or 2)))
+
+
+def _sweet_h(E):
+    def sv(v):
+        h = _hcfg(E)
+        if v is None: return h.get('sweet') or None
+        h['sweet'] = v; c = _cfg(E); c['helper'] = h; E.cfg.set('dance', c)
+    return sv
+
+
+def _autotune(E): _tune(E, AT, FD, lambda: _cfg(E).get('lpar'), _sweet_local(E), lab(''))
 
 
 def lpar_n(): return int(S.get('lpar') or 1)
@@ -1098,7 +1141,7 @@ def _job_bg(E):
                     Jw['cur'] = ''; finish(E, p, R, Jw); J['done'] += 1
                     if R.get('dur') and not R.get('_err'): FD.append((time.time(), float(R['dur']))); del FD[:-2000]
             finally: W_.pop(i, None)
-        T_ = [threading.Thread(target=one, args=(i,), name=f'DanceLocal{i}', daemon=True) for i in range(5)]
+        T_ = [threading.Thread(target=one, args=(i,), name=f'DanceLocal{i}', daemon=True) for i in range(10)]
         for t_ in T_: t_.start(); time.sleep(0.3)
         while any(t_.is_alive() for t_ in T_):                                   # 畫面用：正在看的那幾支、平均 %
             L_ = [w for w in list(W_.values()) if isinstance(w, _JW) and w.get('cur')]
@@ -1133,6 +1176,7 @@ def helper_api(E, req_json, who, a):
         h['qn'] = req_json.get('qn', h.get('qn'))
         if req_json.get('net') is not None: h['net'] = req_json['net']; h['net_t'] = now   # V0.8.34 幫手量到的網路速度（區網／外網自己判斷）
         if req_json.get('par') is not None: h['par'] = req_json['par']
+        h['tune'] = req_json.get('tune') or ''                                   # V0.8.55 幫手智能找甜蜜點到哪
         try:                                                                    # V0.8.35 設定改了（版本、同時算幾支、區網／外網）：記一條分隔線，之後比較「這條以下＝新設定」
             sig = (str(h.get('ver') or ''), int(h.get('par') or 0), bool(is_direct(E, h)))
             if h.get('net') is None: sig = None                                 # V0.8.51 網路還沒量好：先不記（以前一開就記一條「外網」）
@@ -1365,7 +1409,7 @@ def _px_bg(E):
 
 def helpers_view():
     now = time.time()
-    return [{'name': k, 'lab': lab(k), 'net': v.get('net'), 'direct': bool(v.get('net') is not None and float(v.get('net') or 0) >= NET_FAST and now - float(v.get('net_t') or 0) < 1800), 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
+    return [{'name': k, 'lab': lab(k), 'tune': v.get('tune') or '', 'net': v.get('net'), 'direct': bool(v.get('net') is not None and float(v.get('net') or 0) >= NET_FAST and now - float(v.get('net_t') or 0) < 1800), 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
              'ver': v.get('ver', ''), 'msg': v.get('msg', ''), 'spd': v.get('spd'), 'sys': v.get('sys'), 'diag': v.get('diag'), 'net': v.get('net')} for k, v in sorted(HL.items())]
 
 
@@ -1400,7 +1444,9 @@ def helper_setup(E, **kw):
     c = _cfg(E); h = _hcfg(E)
     for k in ('on', 'master', 'key', 'name', 'tmp', 'lite'):
         if kw.get(k) is not None: h[k] = kw[k] if k in ('on', 'lite') else str(kw[k]).strip()
-    if kw.get('par') is not None: h['par'] = max(1, min(4, int(kw['par'])))
+    if kw.get('par') is not None:
+        h['par'] = max(0, min(10, int(kw['par'])))                              # V0.8.55 最多 10 支；0＝🧠 智能
+        if h['par'] == 0: ATH.update(t0=0)
     c['helper'] = h; E.cfg.set('dance', c)
     if h['on']: helper_start(E)
     else: HS['stop'] = True
@@ -1571,7 +1617,7 @@ def _helper_bg(E):
                 if time.time() - HS.get('net_t', 0) > (600 if float(HS.get('net') or 0) >= NET_FAST else 1800):   # V0.8.34 量跟主電腦的網路速度（區網 10 分鐘一次、外網 30 分鐘一次）
                     _probe(E, 4)
                     if float(HS.get('net') or 0) >= 8: _probe(E, 24)               # 看起來快：再抓大一點量準一點（外網只花 4 MB）
-                hr = _hcall(E, 'hello', {'net': HS.get('net'), 'par': _hcfg(E).get('par', 2), 'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['amax'] = hr.get('amax') or HS.get('amax'); HS['mleft'] = hr.get('left') or HS.get('mleft')
+                hr = _hcall(E, 'hello', {'net': HS.get('net'), 'par': hpar(E), 'smart': _hcfg(E).get('par') == 0, 'tune': ATH.get('msg') if _hcfg(E).get('par') == 0 else '', 'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['amax'] = hr.get('amax') or HS.get('amax'); HS['mleft'] = hr.get('left') or HS.get('mleft')
                 t = _hcall(E, 'take')
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
@@ -1628,7 +1674,7 @@ def _helper_bg(E):
     def worker(wid):
         ti = time.time()
         while live():
-            if wid >= max(1, min(4, int(_hcfg(E).get('par') or 2))): time.sleep(5); continue   # 設定改小：多出來的這條先休息
+            if wid >= hpar(E): time.sleep(5); continue                         # 設定改小：多出來的這條先休息
             if _brain(): turn_wait_dance()                                      # V0.8.01 這台也在跑 AI 大腦：輪流
             try: t, p, f = QQ.get(timeout=5)
             except queue.Empty: continue
@@ -1645,7 +1691,11 @@ def _helper_bg(E):
                         agg(); HS['pct'] = HS['sc']['pct']
                     elif k in ('msg', 'paused'): HS[k] = v
             try:
-                J = _J(stop=False); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_); turn_after_dance(time.time() - t0_); slot_add(E, R.get('dur'), time.time() - t0_)
+                J = _J(stop=False); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_)
+                if R.get('dur'): FDH.append((time.time(), float(R['dur']))); del FDH[:-2000]
+                try: _tune(E, ATH, FDH, lambda: _hcfg(E).get('par', 2), _sweet_h(E), lab(''))
+                except Exception: pass
+                turn_after_dance(time.time() - t0_); slot_add(E, R.get('dur'), time.time() - t0_)
                 R['_hw'] = {'dl': round(t['_t1'] - t['_t0'], 1) if t.get('_t1') and t.get('_t0') else None, 'q': round(t0_ - t['_t1'], 1) if t.get('_t1') else None, 'scan': round(time.time() - t0_, 1), 'z': t['z']}   # V0.8.22 這台：下載、排隊、AI 各花幾秒
                 rr = _hcall(E, 'done', {'p': p, 'r': R}, 300)
                 if not rr.get('ok'): raise RuntimeError(rr.get('message') or '主電腦沒收')
@@ -1670,7 +1720,7 @@ def _helper_bg(E):
                     except Exception: pass
 
     try:
-        W = [threading.Thread(target=worker, args=(k,), daemon=True) for k in range(4)]
+        W = [threading.Thread(target=worker, args=(k,), daemon=True) for k in range(10)]
         for w in W: w.start(); time.sleep(3)                                    # 錯開一點，不要同時載入 AI
         for w in W: w.join()
     finally:
@@ -1692,7 +1742,7 @@ def lite_state(E):
     h = _hcfg(E); dl = HS.get('dl') or {}; sc = HS.get('sc') or {}
     return {'on': h['on'], 'run': HS['run'], 'msg': HS['msg'], 'done': HS['done'], 'wait': HS.get('wait', 0), 'paused': HS.get('paused', False),
             'dl': {'on': bool(dl.get('on')), 'z': dl.get('z', 0), 'got': dl.get('got', 0)}, 'sc': {'on': bool(sc.get('on')), 'z': sc.get('z', 0), 'pct': sc.get('pct', 0), 'n': sc.get('n', 1 if sc.get('on') else 0)},
-            'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'par': h.get('par', 2), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'mpx': HS.get('mpx'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')},
+            'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'par': h.get('par', 2), 'tune': (ATH.get('msg') or f'🧠 智能：現在 {hpar(E)} 支') if h.get('par') == 0 else '', 'sweet': h.get('sweet'), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'mpx': HS.get('mpx'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')},
             'sys': sys_now(E), 'tl': TL[-8:], 'diag': diag(E) if h['on'] else None, 'slots': slot_view(E), 'mleft': HS.get('mleft'), 'eta_d': eta_days(E, (HS.get('mleft') or {}).get('n')), 'net': HS.get('net'), 'netf': NET_FAST}
 
 
@@ -1845,7 +1895,7 @@ def state(E):
     return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': LV, 'opn': _opened(E), 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused', 'ws')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
-            'active': active_view(), 'me': lab(''), 'at': {'n': AT.get('n'), 'msg': AT.get('msg')} if c.get('lpar') == 0 else None, 'ph': per_hour(), 'phz': per_hour_gb(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E), 'sb': sb_view(E),
+            'active': active_view(), 'me': lab(''), 'at': {'n': AT.get('n'), 'msg': AT.get('msg')} if c.get('lpar') == 0 else None, 'sweet': E.cfg.get('dance_sweet'), 'ph': per_hour(), 'phz': per_hour_gb(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E), 'sb': sb_view(E),
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
 
