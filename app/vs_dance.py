@@ -28,7 +28,7 @@ S = sys.__dict__.setdefault('_sortcut_dance', {'inst': {'run': False, 'msg': '',
 
 def _cfg(E):
     c = dict(E.cfg.get('dance') or {})
-    c.setdefault('src', ''); c.setdefault('out', ''); c.setdefault('cap', 50); c.setdefault('sens', 1.0); c.setdefault('min', 6); c.setdefault('auto', True); c.setdefault('local', True); c.setdefault('helpers', True)
+    c.setdefault('src', ''); c.setdefault('out', ''); c.setdefault('cap', 90); c.setdefault('sens', 1.0); c.setdefault('min', 6); c.setdefault('auto', True); c.setdefault('local', True); c.setdefault('helpers', True)
     c.setdefault('pxcap', 40); c.setdefault('upmb', 0); c.setdefault('dlmb', 4)   # V0.7.77 限速（MB/s，0＝不限）：上傳＝主電腦傳給幫手、下載＝幫手從主電腦拿                                                   # V0.7.74 總效能裡先給「轉 480p 給幫手」用幾 %，剩下的給本機 AI
     return c
 
@@ -856,7 +856,8 @@ def hours_view(E, days=1):
         if t[0] and t[4] > 0.2:
             gph = t[1] / t[4]
             perf.append({'who': k, 'n': t[0], 'gb': round(t[1], 1), 'vh': round(t[2], 1), 'busy': round(t[4], 1), 'gbph': round(gph, 1), 'mpg': round(60 / gph, 1) if gph else None,
-                         'day': round(gph * 24), 'dayn': round(t[0] / t[4] * 24), 'mpv': round(t[4] * 60 / t[0], 1), 'x': round(t[2] / t[4], 1) if t[4] else None})
+                         'day': round(gph * 24), 'dayn': round(t[0] / t[4] * 24), 'mpv': round(t[4] * 60 / t[0], 1), 'x': round(t[2] / t[4], 1) if t[4] else None,
+                         'cap': next((v.get('cap') for n_, v in HL.items() if lab(n_) == k), None) if k != lab(host) else _cfg(E).get('cap')})   # V0.8.44 那台的效能上限（AI 跑一段停一段）
     pxr = round(T['px'][2] / 60 / T['px'][1], 1) if T['px'][1] > 0.5 and T['px'][2] > 300 else None
     tot = [round(T['px'][2] / (36 * NH)), round(T['cut'] / (36 * NH)), round(T['aiL'] / (36 * NH))]; tot.append(max(0, 100 - sum(tot)))
     return {'ok': True, 'days': days, 'rows': rows, 'perf': perf, 'px_mpg': pxr, 'px_day': round(24 * 60 / pxr) if pxr else None, 'tot': tot, 'host': lab(host),
