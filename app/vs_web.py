@@ -1166,6 +1166,14 @@ class WebServer:
             if d.get('mf_lag'): E.cfg.set('mf_lag_ms', max(150, min(3000, int(d['mf_lag']))))
         if a == 'boot_go': E.boot_go = True; return jresp({'ok': True, 'ctl': E.bg_view(), 'message': '▶ 背景工作現在開始'})   # V0.8.25 開程式先等 2 分鐘：現在就開始
         if a == 'boot_pause': E.boot_go = True; E.bg_all(True); return jresp({'ok': True, 'ctl': E.bg_view(), 'message': '⏸ 背景工作全部先暫停（後台按「全部繼續」恢復）'})
+        if a == 'brain_first':                                                   # V0.8.49 🧠 AI 大腦插隊（跳舞先暫停）
+            import vs_dance as DN, vs_ai as A_; r_ = DN.brain_first(int(d.get('k') or 30))
+            try:                                                                 # AI 大腦現在沒在做：順便把影片索引接著做（做過的會跳過）
+                G_ = A_._G(E)
+                if not G_.get('vprep') and not (G_['ev'].get('index') or {}).get('run'):
+                    r2 = A_.index_videos(E); r_['message'] += '；' + str(r2.get('message') or ('開始接著建影片索引' if r2.get('ok') is not False else ''))
+            except Exception as ex: r_['message'] += f'；影片索引沒接上：{ex}'[:80]
+            r_['ctl'] = E.bg_view(); return jresp(r_)
         if a == 'work':                                                          # V0.8.25 懸浮窗：停掉某一件（跳舞／幫手／480p／AI 大腦／轉檔／預覽圖／全部）
             import vs_dance as DN; r_ = DN.work_ctl(E, str(d.get('c') or d.get('k') or '')); r_['ctl'] = E.bg_view(); return jresp(r_)
         if a == 'pause': E.bg_set_pause(k, True, '手機')

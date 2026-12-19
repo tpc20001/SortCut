@@ -52,6 +52,7 @@ def _G(E):
             except Exception: pass
             finally: G['vupg'] = False
         threading.Thread(target=_re, name='AiVidUpg', daemon=True).start()
+    sys._vs_aiG = G                                                             # V0.8.49 給跳舞精華看 AI 大腦在不在忙（以前它找 vs_ai.G，根本沒有這個 → 永遠以為 AI 大腦沒事，輪流從來沒輪到 AI 大腦）
     return G
 
 

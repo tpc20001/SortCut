@@ -366,10 +366,10 @@ TURN = S.setdefault('turn', {'who': 'dance', 'until': 0, 'wait': False})
 
 
 def _brain():
-    A = sys.modules.get('vs_ai')
-    if not A: return None
+    AG = getattr(sys, '_vs_aiG', None)
+    if not AG: return None
     try:
-        ev = A.G['ev']
+        ev = AG['ev']
         for k in ('index', 'faces'):
             x = ev.get(k) or {}
             if x.get('run'): return {'k': k, 'done': x.get('done', 0), 'total': x.get('total', 0), 'msg': x.get('msg', ''), 'hold': x.get('hold', ''), 'rate': x.get('rate', 0)}
@@ -389,6 +389,18 @@ def turn_wait_dance(J=None):
     TURN['wait'] = False; TURN['who'] = 'dance'
 
 
+def brain_prio():
+    """V0.8.49 使用者按「🧠 插隊」：時間內 AI 大腦優先（跳舞暫停、不輪流）；AI 大腦沒事做就自己結束."""
+    if not TURN.get('prio'): return False
+    if time.time() >= TURN.get('until', 0) or (time.time() - TURN.get('p0', 0) > 120 and not _brain()): TURN['prio'] = False; return False
+    return True
+
+
+def brain_first(minutes=30):
+    TURN.update(who='ai', until=time.time() + max(5, min(240, int(minutes))) * 60, prio=True, p0=time.time())
+    return {'ok': True, 'message': f'🧠 AI 大腦插隊 {int(minutes)} 分鐘：跳舞先暫停，AI 大腦做完（或時間到）自己換回來'}
+
+
 def turn_after_dance(sec):
     """跳舞精華做完一支：AI 大腦也在忙 → 換它用一樣長的時間（1～15 分鐘）."""
     if _brain(): TURN['who'] = 'ai'; TURN['until'] = time.time() + max(60, min(900, sec or 60))
@@ -398,7 +410,7 @@ def brain_should_pause():
     """給 vs_ai 讓路用：跳舞精華正在看、而且輪到跳舞 → 回傳原因（AI 大腦先停在這張）."""
     busy = S['job'].get('run') or bool(HS.get('scs'))
     if not busy: return ''
-    if TURN['who'] == 'ai' and time.time() < TURN['until']: return ''
+    if brain_prio() or (TURN['who'] == 'ai' and time.time() < TURN['until']): return ''
     if TURN['who'] == 'ai': TURN['who'] = 'dance'
     return '輪到 💃 跳舞精華用顯示卡（一邊一件）'
 
@@ -415,10 +427,10 @@ def gpu_work(E):
     B = _brain()
     if B: W.append({'c': 'brain', 'k': '🧠 AI 大腦 ' + ('建索引' if B['k'] == 'index' else '找臉'), 'on': 'GPU', 'pct': round(B['done'] * 100 / B['total']) if B['total'] else 0, 'left': max(0, B['total'] - B['done']), 'state': ('⏸ ' + B['hold']) if B.get('hold') else ((B.get('msg') or '')[:60] or '算中')})
     else:                                                                       # V0.8.47 沒在建也寫出來（以前整行不見，看不出 AI 大腦在等什麼）
-        A_ = sys.modules.get('vs_ai'); ix = {}
-        try: ix = (A_.G['ev'].get('index') or {}) if A_ else {}
+        AG = getattr(sys, '_vs_aiG', None) or {}; ix = {}
+        try: ix = AG.get('ev', {}).get('index') or {}
         except Exception: pass
-        vp = bool(A_ and A_.G.get('vprep'))
+        vp = bool(AG.get('vprep'))
         W.append({'c': 'brain', 'k': '🧠 AI 大腦 建索引', 'on': 'GPU', 'state': ('影片批次在等：' + (ix.get('msg') or '')[:50]) if vp else ('沒在建' + (f"（上次：{(ix.get('msg') or '')[:40]}）" if ix.get('msg') else '') + '；要建就在 AI 大腦按 🔄 建索引')})
     try:
         if getattr(E, 'cv_active', None): W.append({'c': 'conv', 'k': '🎞 SortCut 轉檔', 'on': 'GPU 編碼', 'n': len(E.cv_active), 'state': '轉檔中'})
@@ -427,7 +439,8 @@ def gpu_work(E):
     tl = SBS.get('tl') or {}
     if tl.get('want') and time.time() - float(tl.get('t') or 0) <= 60: W.append({'k': '🟣 TikLive', 'on': 'GPU／CPU', 'state': '、'.join(tl.get('kinds') or []) or '忙', 'share': tl.get('use')})
     both = bool(_brain()) and (J.get('run') or HS.get('run'))
-    tn = ('輪流：現在輪到 ' + (f"🧠 AI 大腦（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘換回跳舞）" if TURN['who'] == 'ai' and time.time() < TURN['until'] else '💃 跳舞精華（這支看完換 AI 大腦）')) if both else \
+    if brain_prio(): tn = f"🧠 AI 大腦插隊中（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘，跳舞先暫停）"
+    else: tn = ('輪流：現在輪到 ' + (f"🧠 AI 大腦（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘換回跳舞）" if TURN['who'] == 'ai' and time.time() < TURN['until'] else '💃 跳舞精華（這支看完換 AI 大腦）')) if both else \
          ('顯示卡：只有 💃 跳舞精華在用（AI 大腦沒有要建的）' if J.get('run') or HS.get('run') else '')
     return {'sys': X, 'work': W, 'turn': tn, 'total': int(_cfg(E).get('cap') or 90)}
 
@@ -540,6 +553,7 @@ def _scan(E, p, J):
         while pr.poll() is None:
             cap = ai_cap(E)
             ph = (time.time() - t0) % per; pause = cap < 100 and ph >= per * cap / 100.0
+            if brain_prio(): pause = True                                       # V0.8.49 🧠 AI 大腦插隊：跳舞這支先停在這裡（插隊結束自己接著看）
             J['paused'] = pause; _ctl(ctl, {'pause': pause, 'cancel': bool(J['stop'])})
             try:
                 g = json.loads(prog.read_text(encoding='utf-8')); J['pct'] = float(g.get('pct') or 0); J['msg'] = f"AI {g.get('stage', '')} {round(J['pct'])}%"
