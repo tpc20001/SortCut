@@ -235,6 +235,27 @@ const VER='__VER__';
   new MutationObserver(M=>M.forEach(m=>m.addedNodes.forEach(n=>n.nodeType===1&&sweep(n)))).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('DOMContentLoaded',()=>sweep(document))})();
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* V0.8.56 全部播放器共用倍速：記住上一次；常用 1／1.25／1.5／1.75／2，還能 ±0.01 微調 */
+const gRate=()=>{let v=+LS.get('gRate',0);if(!v){v=+LS.get('vrate',0)||+LS.get('dnRate',0)||1}return Math.min(4,Math.max(0.25,v))};
+const fmtR=v=>(+v).toFixed(2).replace(/0$/,'')+'×';
+function setRate(v){v=Math.round(Math.min(4,Math.max(0.25,+v||1))*100)/100;LS.set('gRate',v);document.querySelectorAll('video').forEach(x=>{try{x.playbackRate=v}catch(_){}});document.querySelectorAll('[data-rlab]').forEach(x=>x.textContent=fmtR(v));const c=document.getElementById('rateChip');if(c)c.textContent='⏩ '+fmtR(v);return v}
+function ratePick(){let w=document.getElementById('rateBox');if(w){w.remove();return}w=document.createElement('div');w.id='rateBox';
+  w.style.cssText='position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:999999;background:#151a22ee;color:#eef;border:1px solid #3a4250;border-radius:16px;padding:12px;width:min(360px,94vw);box-shadow:0 10px 30px #000a;font-size:14px;touch-action:manipulation';
+  const b=(t,a,st)=>`<button type="button" data-rq="${a}" style="flex:1;min-width:0;padding:9px 0;border-radius:10px;border:1px solid #3a4250;background:${st||'#ffffff10'};color:inherit;font-size:15px">${t}</button>`;
+  const draw=()=>{const v=gRate();w.innerHTML=`<div style="display:flex;align-items:center;margin-bottom:8px"><b style="flex:1">⏩ 播放速度</b><b data-rlab style="font-size:22px;color:#ffc94d">${fmtR(v)}</b><button type="button" data-rq="x" style="margin-left:10px;background:none;border:0;color:inherit;font-size:20px">✕</button></div>
+    <div style="display:flex;gap:6px;margin-bottom:6px">${[1,1.25,1.5,1.75,2].map(x=>b(x+'×','s'+x,Math.abs(x-v)<0.001?'#2563eb':'')).join('')}</div>
+    <div style="display:flex;gap:6px">${b('−0.1','d-0.1')}${b('−0.01','d-0.01')}${b('+0.01','d0.01')}${b('+0.1','d0.1')}</div>
+    <div style="font-size:11.5px;opacity:.6;margin-top:6px">全部播放器都用這個速度，下次打開也記得</div>`};
+  draw();document.body.appendChild(w);
+  w.onclick=e=>{const t=e.target.closest('[data-rq]');if(!t)return;e.stopPropagation();const q=t.dataset.rq;if(q==='x')return w.remove();
+    if(q[0]==='s')setRate(+q.slice(1));else setRate(gRate()+(+q.slice(1)));draw()};
+  ['pointerdown','touchstart','keydown'].forEach(k=>w.addEventListener(k,e=>e.stopPropagation()))}
+document.addEventListener('play',e=>{const v=e.target;if(v&&v.tagName==='VIDEO')try{v.playbackRate=gRate()}catch(_){}},true);
+document.addEventListener('loadeddata',e=>{const v=e.target;if(v&&v.tagName==='VIDEO')try{v.playbackRate=gRate()}catch(_){}},true);
+setInterval(()=>{/* 沒有自己倍速鈕的大播放器：左下角放一個小倍速鈕 */let big=null;document.querySelectorAll('video').forEach(v=>{if(v.paused||v.dataset.rbtn)return;const r=v.getBoundingClientRect();if(r.width>=innerWidth*0.45||r.height>=innerHeight*0.45)big=v});
+  let c=document.getElementById('rateChip');if(!big){if(c)c.remove();return}
+  if(!c){c=document.createElement('button');c.id='rateChip';c.type='button';c.style.cssText='position:fixed;left:10px;bottom:max(70px,calc(env(safe-area-inset-bottom) + 60px));z-index:999990;background:#000a;color:#fff;border:1px solid #fff5;border-radius:14px;padding:4px 10px;font-size:13px';c.onclick=e=>{e.stopPropagation();ratePick()};document.body.appendChild(c)}
+  c.textContent='⏩ '+fmtR(gRate())},1000);
 /* V0.8.43 跟 TikLive 一樣的「每小時做了多少」：3060／4080 每小時看了幾 GB、時間花在哪、全力一天幾 GB */
 async function hrOpen(days){days=days||1;let w=document.getElementById('hrBig');if(!w){w=document.createElement('div');w.id='hrBig';w.style.cssText='position:fixed;inset:0;z-index:99999;background:#000b;display:flex;align-items:center;justify-content:center;padding:10px';w.onclick=e=>{if(e.target===w)w.remove();};document.body.appendChild(w);}
   w.innerHTML='<div style="background:#111827;color:#e5e7eb;border-radius:14px;padding:14px;width:min(980px,100%);max-height:94vh;overflow:auto">讀取中…</div>';
@@ -979,8 +1000,8 @@ function vbox(title,src,t,extra){const old=$('#vov');const reuse=old?replaceLaye
     const box=document.createElement('div');box.className='mu';box.style.cssText='color:#fff;background:#3a1d1d;padding:8px 10px;border-radius:8px;margin-top:6px;font-size:13px';
     box.innerHTML='⚠ 手機播不了（錯誤碼 '+code+'）'+(j.exists?'：'+esc((j.codec||'?')+' '+(j.pix||'')+' '+(j.w||'')+'×'+(j.h||'')+' · 標記 '+(j.tag||'?')):'')+'<br>'+(j.why||[]).map(esc).join('<br>')+'<br><span style="opacity:.8">（已記在電腦的 LOG；電腦上的播放器可以播）</span>';
     $('.vw',v).appendChild(box)}catch(e){}});
-  vbSwipe($('.vst',v),vid);const R=[1,1.5,2,3,0.5];let ri=Math.max(0,R.indexOf(+LS.get('vrate',1)));$('[data-r]',v).onclick=e=>{ri=(ri+1)%R.length;vid.playbackRate=R[ri];LS.set('vrate',R[ri]);e.target.textContent=R[ri]+'×'};
-  try{vid.muted=!!LS.get('vmute',false);vid.volume=Math.min(1,Math.max(0,+LS.get('vvol',1)));if(R[ri]!==1){vid.playbackRate=R[ri];$('[data-r]',v).textContent=R[ri]+'×'}vid.addEventListener('loadedmetadata',()=>{try{vid.playbackRate=R[ri]}catch(x){}});vid.addEventListener('volumechange',()=>{LS.set('vmute',vid.muted);LS.set('vvol',vid.volume)})}catch(e){}   // V0.4.48 記住音量／靜音／速度
+  vbSwipe($('.vst',v),vid);vid.dataset.rbtn=1;$('[data-r]',v).setAttribute('data-rlab','');$('[data-r]',v).textContent=fmtR(gRate());$('[data-r]',v).onclick=e=>{e.stopPropagation();ratePick()};   /* V0.8.56 倍速：點開選 1／1.25／1.5／1.75／2、±0.01 微調 */
+  try{vid.muted=!!LS.get('vmute',false);vid.volume=Math.min(1,Math.max(0,+LS.get('vvol',1)));vid.playbackRate=gRate();vid.addEventListener('loadedmetadata',()=>{try{vid.playbackRate=R[ri]}catch(x){}});vid.addEventListener('volumechange',()=>{LS.set('vmute',vid.muted);LS.set('vvol',vid.volume)})}catch(e){}   // V0.4.48 記住音量／靜音／速度
   {let A=null,Bt=null;const ab=$('[data-ab]',v),fm=x=>Math.floor(x/60)+':'+String(Math.floor(x%60)).padStart(2,'0');   // V0.3.67 🔁 A-B 重複（跟電腦 R 鍵一樣）
    ab.onclick=()=>{if(A==null){A=vid.currentTime;ab.textContent='🔁 A '+fm(A)+' → 按終點';ab.classList.add('acc')}else if(Bt==null){if(vid.currentTime<=A+0.3){toast('終點要在起點後面');return}Bt=vid.currentTime;ab.textContent='🔁 '+fm(A)+'–'+fm(Bt)+' ✕';vid.currentTime=A;vid.play().catch(()=>{})}else{A=Bt=null;ab.textContent='🔁 A-B';ab.classList.remove('acc')}};
    vid.addEventListener('timeupdate',()=>{if(A!=null&&Bt!=null&&vid.currentTime>=Bt){vid.currentTime=A}})}
@@ -1663,10 +1684,10 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
     list()}
   function feed(i0,onlyFav,all){const L=(ST.rows||[]).filter(r=>r.out&&(!onlyFav||r.fav)&&(all||onlyFav||!r.sn));if(!L.length&&!all&&!onlyFav)return toast('精華都看過了，按「全部（含看過）」可以重看').slice().sort((a,b)=>String(b.day||'').localeCompare(String(a.day||''))||String(b.n).localeCompare(String(a.n)));return feedRows(L,0)}   // V0.8.29 連播全部：最新的在最前面
   function feedRows(L,i){L=L.filter(r=>r.out);if(!L.length)return toast('還沒有精華');i=Math.max(0,Math.min(L.length-1,i||0));   // V0.7.49 ▶ 連播：像 TikTok 一樣上下滑換下一支，左右拖快轉；下一支先偷偷載好
-    let rate=+LS.get('dnRate',1)||1,loop=!!LS.get('dnLoop',false),mu=true;try{const m_=JSON.parse(sessionStorage.getItem('dnMuS')||'null');if(m_&&Date.now()-m_.t<60000)mu=!!m_.mu}catch(_){}const d=document.createElement('div');const muK=()=>{try{sessionStorage.setItem('dnMuS',JSON.stringify({mu,t:Date.now()}))}catch(_){}};const muT=setInterval(()=>{if(!d.isConnected)return clearInterval(muT);muK()},3000);   // V0.8.14 關掉播放器 1 分鐘內再開別支：照剛才的聲音狀態；超過 1 分鐘才變回靜音
+    let rate=gRate(),loop=!!LS.get('dnLoop',false),mu=true;try{const m_=JSON.parse(sessionStorage.getItem('dnMuS')||'null');if(m_&&Date.now()-m_.t<60000)mu=!!m_.mu}catch(_){}const d=document.createElement('div');const muK=()=>{try{sessionStorage.setItem('dnMuS',JSON.stringify({mu,t:Date.now()}))}catch(_){}};const muT=setInterval(()=>{if(!d.isConnected)return clearInterval(muT);muK()},3000);   // V0.8.14 關掉播放器 1 分鐘內再開別支：照剛才的聲音狀態；超過 1 分鐘才變回靜音
     d.style.cssText='position:fixed;inset:0;z-index:99000;background:#000;touch-action:none;user-select:none;-webkit-user-select:none';
     const snT=setInterval(()=>{if(!d.isConnected)return clearInterval(snT);const r=L[i];if(!r||r.sn)return;if(snT.k!==r.out){snT.k=r.out;snT.t=Date.now();return}if(Date.now()-snT.t>3000){r.sn=1;api('/api/dance',{a:'seen',outs:[r.out]},{quiet:1}).catch(()=>{})}},1000);   /* V0.8.52 看 3 秒以上＝看過（下次連播就不放） */
-    d.innerHTML=`<div id="fS" style="position:absolute;inset:0;overflow:hidden"><video playsinline class="fOn" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:transform .25s"></video><video playsinline muted preload="auto" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:translateY(100%);transition:transform .25s"></video>
+    d.innerHTML=`<div id="fS" style="position:absolute;inset:0;overflow:hidden"><video playsinline data-rbtn="1" class="fOn" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:transform .25s"></video><video playsinline data-rbtn="1" muted preload="auto" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:translateY(100%);transition:transform .25s"></video>
       <div id="fM" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:46px;pointer-events:none;opacity:0;transition:opacity .3s;text-shadow:0 2px 10px #000"></div></div>
       <style>#fSide button{display:block;width:52px;height:52px;margin:10px 0;border-radius:26px;border:none;background:#0007;color:#fff;font-size:24px;line-height:1}#fSide button.on{background:#ff7eb6}#fSide small{display:block;font-size:10px;margin-top:-2px}</style>
       <div id="fSide" style="position:absolute;right:10px;bottom:120px;z-index:2;text-align:center"><button data-fk="like" title="讚">👍<small>讚</small></button><button data-fk="fav" title="加到最愛">⭐<small>最愛</small></button><button data-fk="del" title="移到待刪除">🗑<small>刪除</small></button></div>
@@ -1675,7 +1696,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
         <div id="fCF" style="position:relative;height:${LS.get('dnCF',true)?'118px':'0'};overflow:hidden;margin-bottom:4px;transition:height .2s"></div>
         <div id="fBar" style="position:relative;height:22px;cursor:pointer"><div style="position:absolute;left:0;right:0;top:9px;height:4px;background:#fff3;border-radius:2px"></div><div id="fPg" style="position:absolute;left:0;top:9px;height:4px;background:#ff7eb6;border-radius:2px;width:0"></div></div>
         <style>#fCt .pill{padding:6px 9px;font-size:13px}</style><div class="row" id="fCt" style="gap:4px;align-items:center;color:#fff;font-size:12px;flex-wrap:nowrap"><span id="fTm" style="min-width:74px">0:00 / 0:00</span><span class="grow"></span>
-          <button class="pill" data-fm title="聲音">${mu?'🔇':'🔊'}</button><button class="pill" data-fr>${rate}×</button><button class="pill${loop?' acc':''}" data-fl title="這支重複播（不自動下一支）">🔁</button><button class="pill" data-fo title="看原片（有每段跳舞的時間）">原片</button><a class="pill" id="fD" style="text-decoration:none;color:inherit">⬇</a><button class="pill" data-fn="-1">▲</button><button class="pill" data-fn="1">▼</button><button class="pill${LS.get('dnCF',true)?' acc':''}" data-fcf title="下面的縮圖列（像相簿一樣，點哪張就跳過去）">🎞</button></div>
+          <button class="pill" data-fm title="聲音">${mu?'🔇':'🔊'}</button><button class="pill" data-fr data-rlab>${fmtR(rate)}</button><button class="pill${loop?' acc':''}" data-fl title="這支重複播（不自動下一支）">🔁</button><button class="pill" data-fo title="看原片（有每段跳舞的時間）">原片</button><a class="pill" id="fD" style="text-decoration:none;color:inherit">⬇</a><button class="pill" data-fn="-1">▲</button><button class="pill" data-fn="1">▼</button><button class="pill${LS.get('dnCF',true)?' acc':''}" data-fcf title="下面的縮圖列（像相簿一樣，點哪張就跳過去）">🎞</button></div>
         <div class="mu" style="font-size:11px;text-align:center;margin-top:4px">上下滑＝換一支・左右拖＝快轉／倒退・點一下＝暫停</div></div>`;
     document.body.appendChild(d);const close=layer(d);const S_=$('#fS',d);let A=S_.children[0],B=S_.children[1];
     const fit=()=>{const h=$('#fBot',d).offsetHeight;S_.style.bottom=h+'px'};fit();setTimeout(fit,300);addEventListener('resize',fit);   // V0.7.89 畫面不要被下面的播放列擋到：影片只放在播放列上面
@@ -1716,7 +1737,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
         if(D.fk==='del'){const w=prompt('移到「_待刪除」（不會直接刪，之後自己確認）：\n1＝只丟這支精華\n2＝只丟原片\n3＝精華和原片都丟','1');if(!w)return;const what={1:'hl',2:'orig',3:'both'}[w.trim()];if(!what)return;
           A.pause();const rr=await post({a:'trash',p:r.p,what});if(rr.ok){L.splice(i,1);if(!L.length){[A,B].forEach(v=>{try{v.pause()}catch(_){}});return close()}if(i>=L.length)i=L.length-1;B.removeAttribute('data-k');load(A,L[i],true);info();pre()}return}}
       if(D.fx!=null){[A,B].forEach(v=>{try{v.pause();v.removeAttribute('src');v.load()}catch(_){}});return close()}
-      if(D.fr!=null){const R=[1,1.5,2,3];rate=R[(R.indexOf(rate)+1)%R.length];LS.set('dnRate',rate);A.playbackRate=B.playbackRate=rate;b.textContent=rate+'×';return}
+      if(D.fr!=null){ratePick();const t_=setInterval(()=>{if(!d.isConnected||!document.getElementById('rateBox')){clearInterval(t_);rate=gRate()}},500);return}
       if(D.fl!=null){loop=!loop;LS.set('dnLoop',loop);b.classList.toggle('acc',loop);return}
       if(D.fo!=null){A.pause();return play(L[i],false)}
       if(D.fn)go(+D.fn)}}
