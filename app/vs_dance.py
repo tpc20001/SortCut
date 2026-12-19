@@ -552,12 +552,16 @@ def _scan(E, p, J):
     kw = {'creationflags': NOWIN | (0x00004000 if os.name == 'nt' else 0)}     # BELOW_NORMAL：比平常用的程式低一點
     erf = d / f'_{k}.err'; eh = open(erf, 'wb')                                # V0.7.69 錯誤訊息寫檔：以前用管子沒人讀，AI 寫多了就塞住、卡在 90% 一整晚
     pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=eh, **kw)
-    t0 = time.time(); per = 12.0; last = (None, time.time())
+    t0 = time.time(); per = 12.0; last = (None, time.time()); J['_pz'] = 0; J['_bt'] = 0
     try:
         while pr.poll() is None:
             cap = ai_cap(E)
             ph = (time.time() - t0) % per; pause = cap < 100 and ph >= per * cap / 100.0
-            if brain_prio(): pause = True                                       # V0.8.49 🧠 AI 大腦插隊：跳舞這支先停在這裡（插隊結束自己接著看）
+            bz_ = brain_prio() or (TURN['who'] == 'ai' and time.time() < TURN['until'] and bool(_brain()))   # V0.8.49 插隊／V0.8.51 輪到 AI 大腦：跳舞這支先停在這裡
+            if bz_: pause = True
+            tb_ = time.time()
+            if bz_ and J.get('_bt'): J['_pz'] = J.get('_pz', 0) + (tb_ - J['_bt'])   # 停給 AI 大腦的時間（算速度時扣掉）
+            J['_bt'] = tb_ if bz_ else 0
             J['paused'] = pause; _ctl(ctl, {'pause': pause, 'cancel': bool(J['stop'])})
             try:
                 g = json.loads(prog.read_text(encoding='utf-8')); J['pct'] = float(g.get('pct') or 0); J['msg'] = f"AI {g.get('stage', '')} {round(J['pct'])}%"
@@ -574,7 +578,7 @@ def _scan(E, p, J):
             try: er = erf.read_bytes().decode('utf-8', 'replace')[-300:]
             except Exception: er = ''
             raise RuntimeError(f'AI 沒跑完（{pr.returncode}）{er}')
-        return json.loads(out.read_text(encoding='utf-8'))
+        R_ = json.loads(out.read_text(encoding='utf-8')); R_['_pz'] = round(J.get('_pz', 0) + ((time.time() - J['_bt']) if J.get('_bt') else 0), 1); return R_
     finally:
         try:
             if pr.poll() is None: pr.kill()
@@ -1019,7 +1023,7 @@ def _job_bg(E):
                     if R_.get('_bad'): move_bad(E, p, R_.get('_err', ''))
             except Exception: pass
         J['total'] = sum(1 for p in list_src(E) if not _has_res(E, p))
-        W_ = {}                                                                  # V0.8.50 本機同時看幾支（使用者調 1～5）：每支一條線，多的先排著；tlm_ai 都是「比平常低」優先權，主程式不會卡
+        W_ = S['jw'] = {}                                                        # V0.8.50 本機同時看幾支（使用者調 1～5）：每支一條線，多的先排著；tlm_ai 都是「比平常低」優先權，主程式不會卡
         def one(i):
             Jw = _JW(); W_[i] = Jw
             try:
@@ -1033,7 +1037,7 @@ def _job_bg(E):
                     if not p: W_['empty'] = True; break
                     Jw['cur'] = os.path.basename(p); Jw['pct'] = 0
                     try:
-                        t0_ = time.time(); jr(p, **{'s0!': round(t0_, 1)}); R = _scan(E, p, Jw); R['_by'] = os.environ.get('COMPUTERNAME') or '本機'; R['_hw'] = {'scan': round(time.time() - t0_, 1)}; jr(p, **{'got!': round(time.time(), 1)}); spd_add(R.get('dur'), os.path.getsize(p), time.time() - t0_); turn_after_dance(time.time() - t0_); slot_add(E, R.get('dur'), time.time() - t0_)
+                        t0_ = time.time(); jr(p, **{'s0!': round(t0_, 1)}); R = _scan(E, p, Jw); R['_by'] = os.environ.get('COMPUTERNAME') or '本機'; sc_ = max(1.0, time.time() - t0_ - float(R.get('_pz') or 0)); R['_hw'] = {'scan': round(sc_, 1), 'pz': R.get('_pz')}; jr(p, **{'got!': round(time.time(), 1)}); spd_add(R.get('dur'), os.path.getsize(p), sc_); turn_after_dance(sc_); slot_add(E, R.get('dur'), sc_)   # V0.8.51 停給 AI 大腦的時間不算
                     except SystemExit: release(p); break
                     except Exception as ex:
                         R = {'_err': str(ex)[:300]}
@@ -1075,9 +1079,10 @@ def helper_api(E, req_json, who, a):
         if req_json.get('par') is not None: h['par'] = req_json['par']
         try:                                                                    # V0.8.35 設定改了（版本、同時算幾支、區網／外網）：記一條分隔線，之後比較「這條以下＝新設定」
             sig = (str(h.get('ver') or ''), int(h.get('par') or 0), bool(is_direct(E, h)))
-            if h.get('sig') and tuple(h['sig']) != sig:
+            if h.get('net') is None: sig = None                                 # V0.8.51 網路還沒量好：先不記（以前一開就記一條「外網」）
+            if sig and h.get('sig') and tuple(h['sig']) != sig:
                 mark_add(E, f"{lab(who)}：V{sig[0]}・同時算 {sig[1]} 支・{'🌐 區網直接傳原檔（3060 不轉 480p）' if sig[2] else '🔵 外網，3060 先轉 480p'}")
-            h['sig'] = sig
+            if sig: h['sig'] = sig
         except Exception: pass
         for p_ in req_json.get('hold') or []:                                   # V0.8.33 幫手手上排著的也算「還在做」：續約（以前排太久 15 分鐘就被收回 → 算完交不出去、白做）
             q_ = Q.get(p_)
@@ -1304,7 +1309,7 @@ def _px_bg(E):
 
 def helpers_view():
     now = time.time()
-    return [{'name': k, 'lab': lab(k), 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
+    return [{'name': k, 'lab': lab(k), 'net': v.get('net'), 'direct': bool(v.get('net') is not None and float(v.get('net') or 0) >= NET_FAST and now - float(v.get('net_t') or 0) < 1800), 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
              'ver': v.get('ver', ''), 'msg': v.get('msg', ''), 'spd': v.get('spd'), 'sys': v.get('sys'), 'diag': v.get('diag'), 'net': v.get('net')} for k, v in sorted(HL.items())]
 
 
@@ -1726,20 +1731,22 @@ def active_view():
     A = {}; me = lab('')
     for x in list(PXJ.values()): A[x['n']] = {'n': x['n'], 'who': me, 'what': '轉 480p', 'pct': x.get('pct', 0), 'k': 0}
     J = S['job']
-    if J.get('run') and J.get('cur'): A[J['cur']] = {'n': J['cur'], 'who': me, 'what': 'AI 看', 'pct': J.get('pct', 0), 'k': 1}
+    for w in [w for w in list((S.get('jw') or {}).values()) if isinstance(w, dict) and w.get('cur')] or ([J] if J.get('run') and J.get('cur') else []):   # V0.8.50 本機好幾條線各一筆
+        A[w['cur']] = {'n': w['cur'], 'who': me, 'what': 'AI 看', 'pct': w.get('pct', 0), 'k': 1, 'via': '💽 本機'}
     now = time.time()
     for p, q in list(Q.items()):
         n = os.path.basename(p)
         if n in A or now - q.get('t', 0) >= LEASE: continue
+        j_ = JR.get(p) or {}; via = {'lan': '🌐 區網原檔', 'orig': '📦 原檔'}.get(j_.get('via')) or ('🔵 480p' if j_.get('px0') or p in PX else '')   # V0.8.51 怎麼傳的
         if q['who'] == RSV: A[n] = {'n': n, 'who': me, 'what': '轉好 480p，等幫手拿', 'pct': 100, 'k': 3}; continue
         if q['who'] in ('本機', RSV) or q['who'] == me: continue
         h = HL.get(q['who']) or {}
         d_ = DLP.get(q['who']) or {}
         sx = (h.get('scans') or {}).get(n)
-        if sx and now - sx[1] < 150: A[n] = {'n': n, 'who': lab(q['who']), 'what': 'AI 看', 'pct': sx[0], 'k': 1}
-        elif h.get('cur') == n: A[n] = {'n': n, 'who': lab(q['who']), 'what': 'AI 看', 'pct': h.get('pct', 0), 'k': 1}
-        elif d_.get('n') == n and d_.get('got', 0) < d_.get('z', 0) and now - d_.get('t', 0) < 60: A[n] = {'n': n, 'who': lab(q['who']), 'what': f"傳送中 {round(d_['got'] / 1048576)}／{round(d_['z'] / 1048576)} MB", 'pct': d_['got'] * 100 / max(1, d_['z']), 'k': 1}
-        else: A[n] = {'n': n, 'who': lab(q['who']), 'what': '已送去，排隊中', 'pct': 0, 'k': 2}
+        if sx and now - sx[1] < 150: A[n] = {'n': n, 'who': lab(q['who']), 'what': 'AI 看', 'pct': sx[0], 'k': 1, 'via': via}
+        elif h.get('cur') == n: A[n] = {'n': n, 'who': lab(q['who']), 'what': 'AI 看', 'pct': h.get('pct', 0), 'k': 1, 'via': via}
+        elif d_.get('n') == n and d_.get('got', 0) < d_.get('z', 0) and now - d_.get('t', 0) < 60: A[n] = {'n': n, 'who': lab(q['who']), 'what': f"傳送中 {round(d_['got'] / 1048576)}／{round(d_['z'] / 1048576)} MB", 'pct': d_['got'] * 100 / max(1, d_['z']), 'k': 1, 'via': via}
+        else: A[n] = {'n': n, 'who': lab(q['who']), 'what': '已送去，排隊中', 'pct': 0, 'k': 2, 'via': via}
     V = sorted(A.values(), key=lambda x: (x['k'], x['n'])); out = []; cnt = {}
     for x in V:                                                                  # V0.8.13 畫面也交錯：同一個主播不要排一長串
         w = _who_key(x['n']); x['_o'] = cnt.get((x['k'], w), 0); cnt[(x['k'], w)] = x['_o'] + 1
