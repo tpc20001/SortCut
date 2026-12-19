@@ -723,6 +723,9 @@ class WebServer:
         if a == 'stop': return jresp(DN.stop(E))
         if a == 'mark': return jresp(DN.mark(E, d.get('p'), d.get('like'), d.get('fav')))
         if a == 'lv': return jresp(DN.set_level(E, d.get('who') or '', d.get('g') or ''))
+        if a == 'seen': return jresp(DN.seen_add(E, d.get('outs') or []))          # V0.8.52 看過了（連播只放沒看過的）
+        if a == 'unseen': return jresp(DN.seen_clear(E, d.get('outs') or []))
+        if a == 'open_who': return jresp(DN.open_who(E, d.get('who') or ''))     # 點開主播＝清單上的數字歸零
         if a == 'trash': return jresp(DN.trash(E, d.get('p'), d.get('what') or 'hl'))
         if a == 'local': return jresp(DN.setup(E, local=d.get('on')))
         if a == 'helpers': return jresp(DN.setup(E, helpers=d.get('on')))

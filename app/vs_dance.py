@@ -376,6 +376,7 @@ def _brain():
         ev = AG['ev']
         for k in ('index', 'faces'):
             x = ev.get(k) or {}
+            if x.get('run') and x.get('stage') == 'vprep' and '等前一個' in str(x.get('msg') or '') and not x.get('hold'): continue   # V0.8.52 只是在等（沒在用顯示卡）≠ 忙：不要讓跳舞白白停著
             if x.get('run'): return {'k': k, 'done': x.get('done', 0), 'total': x.get('total', 0), 'msg': x.get('msg', ''), 'hold': x.get('hold', ''), 'rate': x.get('rate', 0)}
     except Exception: pass
     return None
@@ -407,7 +408,7 @@ def brain_first(minutes=30):
 
 def turn_after_dance(sec):
     """跳舞精華做完一支：AI 大腦也在忙 → 換它用一樣長的時間（1～15 分鐘）."""
-    if _brain(): TURN['who'] = 'ai'; TURN['until'] = time.time() + max(60, min(900, sec or 60))
+    if _brain(): TURN['who'] = 'ai'; TURN['until'] = time.time() + max(60, min(900, (sec or 60) / max(1, lpar_n())))   # V0.8.52 同時看好幾支：每支換一次，各給 1／幾 的時間
 
 
 def brain_should_pause():
@@ -1009,7 +1010,10 @@ class _JW(dict):
     def get(self, k, d=None): return S['job']['stop'] if k == 'stop' else dict.get(self, k, d)
 
 
-def lpar(E): return max(1, min(5, int(_cfg(E).get('lpar') or 1)))
+def lpar(E): n = max(1, min(5, int(_cfg(E).get('lpar') or 1))); S['lpar'] = n; return n
+
+
+def lpar_n(): return int(S.get('lpar') or 1)
 
 
 def _job_bg(E):
@@ -1051,6 +1055,7 @@ def _job_bg(E):
             L_ = [w for w in list(W_.values()) if isinstance(w, _JW) and w.get('cur')]
             J['cur'] = '、'.join(w['cur'] for w in L_); J['pct'] = round(sum(w.get('pct', 0) for w in L_) / len(L_)) if L_ else 0
             J['paused'] = bool(L_) and all(w.get('paused') for w in L_); J['n'] = len(L_)
+            J['ws'] = [{'cur': w.get('cur'), 'pct': round(float(w.get('pct') or 0)), 'msg': str(w.get('msg') or '')[:80], 'paused': bool(w.get('paused'))} for w in L_] if len(L_) > 1 else []   # V0.8.52 每支一行
             if L_ and not J['msg'].startswith('本機不算'): J['msg'] = (L_[0].get('msg') or '') + (f'（同時 {len(L_)} 支）' if len(L_) > 1 else '')
             time.sleep(1)
         J['msg'] = '已停止' if J['stop'] else (J['msg'] if J['msg'].startswith('本機不算') else f"✔ 這輪看完 {J['done']} 支")
@@ -1767,7 +1772,7 @@ def results(E):
         out.append({'p': p, 'n': os.path.basename(p), 'who': w_, 'day': dy, 'z': z, 'st': 'todo' if R is None else ('err' if R.get('_err') or R.get('_cut_err') else ('dance' if sg else 'none')),
                     'err': (R or {}).get('_err') or (R or {}).get('_cut_err') or '', 'dur': (R or {}).get('dur') or 0, 'segs': sg, 'dl': round(sum(b - a for a, b, _ in sg), 1),
                     'out': o if o and os.path.exists(o) else '', 'oz': os.path.getsize(o) if o and os.path.exists(o) else 0, 'like': bool((R or {}).get('_like')), 'fav': bool((R or {}).get('_fav')),
-                    'by': lab((R or {}).get('_by')) if R else '', 'part': (R or {}).get('_part') or 0})   # V0.7.78 哪台算的（比對 3060／4080）、後段壞掉只算前面幾秒
+                    'by': lab((R or {}).get('_by')) if R else '', 'part': (R or {}).get('_part') or 0, 'ft': (R or {}).get('_t') or 0})   # V0.7.78 哪台算的（比對 3060／4080）、後段壞掉只算前面幾秒
     try:
         WM = who_merge([r['who'] for r in out])
         for r in out: r['who0'] = r['who']; r['who'] = WM.get(r['who'], r['who'])
@@ -1782,8 +1787,11 @@ def state(E):
     LV = dict(c.get('lv') or {})
     for r in R:                                                                  # V0.8.07 拆開時設過的等級，併成同一個主播後照樣帶過去
         if r.get('who0') and r['who0'] != r['who'] and r['who0'] in LV and r['who'] not in LV: LV[r['who']] = LV[r['who0']]
-    return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': LV, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
-            'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
+    SN = _seen(E)                                                                # V0.8.52 看過的精華（連播只放沒看過的）＋每位主播上次點開的時間（清單上的數字）
+    for r in R:
+        if r.get('out') and os.path.basename(r['out']) in SN: r['sn'] = 1
+    return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': LV, 'opn': _opened(E), 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
+            'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused', 'ws')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
             'active': active_view(), 'me': lab(''), 'ph': per_hour(), 'phz': per_hour_gb(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E), 'sb': sb_view(E),
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
@@ -1809,6 +1817,34 @@ def _edit_res(E, p, fn):
     with FIN:
         R = json.loads(rp.read_text(encoding='utf-8')); fn(R); rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
     return R
+
+
+def _seen(E):
+    return set(E.cfg.get('dance_seen') or [])
+
+
+def seen_add(E, outs):
+    L = list(E.cfg.get('dance_seen') or []); S_ = set(L)
+    for o in outs or []:
+        b = os.path.basename(str(o))
+        if b and b not in S_: L.append(b); S_.add(b)
+    E.cfg.set('dance_seen', L[-50000:]); return {'ok': True}
+
+
+def seen_clear(E, outs):
+    X = {os.path.basename(str(o)) for o in outs or []}
+    E.cfg.set('dance_seen', [b for b in (E.cfg.get('dance_seen') or []) if b not in X]); return {'ok': True}
+
+
+def _opened(E):
+    """{主播: 上次點開的時間}；'_0'＝這個功能開始的時間（以前的不算新的）."""
+    O = dict(E.cfg.get('dance_open') or {})
+    if '_0' not in O: O['_0'] = time.time(); E.cfg.set('dance_open', O)
+    return O
+
+
+def open_who(E, who):
+    O = _opened(E); O[str(who)] = time.time(); E.cfg.set('dance_open', O); return {'ok': True, 'opn': O}
 
 
 def set_level(E, who, g):
