@@ -628,10 +628,24 @@ def _interleave(L):
     _ORD.update(k=k, L=out); return out
 
 
+_SZ = S.setdefault('sz', {'k': None, 'L': None})
+
+
+def _by_size(L):
+    """照檔案大小（小的先；約等於片長短的先）；清單沒變就用上次排好的."""
+    k = (len(L), L[0] if L else '', L[-1] if L else '')
+    if _SZ['k'] == k: return _SZ['L']
+    def z(p):
+        try: return os.path.getsize(p)
+        except OSError: return 1 << 60
+    o = sorted(L, key=z); _SZ.update(k=k, L=o); return o
+
+
 def claim(E, who):
     """拿下一支還沒看、也沒人在看的."""
     now = time.time()
     L = _interleave(list_src(E))
+    if _cfg(E).get('short1', True): L = _by_size(L)                             # V0.8.42 使用者要的：短的（檔案小的）先做，剩下的支數掉得快
     if _cfg(E).get('srlast', True): L = sorted(L, key=lambda x: 1 if os.path.basename(x).lower().startswith(('screenrecorder', 'screen_recorder', 'screen recorder')) else 0)   # V0.7.91 先看主播的，Screenrecorder 系列放最後（已經轉好排著的照排）
     with S['lock']:
         for p in L:
