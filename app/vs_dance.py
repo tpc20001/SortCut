@@ -756,17 +756,19 @@ def mode_at(E, t):
     return m
 
 
-def mode_add(E, m, t=None, note='', e=None):
+def mode_add(E, m, t=None, note='', e=None, pc=None):
     L = mode_log(E); x = {'t': float(t or time.time()), 'm': str(m)[:30], 'note': str(note)[:80]}
+    if pc: x['pc'] = str(pc)[:12]                                                # V0.8.46 這段測哪台（3060／4080）
     if e: x['e'] = float(e)                                                     # V0.8.28 可以自己填結束時間
     L.append(x); L.sort(key=lambda x: x['t']); E.cfg.set('dance_modes', L[-200:]); return L
 
 
-def mode_upd(E, old, m=None, t=None, note=None, e=None):
+def mode_upd(E, old, m=None, t=None, note=None, e=None, pc=None):
     """V0.8.28 改之前的那一段：模式、開始、結束、備註."""
     L = mode_log(E)
     for x in L:
         if abs(x['t'] - float(old)) <= 0.5:
+            if pc: x['pc'] = str(pc)[:12]
             if m: x['m'] = str(m)[:30]
             if t: x['t'] = float(t)
             if note is not None: x['note'] = str(note)[:80]
@@ -789,20 +791,21 @@ def mode_view(E):
     """每一段模式：做了幾支、每小時幾支、影片時數、傳了多少、下載／AI 平均幾秒、3060 轉了幾支、4080 平均溫度使用率."""
     L = mode_log(E); R = jr_load(E); now = time.time(); out = []; host = os.environ.get('COMPUTERNAME') or '本機'
     for i, x in enumerate(L):
-        a = x['t']; b = x.get('e') or (L[i + 1]['t'] if i + 1 < len(L) else now); b = min(b, now) if b > a else a + 1; hrs = max(1e-6, (b - a) / 3600)
-        X = [o for o in R if a <= o.get('fin', 0) < b and o.get('by') and o.get('by') != host and not o.get('err')]
+        a = x['t']; nx = next((y for y in L[i + 1:] if (y.get('pc') or '4080') == (x.get('pc') or '4080')), None); b = x.get('e') or (nx['t'] if nx else now); b = min(b, now) if b > a else a + 1; hrs = max(1e-6, (b - a) / 3600)
+        pc = x.get('pc') or '4080'; me = pc == lab(host)                        # V0.8.46 測 3060 自己跑：只算這台做完的；每段算到同一台的下一段
+        X = [o for o in R if a <= o.get('fin', 0) < b and not o.get('err') and ((not o.get('by') or str(o.get('by')).upper() == host.upper()) if me else (o.get('by') and o.get('by') != host and (pc in ('4080', '幫手') or lab(o['by']) == pc)))]
         P = [o for o in R if a <= (o.get('px1') or 0) < b and not o.get('via')]
         G = [o for o in R if a <= (o.get('give') or 0) < b]
-        Y = [o for o in HSY if a <= o['t'] < b]
+        Y = [o for o in HSY if a <= o['t'] < b and ((lab(o.get('w')) == lab(host)) == me)]
         sd = sum(o.get('dur') or 0 for o in X); ss = sum(o.get('scan') or 0 for o in X)
-        out.append({'t': a, 'e': b, 'fixe': bool(x.get('e')), 'live': not x.get('e') and i + 1 == len(L), 'm': x['m'], 'note': x.get('note', ''), 'h': round(hrs, 2), 'n': len(X), 'fph': round(len(X) / hrs, 1),
+        out.append({'pc': pc, 't': a, 'e': b, 'fixe': bool(x.get('e')), 'live': not x.get('e') and nx is None, 'm': x['m'], 'note': x.get('note', ''), 'h': round(hrs, 2), 'n': len(X), 'fph': round(len(X) / hrs, 1),
                     'vh': round(sd / 3600, 2), 'vhph': round(sd / 3600 / hrs, 2), 'x': round(sd / ss, 1) if ss else None,
                     'gb': round(sum(o.get('pz') or o.get('z') or 0 for o in G) / 1e9, 2), 'give': len(G), 'dl': _avg([o.get('dl') for o in X]), 'scan': _avg([o.get('scan') for o in X]),
                     'px': len(P), 'pxs': _avg([(o['px1'] - o['px0']) for o in P if o.get('px0')]),
                     'gpu': _avg([o.get('gpu') for o in Y]), 'gt': _avg([o.get('gt') for o in Y]), 'gtmax': max([o['gt'] for o in Y if o.get('gt') is not None] or [None] if Y else [None]),
                     'cpu': _avg([o.get('cpu') for o in Y]), 'ct': _avg([o.get('ct') for o in Y]), 'ns': len(Y),
                     'dsh': (lambda Z: round(sum(o['dns'] for o in Z) / max(1, sum(o.get('dur') or 0 for o in Z)) * 100) if Z else None)([o for o in X if o.get('dns') is not None])})   # V0.8.41 細看佔全長幾 %
-    return {'modes': MODES, 'rows': out, 'marks': marks(E)[-30:][::-1]}
+    return {'modes': MODES, 'rows': out, 'marks': marks(E)[-30:][::-1], 'pcs': ['4080', lab(host)] if lab(host) != '4080' else ['4080']}
 
 
 def _jr_all(E, days):
@@ -1057,8 +1060,8 @@ def helper_api(E, req_json, who, a):
     if a == 'mode':                                                             # V0.8.22 幫手那邊記「現在是什麼模式」（記在主電腦，跟每支的經過一起算）
         op = req_json.get('op')
         if op == 'hours': return hours_view(E, req_json.get('days') or 1)
-        if op == 'add': mode_add(E, req_json.get('m') or '其他', req_json.get('t'), req_json.get('note') or '', req_json.get('e'))
-        elif op == 'upd': mode_upd(E, req_json.get('old') or 0, req_json.get('m'), req_json.get('t'), req_json.get('note'), req_json.get('e'))
+        if op == 'add': mode_add(E, req_json.get('m') or '其他', req_json.get('t'), req_json.get('note') or '', req_json.get('e'), req_json.get('pc'))
+        elif op == 'upd': mode_upd(E, req_json.get('old') or 0, req_json.get('m'), req_json.get('t'), req_json.get('note'), req_json.get('e'), req_json.get('pc'))
         elif op == 'del': mode_del(E, req_json.get('t') or 0)
         return dict(mode_view(E), ok=True)
     if a == 'fail': (h.get('scans') or {}).pop(os.path.basename(p), None); h['cur'] = ''; _px_drop(p); release(p); return {'ok': True}
@@ -1835,8 +1838,8 @@ def modes_api(E, op='view', **kw):
         try: return dict(_hcall(E, 'mode', dict(kw, op=op), 30), remote=True)
         except Exception as ex: return {'ok': False, 'message': f'連不到主電腦：{ex}'[:160], 'modes': MODES, 'rows': []}
     if op == 'hours': return hours_view(E, kw.get('days') or 1)
-    if op == 'add': mode_add(E, kw.get('m') or '其他', kw.get('t'), kw.get('note') or '', kw.get('e'))
-    elif op == 'upd': mode_upd(E, kw.get('old') or 0, kw.get('m'), kw.get('t'), kw.get('note'), kw.get('e'))
+    if op == 'add': mode_add(E, kw.get('m') or '其他', kw.get('t'), kw.get('note') or '', kw.get('e'), kw.get('pc'))
+    elif op == 'upd': mode_upd(E, kw.get('old') or 0, kw.get('m'), kw.get('t'), kw.get('note'), kw.get('e'), kw.get('pc'))
     elif op == 'del': mode_del(E, kw.get('t') or 0)
     return dict(mode_view(E), ok=True)
 
