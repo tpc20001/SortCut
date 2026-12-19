@@ -413,7 +413,13 @@ def gpu_work(E):
         W.append({'c': 'helper', 'k': '🤝 幫主電腦算跳舞', 'on': 'GPU', 'pct': (HS.get('sc') or {}).get('pct', 0), 'n': (HS.get('sc') or {}).get('n', 0), 'left': HS.get('wait', 0), 'share': ai_cap(E), 'state': '算中' if (HS.get('sc') or {}).get('on') else '等影片'})
     if PXJ or PX: W.append({'c': 'px', 'k': '🔵 轉 480p 給幫手', 'on': 'GPU 編碼／解碼', 'pct': round(sum(x.get('pct', 0) for x in PXJ.values()) / len(PXJ)) if PXJ else 0, 'n': len(PXJ), 'left': len(PX), 'state': f'同時 {len(PXJ)} 支' if PXJ else '轉夠了，等幫手拿'})
     B = _brain()
-    if B: W.append({'c': 'brain', 'k': '🧠 AI 大腦 ' + ('建索引' if B['k'] == 'index' else '找臉'), 'on': 'GPU', 'pct': round(B['done'] * 100 / B['total']) if B['total'] else 0, 'left': max(0, B['total'] - B['done']), 'state': ('⏸ ' + B['hold']) if B.get('hold') else '算中'})
+    if B: W.append({'c': 'brain', 'k': '🧠 AI 大腦 ' + ('建索引' if B['k'] == 'index' else '找臉'), 'on': 'GPU', 'pct': round(B['done'] * 100 / B['total']) if B['total'] else 0, 'left': max(0, B['total'] - B['done']), 'state': ('⏸ ' + B['hold']) if B.get('hold') else ((B.get('msg') or '')[:60] or '算中')})
+    else:                                                                       # V0.8.47 沒在建也寫出來（以前整行不見，看不出 AI 大腦在等什麼）
+        A_ = sys.modules.get('vs_ai'); ix = {}
+        try: ix = (A_.G['ev'].get('index') or {}) if A_ else {}
+        except Exception: pass
+        vp = bool(A_ and A_.G.get('vprep'))
+        W.append({'c': 'brain', 'k': '🧠 AI 大腦 建索引', 'on': 'GPU', 'state': ('影片批次在等：' + (ix.get('msg') or '')[:50]) if vp else ('沒在建' + (f"（上次：{(ix.get('msg') or '')[:40]}）" if ix.get('msg') else '') + '；要建就在 AI 大腦按 🔄 建索引')})
     try:
         if getattr(E, 'cv_active', None): W.append({'c': 'conv', 'k': '🎞 SortCut 轉檔', 'on': 'GPU 編碼', 'n': len(E.cv_active), 'state': '轉檔中'})
         if getattr(E, 'th_active', None): W.append({'c': 'thumb', 'k': '🖼 SortCut 預覽圖', 'on': 'CPU＋解碼', 'n': len(E.th_active), 'state': '做預覽圖'})
@@ -421,7 +427,9 @@ def gpu_work(E):
     tl = SBS.get('tl') or {}
     if tl.get('want') and time.time() - float(tl.get('t') or 0) <= 60: W.append({'k': '🟣 TikLive', 'on': 'GPU／CPU', 'state': '、'.join(tl.get('kinds') or []) or '忙', 'share': tl.get('use')})
     both = bool(_brain()) and (J.get('run') or HS.get('run'))
-    return {'sys': X, 'work': W, 'turn': ('輪流：現在輪到 ' + ('🧠 AI 大腦' if TURN['who'] == 'ai' and time.time() < TURN['until'] else '💃 跳舞精華')) if both else '', 'total': int(_cfg(E).get('cap') or 90)}
+    tn = ('輪流：現在輪到 ' + (f"🧠 AI 大腦（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘換回跳舞）" if TURN['who'] == 'ai' and time.time() < TURN['until'] else '💃 跳舞精華（這支看完換 AI 大腦）')) if both else \
+         ('顯示卡：只有 💃 跳舞精華在用（AI 大腦沒有要建的）' if J.get('run') or HS.get('run') else '')
+    return {'sys': X, 'work': W, 'turn': tn, 'total': int(_cfg(E).get('cap') or 90)}
 
 
 # ---------------------------------------------------------------- V0.8.05 照時段記速度（每 3 小時一格）：白天效能模式／晚上安靜模式各算多快 → 推算還要幾天
@@ -910,11 +918,21 @@ def finish(E, p, R, J=None):
         try: rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
         except Exception: pass
     release(p); jr_write(E, p, R)
-    FT.append(time.time()); del FT[:-3000]                                      # V0.7.86 每小時看完幾支（全部電腦一起算）
+    FT.append(time.time()); del FT[:-3000]
+    try: FZ.append((time.time(), os.path.getsize(p))); del FZ[:-3000]           # V0.8.47 每小時看完幾 GB（完成時間改用 GB 算）
+    except OSError: pass                                      # V0.7.86 每小時看完幾支（全部電腦一起算）
     if R.get('_bad'): move_bad(E, p, R.get('_err', ''))
 
 
-FT = S.setdefault('ft', []); S.setdefault('ft0', time.time())
+FT = S.setdefault('ft', []); S.setdefault('ft0', time.time()); FZ = S.setdefault('fz', [])
+
+
+def per_hour_gb():
+    """V0.8.47 最近一小時看完幾 GB（大約完成用 GB 算：小檔先做時支數會灌水）."""
+    now = time.time(); w = min(3600.0, now - S['ft0'])
+    if w < 300: return None
+    z = sum(b for a, b in FZ if now - a <= w)
+    return round(z / 1e9 / w * 3600, 2)
 
 
 def per_hour():
@@ -1718,7 +1736,7 @@ def state(E):
     return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': LV, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
-            'active': active_view(), 'me': lab(''), 'ph': per_hour(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E), 'sb': sb_view(E),
+            'active': active_view(), 'me': lab(''), 'ph': per_hour(), 'phz': per_hour_gb(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E), 'sb': sb_view(E),
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
 
