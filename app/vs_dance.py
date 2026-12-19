@@ -399,7 +399,7 @@ def gw(E):
             Z.pop(k); ch = True
             if W.get(k, 0) <= 0: W[k] = 1; G_ = dict(c.get('gw') or {}); G_[k] = 1; c['gw'] = G_
     if ch: c['gz'] = Z; E.cfg.set('dance', c)
-    S['gwon'] = bool(c.get('gw')); S['gwc'] = (time.time(), W, Z)
+    S['gwon'] = False; S['gwc'] = (time.time(), W, Z)                          # V0.8.65 使用者決定拿掉顯示卡分數：一律不用（照舊輪流）
     return W
 
 
@@ -413,6 +413,7 @@ def gw_active():
 
 
 def gw_ratio(E, k):
+    return 1.0                                                                  # V0.8.65 分數功能拿掉
     c_ = S.get('gwc')
     W = c_[1] if c_ and time.time() - c_[0] < 3 else gw(E)
     if W.get(k, 1) <= 0: return 0.0
@@ -496,7 +497,7 @@ def gpu_work(E):
     W_ = gw(E); Z_ = (S.get('gwc') or (0, {}, {}))[2]; AC_ = gw_active()
     for w in W:
         k = w.get('c')
-        if k in GWK: w['gw'] = W_.get(k, 1); w['gz'] = Z_.get(k); w['act'] = k in AC_   # V0.8.64 沒在跑的不佔分數
+        pass                                                                    # V0.8.65 分數拿掉：不送分數給畫面
     both = bool(_brain()) and (J.get('run') or HS.get('run'))
     if brain_prio(): tn = f"🧠 AI 大腦插隊中（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘，跳舞先暫停）"
     else: tn = ('輪流：現在輪到 ' + (f"🧠 AI 大腦（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘換回跳舞）" if TURN['who'] == 'ai' and time.time() < TURN['until'] else '💃 跳舞精華（這支看完換 AI 大腦）')) if both else \
@@ -1105,7 +1106,7 @@ def _tune(E, A, F, get_cfg, save_sweet, who, nmax=10):
     if not A['t0']:
         sw = save_sweet(None)
         if sw and sw.get('n'): A.update(n=int(sw['n']), mode='hold', t0=now, tx=now, hist={}, cpu=[0, 0], msg=f"🧠 用記住的甜蜜點 {sw['n']} 支（{sw.get('x')}×）")
-        else: n0 = int(A.get('start') or 2); A.update(n=n0, mode='sweep', t0=now, tx=now, hist={}, cpu=[0, 0], gpu=[0, 0], msg=f'🧠 開始掃一輪：先 {n0} 支，一支一支往上加（最多 {nmax} 支）')
+        else: n0 = int(A.pop('start', None) or 2); A.update(n=n0, mode='sweep', t0=now, tx=now, hist={}, cpu=[0, 0], gpu=[0, 0], msg=f'🧠 開始掃一輪：先 {n0} 支，一支一支往上加（最多 {nmax} 支）')
         return
     A.setdefault('cpu', [0, 0]); A['cpu'][0] += float(X.get('cpu') or 0); A['cpu'][1] += 1
     A.setdefault('gpu', [0, 0]); A['gpu'][0] += float(X.get('gpu') or 0); A['gpu'][1] += 1
@@ -1133,6 +1134,15 @@ def _tune(E, A, F, get_cfg, save_sweet, who, nmax=10):
     nn = pick(); save_sweet({'n': nn, 'x': H[nn], 'hist': dict(H), 't': now})
     if nn != A.get('base'): mark_add(E, f"📍 {who} 智能：甜蜜點 {A.get('base')} → {nn} 支（{seen}）")
     A.update(n=nn, mode='hold', t0=now, tx=now, msg=f'🧠 甜蜜點＝{nn} 支（{H[nn]}×；量到：{seen}）')
+
+
+def resweep(E, who=''):
+    """V0.8.65 「🔄 重新找甜蜜點」：從上次甜蜜點少一支開始一支一支往上加（主電腦這台＝who 空；幫手＝送過去）."""
+    if who: return set_hpar(E, who, 0)
+    old = (E.cfg.get('dance_sweet') or {}).get('n'); E.cfg.set('dance_sweet', None)
+    c = _cfg(E); c['lpar'] = 0; E.cfg.set('dance', c)
+    AT.update(t0=0, hist={}, msg='', start=max(2, int(old) - 1) if old else 2)
+    return {'ok': True, 'message': f"🔄 這台重新找甜蜜點：從 {max(2, int(old) - 1) if old else 2} 支開始往上加"}
 
 
 def _sweet_local(E):

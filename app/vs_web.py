@@ -723,7 +723,8 @@ class WebServer:
         if a == 'stop': return jresp(DN.stop(E))
         if a == 'mark': return jresp(DN.mark(E, d.get('p'), d.get('like'), d.get('fav')))
         if a == 'lv': return jresp(DN.set_level(E, d.get('who') or '', d.get('g') or ''))
-        if a == 'hpar': return jresp(DN.set_hpar(E, d.get('who') or '', int(d.get('par') or 0)))   # V0.8.61 在主電腦調幫手同時算幾支
+        if a == 'hpar': return jresp(DN.set_hpar(E, d.get('who') or '', int(d.get('par') or 0)))
+        if a == 'resweep': return jresp(DN.resweep(E, d.get('who') or ''))         # V0.8.65 重新找甜蜜點   # V0.8.61 在主電腦調幫手同時算幾支
         if a == 'smooth_go': return jresp(DN.smooth_go(E))                       # V0.8.57 一鍵轉順滑版
         if a == 'seen': return jresp(DN.seen_add(E, d.get('outs') or []))          # V0.8.52 看過了（連播只放沒看過的）
         if a == 'unseen': return jresp(DN.seen_clear(E, d.get('outs') or []))
