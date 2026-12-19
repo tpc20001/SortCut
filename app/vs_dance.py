@@ -1763,7 +1763,7 @@ def _summary(rp):
     if c and c[0] == mt and '_t' in c[1]: return c[1]
     try: R = json.loads(rp.read_text(encoding='utf-8'))
     except Exception: return None
-    sm = {k: R.get(k) for k in ('_segs', '_out', '_err', '_cut_err', 'dur', '_by', '_like', '_fav', '_part', '_fix')}
+    sm = {k: R.get(k) for k in ('_segs', '_out', '_err', '_cut_err', 'dur', '_by', '_like', '_fav', '_part', '_fix', '_sm')}
     sm['_t'] = R.get('_t') or mt                                                 # V0.8.54 做好的時間（主播清單紅色數字要用；以前漏掉 → 數字永遠是 0）
     _RC[str(rp)] = (mt, sm); return sm
 
@@ -1874,7 +1874,7 @@ def results(E):
         out.append({'p': p, 'n': os.path.basename(p), 'who': w_, 'day': dy, 'z': z, 'st': 'todo' if R is None else ('err' if R.get('_err') or R.get('_cut_err') else ('dance' if sg else 'none')),
                     'err': (R or {}).get('_err') or (R or {}).get('_cut_err') or '', 'dur': (R or {}).get('dur') or 0, 'segs': sg, 'dl': round(sum(b - a for a, b, _ in sg), 1),
                     'out': o if o and os.path.exists(o) else '', 'oz': os.path.getsize(o) if o and os.path.exists(o) else 0, 'like': bool((R or {}).get('_like')), 'fav': bool((R or {}).get('_fav')),
-                    'by': lab((R or {}).get('_by')) if R else '', 'part': (R or {}).get('_part') or 0, 'ft': (R or {}).get('_t') or 0})   # V0.7.78 哪台算的（比對 3060／4080）、後段壞掉只算前面幾秒
+                    'by': lab((R or {}).get('_by')) if R else '', 'part': (R or {}).get('_part') or 0, 'ft': (R or {}).get('_t') or 0, 'sm': bool((R or {}).get('_sm'))})   # V0.7.78 哪台算的（比對 3060／4080）、後段壞掉只算前面幾秒
     try:
         WM = who_merge([r['who'] for r in out])
         for r in out: r['who0'] = r['who']; r['who'] = WM.get(r['who'], r['who'])
@@ -1892,7 +1892,9 @@ def state(E):
     SN = _seen(E)                                                                # V0.8.52 看過的精華（連播只放沒看過的）＋每位主播上次點開的時間（清單上的數字）
     for r in R:
         if r.get('out') and os.path.basename(r['out']) in SN: r['sn'] = 1
-    return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': LV, 'opn': _opened(E), 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
+    sml = sum(1 for r in R if r.get('out') and not r.get('sm'))
+    if sml and c.get('smooth') and not SMQ.get('run'): smooth_kick(E)
+    return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': LV, 'opn': _opened(E), 'sm': {'left': sml, 'on': bool(c.get('smooth')), 'run': SMQ.get('run'), 'msg': SMQ.get('msg'), 'done': SMQ.get('done')}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused', 'ws')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
             'active': active_view(), 'me': lab(''), 'at': {'n': AT.get('n'), 'msg': AT.get('msg')} if c.get('lpar') == 0 else None, 'sweet': E.cfg.get('dance_sweet'), 'ph': per_hour(), 'phz': per_hour_gb(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E), 'sb': sb_view(E),
@@ -1919,6 +1921,56 @@ def _edit_res(E, p, fn):
     with FIN:
         R = json.loads(rp.read_text(encoding='utf-8')); fn(R); rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
     return R
+
+
+SMQ = S.setdefault('smq', {'run': False, 'cur': '', 'done': 0, 'err': 0, 'msg': ''})
+
+
+def _smooth_file(E, src):
+    """V0.8.57 精華轉成「拖起來很順」的版本：H.264、每 0.4 秒一張完整畫面（拖時間軸不用等）、聲音 AAC、檔頭在前面.
+    先用顯示卡的編碼晶片（NVENC，不太搶 AI），不行才用 CPU；寫好才換掉舊的."""
+    tmp = src + '.sm.mp4'
+    base = [E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-map', '0:v:0', '-map', '0:a?']
+    tail = ['-g', '12', '-keyint_min', '12', '-bf', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', tmp]
+    kw = {'capture_output': True, 'timeout': 3600, 'creationflags': NOWIN | (0x00004000 if os.name == 'nt' else 0)}
+    for vc in (['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', '0'], ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21']):
+        try:
+            r = subprocess.run(base + vc + tail, **kw)
+            if r.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 10000: os.replace(tmp, src); return True
+        except Exception: pass
+        try: os.remove(tmp)
+        except OSError: pass
+    return False
+
+
+def smooth_left(E):
+    return [r for r in results(E) if r.get('out') and not r.get('sm')]
+
+
+def _smooth_bg(E):
+    """一支一支轉（只用一條，不跟 AI 搶太多）；轉完在結果檔記 _sm；新剪好的也會排進來."""
+    SMQ.update(run=True, msg='開始轉')
+    try:
+        while _cfg(E).get('smooth') and not SMQ.get('stop'):
+            L = smooth_left(E)
+            if not L: SMQ.update(cur='', msg=f"都轉好了（這次 {SMQ['done']} 支）"); break
+            r = L[0]; SMQ['cur'] = r['n']; SMQ['msg'] = f"轉順滑版：{os.path.basename(r['out'])}（還有 {len(L)} 支）"
+            ok = _smooth_file(E, r['out'])
+            if ok: _edit_res(E, r['p'], lambda R: R.__setitem__('_sm', 1)); SMQ['done'] += 1
+            else:
+                SMQ['err'] += 1; _edit_res(E, r['p'], lambda R: R.__setitem__('_sm', -1))   # 轉不了：先跳過，不要卡在同一支
+    except Exception as ex: SMQ['msg'] = f'轉檔出錯：{ex}'[:120]
+    finally: SMQ.update(run=False, cur='')
+
+
+def smooth_go(E):
+    c = _cfg(E); c['smooth'] = True; E.cfg.set('dance', c); SMQ['stop'] = False   # 按過一次＝以後剪好的都直接轉
+    if not SMQ.get('run'): threading.Thread(target=_smooth_bg, args=(E,), name='DanceSmooth', daemon=True).start()
+    return {'ok': True, 'message': f'🎞 開始把 {len(smooth_left(E))} 支精華轉成順滑版（一支一支來，用顯示卡的編碼晶片）；以後剪好的也會自動轉'}
+
+
+def smooth_kick(E):
+    if _cfg(E).get('smooth') and not SMQ.get('run'): threading.Thread(target=_smooth_bg, args=(E,), name='DanceSmooth', daemon=True).start()
 
 
 def _seen(E):

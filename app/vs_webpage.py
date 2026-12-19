@@ -1654,7 +1654,7 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
       if(f!=='all')L=L.filter(x=>f==='none'?!x.g:x.g===f);if(q)L=L.filter(x=>x.u.toLowerCase().includes(q.toLowerCase()));
       if(sort==='lv'){const O={};RVGK.forEach((k,i)=>O[k]=i);L.sort((a,b)=>((O[a.g]??99)-(O[b.g]??99))||(b.last.localeCompare(a.last)))}else if(sort==='n')L.sort((a,b)=>b.n-a.n);else L.sort((a,b)=>b.last.localeCompare(a.last));
       let out='',cur=null;L.forEach(x=>{if(sort==='lv'&&x.g!==cur){cur=x.g;const g=RVG[x.g];out+=`<div class="rvLvH" style="--gc:${g?g[2]:'#8a93a3'}">${g?`<b>${g[0]}</b> ${g[1]}`:'<b>－</b> 未分類'} <em>${C[x.g]||0} 位</em></div>`}out+=card(x)});
-      d.innerHTML=`<div class="row" style="gap:6px;margin-bottom:8px"><b style="font-size:17px" class="grow">👥 主播清單 <small class="mu" style="font-size:12px">${people().length} 位</small></b><button class="pill" data-rx>✕</button></div>
+      const SM=ST.sm||{};d.innerHTML=`<div class="row" style="gap:6px;margin-bottom:8px"><b style="font-size:17px" class="grow">👥 主播清單 <small class="mu" style="font-size:12px">${people().length} 位</small></b><button class="pill${SM.left&&!SM.run?' acc':''}" data-rsm${SM.left&&!SM.run?'':' disabled style="opacity:.45"'} title="把精華轉成拖時間軸很順的版本（每 0.4 秒一張完整畫面）">${SM.run?`🎞 轉檔中・還有 ${SM.left} 支`:(SM.left?`🎞 一鍵轉檔（${SM.left} 支）`:'🎞 都是順滑版')}</button><button class="pill" data-rx>✕</button></div>${SM.run&&SM.msg?`<div class="mu" style="font-size:11.5px;margin:-4px 0 6px">${esc(SM.msg)}</div>`:''}
         <div class="row" style="gap:5px;flex-wrap:wrap;margin-bottom:6px"><button class="rvF${f==='all'?' on':''}" data-rf="all">全部</button>${RVGK.map(k=>`<button class="rvF${f===k?' on':''}" data-rf="${k}" style="--gc:${RVG[k][2]}">${k} ${RVG[k][1]} ${C[k]||0}</button>`).join('')}<button class="rvF${f==='none'?' on':''}" data-rf="none">未分類 ${C['']||0}</button></div>
         <div class="row" style="gap:6px;margin-bottom:8px"><input id="rvQ" class="ssearch grow" placeholder="🔍 找主播" value="${esc(q)}" style="min-width:0"><select id="rvSo" class="ssearch" style="width:auto"><option value="lv"${sort==='lv'?' selected':''}>依等級</option><option value="last"${sort==='last'?' selected':''}>最近</option><option value="n"${sort==='n'?' selected':''}>場次多</option></select></div>
         <div class="mu" style="font-size:11.5px;margin-bottom:6px">名字＝檔名裡日期（20260111、2025-10-30 這種）前面那一段，例如「名字_20251130…」「Screenrecorder-2025-10-30…」；真的找不到日期的才放 others。長按卡片＝改等級</div><div class="rvGrid">${out||'<div class="mu">還沒有精華</div>'}</div>`;
@@ -1667,8 +1667,9 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
         <div class="row" style="gap:6px;margin-bottom:6px"><span class="mu grow" style="font-size:12.5px">${x.n} 場・跳舞共 ${sec(x.dl)}・${fmtB(x.z)}</span><button class="pill acc" data-rp="0">▶ 全部連播</button></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px">${R.map((r,i)=>`<div data-rp="${i}" style="cursor:pointer;border:1px solid var(--vline);border-radius:12px;overflow:hidden;background:var(--panel,#161a21);min-width:0"><div style="position:relative;aspect-ratio:9/16;background:#000">${r.sn?'':'<b style="position:absolute;top:6px;left:6px;z-index:2;background:#ff3b5c;color:#fff;font-size:11px;border-radius:8px;padding:1px 6px">沒看過</b>'}<img loading="lazy" decoding="async" alt="" src="${U('/api/dance',{a:'av',p:r.out,v:r.oz||0,big:1})}" onerror="this.remove()" style="width:100%;height:100%;object-fit:cover;display:block"><span style="position:absolute;left:6px;bottom:6px;background:#000a;color:#fff;border-radius:8px;padding:1px 6px;font-size:12px">▶ ${sec(r.dl)}</span>${r.fav||r.like?`<span style="position:absolute;right:6px;top:6px">${r.fav?'⭐':''}${r.like?'👍':''}</span>`:''}</div><div style="padding:6px 7px;font-size:12.5px;line-height:1.35"><b>${esc(r.day||'')}</b><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.n.replace(/\\.[^.]+$/,'').replace(r.who0||u,'').replace(u,'').replace(/^[-_ ]+/,''))}</div><small class="mu">💃 ${r.segs.length} 段・原本 ${sec(r.dur)}・${fmtB(r.oz)}</small></div></div>`).join('')}</div>`;   // V0.8.11 每場一張小卡＋直的縮圖（看當天衣服、樣子）
       d._rows=R};
-    d.onclick=async e=>{const b=e.target.closest('[data-rx],[data-rb],[data-rf],[data-ru],[data-rl],[data-rp]');if(!b)return;const D=b.dataset;
-      if(D.rx!=null)return close();if(D.rb!=null)return BK1?back1():list();
+    d.onclick=async e=>{const b=e.target.closest('[data-rx],[data-rb],[data-rf],[data-ru],[data-rl],[data-rp],[data-rsm]');if(!b)return;const D=b.dataset;
+      if(D.rx!=null)return close();
+      if(D.rsm!=null){const r=await post({a:'smooth_go'});ST.sm=Object.assign(ST.sm||{},{run:true,on:true});return U_?open1(U_):list()}if(D.rb!=null)return BK1?back1():list();
       if(D.rf){f=D.rf;LS.set('rvF',f);return list()}
       if(D.ru!=null){if(d._lp){d._lp=0;return}return open1(D.ru)}
       if(D.rl!=null){await post({a:'lv',who:U_,g:D.rl});ST.lv=ST.lv||{};if(D.rl)ST.lv[U_]=D.rl;else delete ST.lv[U_];return open1(U_)}
@@ -1717,12 +1718,25 @@ async function tDance(){const tb=$('#tb');let T=null,ST=null,sig='';const N=n=>(
       v.addEventListener('ended',()=>{if(v!==A)return;if(loop){v.currentTime=0;v.play().catch(()=>{})}else go(1)})});
     A.dataset.k=L[i].out;load(A,L[i],true);info();setTimeout(pre,800);
     let sx=0,sy=0,st0=0,mode='',moved=false;
+    /* V0.8.57 左右拖＝順順地快轉：時間跟著手走（緩進緩出），拖越快畫面越模糊；放開後像空拍機一樣再滑一下、慢慢停住才接著播 */
+    const PH={on:false,tgt:0,pos:0,v:0,lt:0,hx:[],wasP:false,raf:0,rel:false};
+    const phStep=ts=>{const dt=Math.min(0.05,PH.lt?(ts-PH.lt)/1000:0.016);PH.lt=ts;const dd=A.duration||0;
+      if(PH.rel){PH.tgt+=PH.v*dt;PH.v*=Math.exp(-dt/0.16)}
+      PH.tgt=Math.max(0,Math.min(dd?dd-0.2:0,PH.tgt));const k=1-Math.exp(-dt/0.07),np=PH.pos+(PH.tgt-PH.pos)*k,sp=Math.abs(np-PH.pos)/Math.max(dt,0.001);PH.pos=np;
+      if(Math.abs((A.currentTime||0)-PH.pos)>0.04){try{if(A.fastSeek&&sp>8)A.fastSeek(PH.pos);else A.currentTime=PH.pos}catch(_){}}
+      A.style.filter=sp>1.5?`blur(${Math.min(3.5,sp*0.12).toFixed(2)}px) brightness(1.04)`:'';
+      const del=PH.pos-st0;show(`${del>=0?'⏩':'⏪'} ${del>=0?'+':'−'}${sec(Math.abs(del))}・${sec(PH.pos)}`);
+      if(PH.rel&&Math.abs(PH.v)<0.3&&Math.abs(PH.tgt-PH.pos)<0.03){PH.on=false;PH.rel=false;A.style.filter='';if(!PH.wasP)A.play().catch(()=>{});return}
+      PH.raf=requestAnimationFrame(phStep)};
+    const phStart=()=>{if(PH.on)return;PH.on=true;PH.rel=false;PH.wasP=A.paused;try{A.pause()}catch(_){}PH.pos=PH.tgt=A.currentTime||0;PH.v=0;PH.lt=0;PH.hx=[];cancelAnimationFrame(PH.raf);PH.raf=requestAnimationFrame(phStep)};
     S_.addEventListener('pointerdown',e=>{sx=e.clientX;sy=e.clientY;st0=A.currentTime||0;mode='';moved=false});
+    S_.addEventListener('pointercancel',()=>{if(PH.on&&!PH.rel){PH.v=0;PH.rel=true}mode=''});
     S_.addEventListener('pointermove',e=>{if(e.buttons===0&&e.pointerType==='mouse')return;const dx=e.clientX-sx,dy=e.clientY-sy;
       if(!mode&&Math.hypot(dx,dy)>12)mode=Math.abs(dx)>Math.abs(dy)?'x':'y';
-      if(mode==='x'){moved=true;const dd=A.duration||0;if(dd){const t=Math.max(0,Math.min(dd-0.2,st0+dx/innerWidth*Math.min(120,dd)));A.currentTime=t;show(`${dx>0?'⏩':'⏪'} ${sec(t)}`)}}
+      if(mode==='x'){moved=true;const dd=A.duration||0;if(dd){phStart();PH.tgt=Math.max(0,Math.min(dd-0.2,st0+dx/innerWidth*Math.min(120,dd)));const n_=performance.now();PH.hx.push([n_,PH.tgt]);PH.hx=PH.hx.filter(h=>n_-h[0]<120)}}
       else if(mode==='y'){moved=true;A.style.transition='none';A.style.transform=`translateY(${dy*0.6}px)`}});
-    S_.addEventListener('pointerup',e=>{const dy=e.clientY-sy;if(mode==='y'){A.style.transition='transform .25s';A.style.transform='translateY(0)';if(Math.abs(dy)>70)go(dy<0?1:-1)}
+    S_.addEventListener('pointerup',e=>{const dy=e.clientY-sy;if(mode==='x'&&PH.on){const h=PH.hx;PH.v=h.length>1?(h[h.length-1][1]-h[0][1])/Math.max(0.03,(h[h.length-1][0]-h[0][0])/1000):0;PH.v=Math.max(-90,Math.min(90,PH.v));PH.rel=true;mode='';return}
+      if(mode==='y'){A.style.transition='transform .25s';A.style.transform='translateY(0)';if(Math.abs(dy)>70)go(dy<0?1:-1)}
       else if(!moved){if(A.paused){A.play().catch(()=>{});show('▶')}else{A.pause();show('⏸')}}mode=''});
     $('#fBar',d).onclick=e=>{const r=e.currentTarget.getBoundingClientRect(),dd=A.duration||0;if(dd)A.currentTime=(e.clientX-r.left)/r.width*dd};
     const kb=e=>{if(!document.body.contains(d))return document.removeEventListener('keydown',kb);if(e.key==='ArrowDown')go(1);else if(e.key==='ArrowUp')go(-1);else if(e.key==='ArrowRight')A.currentTime+=5;else if(e.key==='ArrowLeft')A.currentTime-=5;else if(e.key===' '){e.preventDefault();A.paused?A.play():A.pause()}else if(e.key==='Escape')close()};document.addEventListener('keydown',kb);
