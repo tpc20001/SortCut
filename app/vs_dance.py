@@ -1174,7 +1174,7 @@ def helper_api(E, req_json, who, a):
         for k in ('cap', 'dev', 'ver', 'msg', 'spd', 'sys', 'diag'): h[k] = req_json.get(k, h.get(k))
         hsy_add(E, who, req_json.get('sys'))
         h['qn'] = req_json.get('qn', h.get('qn'))
-        if req_json.get('net') is not None: h['net'] = req_json['net']; h['net_t'] = now   # V0.8.34 幫手量到的網路速度（區網／外網自己判斷）
+        if req_json.get('net') is not None: h['net'] = req_json['net']; h['net_t'] = now; h['rtt'] = req_json.get('rtt')   # V0.8.34 幫手量到的網路速度（區網／外網自己判斷）
         if req_json.get('par') is not None: h['par'] = req_json['par']
         h['tune'] = req_json.get('tune') or ''                                   # V0.8.55 幫手智能找甜蜜點到哪
         try:                                                                    # V0.8.35 設定改了（版本、同時算幾支、區網／外網）：記一條分隔線，之後比較「這條以下＝新設定」
@@ -1355,7 +1355,8 @@ NET_FAST = 20                                                                   
 
 def is_direct(E, h):
     if not _cfg(E).get('pxauto', True): return False
-    return float(h.get('net') or 0) >= NET_FAST and time.time() - float(h.get('net_t') or 0) < 1800
+    if time.time() - float(h.get('net_t') or 0) >= 1800: return False
+    return float(h.get('net') or 0) >= NET_FAST or (h.get('rtt') is not None and float(h['rtt']) <= 6)   # V0.8.59 來回 6 毫秒內＝同一個區網（網路忙時量速度會偏低）
 
 
 def all_direct(E):
@@ -1409,7 +1410,7 @@ def _px_bg(E):
 
 def helpers_view():
     now = time.time()
-    return [{'name': k, 'lab': lab(k), 'tune': v.get('tune') or '', 'net': v.get('net'), 'direct': bool(v.get('net') is not None and float(v.get('net') or 0) >= NET_FAST and now - float(v.get('net_t') or 0) < 1800), 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
+    return [{'name': k, 'lab': lab(k), 'tune': v.get('tune') or '', 'net': v.get('net'), 'direct': bool(v.get('net') is not None and now - float(v.get('net_t') or 0) < 1800 and (float(v.get('net') or 0) >= NET_FAST or (v.get('rtt') is not None and float(v['rtt']) <= 6))), 'rtt': v.get('rtt'), 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
              'ver': v.get('ver', ''), 'msg': v.get('msg', ''), 'spd': v.get('spd'), 'sys': v.get('sys'), 'diag': v.get('diag'), 'net': v.get('net')} for k, v in sorted(HL.items())]
 
 
@@ -1474,6 +1475,16 @@ def _probe(E, mb=24):
                 if not b: break
                 n += len(b)
         dt = max(0.05, time.time() - t0); HS['net'] = round(n / dt / 1048576, 1) if n > 1048576 else None
+        # V0.8.59 同時在下載好幾支時，量到的只是「剩下的那一點」→ 誤判外網。改成：也看這台網卡現在總共收多少、來回時間多短
+        rx = float((SY.get('now') or {}).get('rx') or 0)
+        if HS['net'] is not None and rx > HS['net']: HS['net'] = round(rx, 1)
+        R_ = []
+        for _ in range(3):
+            q = urllib.request.Request(h['master'].rstrip('/') + '/api/dhelp?a=probe&mb=0', headers={'X-DH-Key': h['key'], 'X-DH-Who': h['name']})
+            t1 = time.time()
+            with urllib.request.urlopen(q, timeout=20) as r: r.read()
+            R_.append((time.time() - t1) * 1000)
+        HS['rtt'] = round(min(R_), 1)
     except Exception: HS['net'] = None
 
 
@@ -1617,7 +1628,7 @@ def _helper_bg(E):
                 if time.time() - HS.get('net_t', 0) > (600 if float(HS.get('net') or 0) >= NET_FAST else 1800):   # V0.8.34 量跟主電腦的網路速度（區網 10 分鐘一次、外網 30 分鐘一次）
                     _probe(E, 4)
                     if float(HS.get('net') or 0) >= 8: _probe(E, 24)               # 看起來快：再抓大一點量準一點（外網只花 4 MB）
-                hr = _hcall(E, 'hello', {'net': HS.get('net'), 'par': hpar(E), 'smart': _hcfg(E).get('par') == 0, 'tune': ATH.get('msg') if _hcfg(E).get('par') == 0 else '', 'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['amax'] = hr.get('amax') or HS.get('amax'); HS['mleft'] = hr.get('left') or HS.get('mleft')
+                hr = _hcall(E, 'hello', {'net': HS.get('net'), 'rtt': HS.get('rtt'), 'par': hpar(E), 'smart': _hcfg(E).get('par') == 0, 'tune': ATH.get('msg') if _hcfg(E).get('par') == 0 else '', 'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['amax'] = hr.get('amax') or HS.get('amax'); HS['mleft'] = hr.get('left') or HS.get('mleft')
                 t = _hcall(E, 'take')
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
