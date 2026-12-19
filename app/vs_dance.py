@@ -42,8 +42,10 @@ def setup(E, **kw):
     for k in ('upmb', 'dlmb'):
         if kw.get(k) is not None: c[k] = max(0.0, min(1000.0, float(kw[k])))
     if kw.get('lpar') is not None:
-        n_ = max(1, min(5, int(kw['lpar'])))
-        if n_ != int(c.get('lpar') or 1): mark_add(E, f"📍 {lab('')} 這台同時看 {n_} 支（以前 {int(c.get('lpar') or 1)} 支）")   # 記下來，之後比速度
+        n_ = max(0, min(5, int(kw['lpar'])))
+        if n_ == 0: AT.update(t0=0, hist={}, msg='🧠 智能：先用 2 支量 20 分鐘', n=2)
+        nm_ = lambda v: '🧠 智能' if v == 0 else f'{v} 支'
+        if n_ != c.get('lpar', 1): mark_add(E, f"📍 {lab('')} 這台同時看 {nm_(n_)}（以前 {nm_(c.get('lpar', 1))}）")   # 記下來，之後比速度
         c['lpar'] = n_
     if kw.get('amax') is not None: c['amax'] = max(10, min(600, int(kw['amax'])))
     if kw.get('pxcap') is not None: c['pxcap'] = max(0, min(90, int(kw['pxcap'])))
@@ -624,7 +626,18 @@ SPD = S.setdefault('spd', [])                                                 # 
 
 
 def spd_add(dur, z, wall):
-    if wall > 0.5 and float(dur or 0) > 0: SPD.append((float(dur or 0), float(z or 0), float(wall))); del SPD[:-12]
+    if wall > 0.5 and float(dur or 0) > 0: SPD.append((float(dur or 0), float(z or 0), float(wall), time.time())); del SPD[:-40]
+
+
+def _union(iv):
+    """V0.8.53 一堆 [開始, 結束] 合起來實際佔了幾秒（同時看好幾支時重疊的只算一次）."""
+    tot = 0.0; cur = None
+    for a, b in sorted(iv):
+        if cur and a <= cur[1]: cur[1] = max(cur[1], b)
+        else:
+            if cur: tot += cur[1] - cur[0]
+            cur = [a, b]
+    return tot + (cur[1] - cur[0] if cur else 0)
 
 
 def spd_view():
@@ -632,8 +645,13 @@ def spd_view():
     L = [x for x in SPD if x[0] > 0 and x[2] > 0]                               # V0.7.84 只算有算完的；去掉最快、最慢的（卡住、失敗那種），剩下的才是顯示卡真正的速度
     if not L: return None
     if len(L) >= 4: L = sorted(L, key=lambda x: x[0] / x[2])[1:-1]
-    w = sum(x[2] for x in L)
-    return {'x': round(sum(x[0] for x in L) / w, 2), 'mb': round(sum(x[1] for x in L) / w / 1e6, 2), 'n': len(L)}
+    w = sum(x[2] for x in L); x1 = sum(x[0] for x in L) / w
+    T = [x for x in L if len(x) > 3]                                            # V0.8.53 整台的倍速：同時看好幾支時，重疊的時間只算一次（使用者：要看整體的效能，不是一支一支）
+    u = _union([(x[3] - x[2], x[3]) for x in T]) if len(T) >= 2 else 0
+    if u > 0 and u < w * 0.95:
+        xs = sum(x[0] for x in T) / u
+        return {'x': round(xs, 2), 'x1': round(x1, 2), 'par': round(w / u, 1), 'mb': round(sum(x[1] for x in T) / u / 1e6, 2), 'n': len(L)}
+    return {'x': round(x1, 2), 'mb': round(sum(x[1] for x in L) / w / 1e6, 2), 'n': len(L)}
 
 
 def _has_res(E, p):
@@ -830,7 +848,8 @@ def mode_view(E):
         Y = [o for o in HSY if a <= o['t'] < b and ((lab(o.get('w')) == lab(host)) == me)]
         sd = sum(o.get('dur') or 0 for o in X); ss = sum(o.get('scan') or 0 for o in X)
         out.append({'pc': pc, 't': a, 'e': b, 'fixe': bool(x.get('e')), 'live': not x.get('e') and nx is None, 'm': x['m'], 'note': x.get('note', ''), 'h': round(hrs, 2), 'n': len(X), 'fph': round(len(X) / hrs, 1),
-                    'vh': round(sd / 3600, 2), 'vhph': round(sd / 3600 / hrs, 2), 'x': round(sd / ss, 1) if ss else None,
+                    'vh': round(sd / 3600, 2), 'vhph': round(sd / 3600 / hrs, 2), 'x': (lambda u_: round(sd / u_, 1) if u_ else (round(sd / ss, 1) if ss else None))(_union([((o.get('got') or o['fin']) - o['scan'], (o.get('got') or o['fin'])) for o in X if o.get('scan')])),   # V0.8.53 整台倍速（同時看好幾支：重疊的時間只算一次）
+                    'x1': round(sd / ss, 1) if ss else None,
                     'gb': round(sum(o.get('pz') or o.get('z') or 0 for o in G) / 1e9, 2), 'give': len(G), 'dl': _avg([o.get('dl') for o in X]), 'scan': _avg([o.get('scan') for o in X]),
                     'px': len(P), 'pxs': _avg([(o['px1'] - o['px0']) for o in P if o.get('px0')]),
                     'gpu': _avg([o.get('gpu') for o in Y]), 'gt': _avg([o.get('gt') for o in Y]), 'gtmax': max([o['gt'] for o in Y if o.get('gt') is not None] or [None] if Y else [None]),
@@ -1010,7 +1029,36 @@ class _JW(dict):
     def get(self, k, d=None): return S['job']['stop'] if k == 'stop' else dict.get(self, k, d)
 
 
-def lpar(E): n = max(1, min(5, int(_cfg(E).get('lpar') or 1))); S['lpar'] = n; return n
+def lpar(E):
+    v = _cfg(E).get('lpar')
+    n = int(AT.get('n') or 2) if v == 0 else max(1, min(5, int(v or 1)))       # 0＝🧠 智能：自己試幾支最快
+    S['lpar'] = n; return n
+
+
+AT = S.setdefault('at', {'n': 2, 't0': 0, 'hist': {}, 'msg': '', 'tx': 0})
+FD = S.setdefault('fd', [])                                                      # 本機看完的：(時間, 影片秒數)
+
+
+def _autotune(E):
+    """V0.8.53 智能同時看幾支：每 20 分鐘量一次「整台每秒看幾秒影片」；CPU、顯示卡還有空就加一支試試，
+    加了沒變快（或 CPU 快滿）就退回；差不多快就選少的（比較不熱、不搶）。每 3 小時重新試一次."""
+    if _cfg(E).get('lpar') != 0: return
+    now = time.time()
+    if not AT['t0']: AT['t0'] = now; AT['tx'] = now; return
+    if now - AT['tx'] > 3 * 3600: AT['hist'] = {}; AT['tx'] = now
+    win = now - AT['t0']; done = [d for t, d in FD if t >= AT['t0']]
+    if win < 1200 or (len(done) < 3 and win < 3600): return
+    rate = sum(done) / win; n = int(AT['n']); H = AT['hist']
+    H[n] = round(rate if n not in H else (H[n] + rate) / 2, 3)
+    X = SY.get('now') or {}; cpu = float(X.get('cpu') or 0); gpu = float(X.get('gpu') or 0)
+    up, dn = H.get(n + 1), H.get(n - 1)
+    if n > 1 and dn is not None and dn >= H[n] * 0.97: nn = n - 1; why = f'{n - 1} 支差不多一樣快，用少的'
+    elif n < 5 and up is None and cpu < 88: nn = n + 1; why = f'CPU {round(cpu)}%・顯示卡 {round(gpu)}% 還有空，試 {n + 1} 支'
+    elif n < 5 and up is not None and up > H[n] * 1.05 and cpu < 92: nn = n + 1; why = f'{n + 1} 支比較快'
+    else: nn = n; why = f'{n} 支最快'
+    if cpu >= 95 and nn >= n and n > 1: nn = n - 1; why = f'CPU {round(cpu)}% 快滿了，少一支'
+    AT.update(n=nn, t0=now, msg=f"🧠 智能：{why}（量到：" + '、'.join(f'{k} 支 {v}×' for k, v in sorted(H.items())) + '）')
+    if nn != n: mark_add(E, f"📍 {lab('')} 智能調整：同時看 {n} → {nn} 支（{why}）")
 
 
 def lpar_n(): return int(S.get('lpar') or 1)
@@ -1048,6 +1096,7 @@ def _job_bg(E):
                         if not J['stop']: R = _salvage(E, p, Jw, R)              # V0.7.78 後半段壞掉：只看前面好的那段
                     if J['stop']: release(p); break
                     Jw['cur'] = ''; finish(E, p, R, Jw); J['done'] += 1
+                    if R.get('dur') and not R.get('_err'): FD.append((time.time(), float(R['dur']))); del FD[:-2000]
             finally: W_.pop(i, None)
         T_ = [threading.Thread(target=one, args=(i,), name=f'DanceLocal{i}', daemon=True) for i in range(5)]
         for t_ in T_: t_.start(); time.sleep(0.3)
@@ -1055,6 +1104,8 @@ def _job_bg(E):
             L_ = [w for w in list(W_.values()) if isinstance(w, _JW) and w.get('cur')]
             J['cur'] = '、'.join(w['cur'] for w in L_); J['pct'] = round(sum(w.get('pct', 0) for w in L_) / len(L_)) if L_ else 0
             J['paused'] = bool(L_) and all(w.get('paused') for w in L_); J['n'] = len(L_)
+            try: _autotune(E)
+            except Exception: pass
             J['ws'] = [{'cur': w.get('cur'), 'pct': round(float(w.get('pct') or 0)), 'msg': str(w.get('msg') or '')[:80], 'paused': bool(w.get('paused'))} for w in L_] if len(L_) > 1 else []   # V0.8.52 每支一行
             if L_ and not J['msg'].startswith('本機不算'): J['msg'] = (L_[0].get('msg') or '') + (f'（同時 {len(L_)} 支）' if len(L_) > 1 else '')
             time.sleep(1)
@@ -1793,7 +1844,7 @@ def state(E):
     return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': LV, 'opn': _opened(E), 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused', 'ws')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
-            'active': active_view(), 'me': lab(''), 'ph': per_hour(), 'phz': per_hour_gb(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E), 'sb': sb_view(E),
+            'active': active_view(), 'me': lab(''), 'at': {'n': AT.get('n'), 'msg': AT.get('msg')} if c.get('lpar') == 0 else None, 'ph': per_hour(), 'phz': per_hour_gb(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E), 'sb': sb_view(E),
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
 
