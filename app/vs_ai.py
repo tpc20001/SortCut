@@ -1009,7 +1009,7 @@ def start_auto(E):
     def yld():                                                                  # 讓路：轉檔中 → 建索引、找臉先等（轉完自己接著做）
         last = ''
         while True:
-            time.sleep(10); e = G.get('auto_E'); w = G.get('w')
+            time.sleep(3); e = G.get('auto_E'); w = G.get('w')
             try:
                 if not e or not w or not w.alive(): continue
                 busy = (G['ev'].get('index') or {}).get('run') or (G['ev'].get('faces') or {}).get('run')
@@ -1019,6 +1019,12 @@ def start_auto(E):
                     if D_:
                         try: why = D_.brain_should_pause()
                         except Exception: why = ''
+                        if busy and not why:                                    # V0.8.63 顯示卡分數：0＝先停；比最高分低＝每 30 秒只跑分數比例那段
+                            try:
+                                r_ = D_.gw_ratio(e, 'brain')
+                                if r_ <= 0: why = '顯示卡分數 0：先停'
+                                elif r_ < 0.999 and (time.time() % 30) / 30 >= r_: why = f'照顯示卡分數讓一下（{round(r_ * 100)}%）'
+                            except Exception: pass
                 if why != last: last = why; w.call('pause', timeout=10, why=why)
             except Exception: pass
     G['auto_t'] = threading.Thread(target=loop, name='AiAuto', daemon=True); G['auto_t'].start()

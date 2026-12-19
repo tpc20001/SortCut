@@ -384,9 +384,55 @@ def _brain():
     return None
 
 
+GWK = ('dance', 'brain', 'smooth', 'px')
+GWN = {'dance': '💃 跳舞精華', 'brain': '🧠 AI 大腦', 'smooth': '🎞 轉順滑版', 'px': '🔵 轉 480p'}
+GWD = {'dance': 5, 'brain': 3, 'smooth': 1, 'px': 1}
+
+
+def gw(E):
+    """V0.8.63 顯示卡分數（使用者定）：正在用顯示卡的幾件事各給 0～10 分；分數最高的全速，其他照分數比例放慢；
+    0＝先停（到設定的時間後自己變回 1 分）。使用者設過分數之後就照分數，不再用「跳舞／AI 大腦一邊一件輪流」."""
+    c = _cfg(E); W = dict(GWD); W.update({k: int(v) for k, v in (c.get('gw') or {}).items() if k in GWD}); Z = dict(c.get('gz') or {}); ch = False
+    for k, u in list(Z.items()):
+        if time.time() < float(u): W[k] = 0
+        else:
+            Z.pop(k); ch = True
+            if W.get(k, 0) <= 0: W[k] = 1; G_ = dict(c.get('gw') or {}); G_[k] = 1; c['gw'] = G_
+    if ch: c['gz'] = Z; E.cfg.set('dance', c)
+    S['gwon'] = bool(c.get('gw')); S['gwc'] = (time.time(), W, Z)
+    return W
+
+
+def gw_active():
+    A = set()
+    if S['job'].get('run') or HS.get('scs'): A.add('dance')
+    if _brain(): A.add('brain')
+    if SMQ.get('run'): A.add('smooth')
+    if PXJ: A.add('px')
+    return A
+
+
+def gw_ratio(E, k):
+    c_ = S.get('gwc')
+    W = c_[1] if c_ and time.time() - c_[0] < 3 else gw(E)
+    if W.get(k, 1) <= 0: return 0.0
+    if not S.get('gwon'): return 1.0                                            # 還沒設過分數：照舊（輪流）
+    m = max([W.get(x, 1) for x in gw_active() | {k}] or [1])
+    return W.get(k, 1) / m if m > 0 else 1.0
+
+
+def gw_set(E, k, v, hours=None):
+    c = _cfg(E); G_ = dict(c.get('gw') or GWD); Z = dict(c.get('gz') or {})
+    v = max(0, min(10, int(v))); G_[k] = v
+    if v == 0: Z[k] = time.time() + max(0.25, min(72, float(hours or 1))) * 3600
+    else: Z.pop(k, None)
+    c['gw'] = G_; c['gz'] = Z; E.cfg.set('dance', c); gw(E)
+    return {'ok': True, 'message': f"{GWN.get(k, k)}：{v} 分" + (f"（先停 {hours} 小時，之後自己變回 1 分）" if v == 0 else '')}
+
+
 def turn_wait_dance(J=None):
     """跳舞精華要開始看下一支之前：AI 大腦也在忙、而且輪到它 → 等它那一段做完."""
-    while TURN['who'] == 'ai' and _brain() and time.time() < TURN['until']:
+    while not S.get('gwon') and TURN['who'] == 'ai' and _brain() and time.time() < TURN['until']:
         TURN['wait'] = True
         if J is not None:
             try: J['msg'] = '⏳ 輪到 🧠 AI 大腦用顯示卡，等一下就換回來'
@@ -416,7 +462,7 @@ def turn_after_dance(sec):
 def brain_should_pause():
     """給 vs_ai 讓路用：跳舞精華正在看、而且輪到跳舞 → 回傳原因（AI 大腦先停在這張）."""
     busy = S['job'].get('run') or bool(HS.get('scs'))
-    if not busy: return ''
+    if not busy or S.get('gwon'): return ''                                     # V0.8.63 設過分數＝照分數（vs_ai 那邊看 gw_ratio）
     if brain_prio() or (TURN['who'] == 'ai' and time.time() < TURN['until']): return ''
     if TURN['who'] == 'ai': TURN['who'] = 'dance'
     return '輪到 💃 跳舞精華用顯示卡（一邊一件）'
@@ -447,6 +493,10 @@ def gpu_work(E):
     except Exception: pass
     tl = SBS.get('tl') or {}
     if tl.get('want') and time.time() - float(tl.get('t') or 0) <= 60: W.append({'k': '🟣 TikLive', 'on': 'GPU／CPU', 'state': '、'.join(tl.get('kinds') or []) or '忙', 'share': tl.get('use')})
+    W_ = gw(E); Z_ = (S.get('gwc') or (0, {}, {}))[2]
+    for w in W:
+        k = w.get('c')
+        if k in GWK: w['gw'] = W_.get(k, 1); w['gz'] = Z_.get(k)
     both = bool(_brain()) and (J.get('run') or HS.get('run'))
     if brain_prio(): tn = f"🧠 AI 大腦插隊中（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘，跳舞先暫停）"
     else: tn = ('輪流：現在輪到 ' + (f"🧠 AI 大腦（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘換回跳舞）" if TURN['who'] == 'ai' and time.time() < TURN['until'] else '💃 跳舞精華（這支看完換 AI 大腦）')) if both else \
@@ -561,8 +611,9 @@ def _scan(E, p, J):
     try:
         while pr.poll() is None:
             cap = ai_cap(E)
-            ph = (time.time() - t0) % per; pause = cap < 100 and ph >= per * cap / 100.0
-            bz_ = brain_prio() or (TURN['who'] == 'ai' and time.time() < TURN['until'] and bool(_brain()))   # V0.8.49 插隊／V0.8.51 輪到 AI 大腦：跳舞這支先停在這裡
+            f_ = min(1.0, cap / 100.0) * gw_ratio(E, 'dance')                      # V0.8.63 顯示卡分數：比最高分少的照比例放慢；0 分＝停
+            ph = (time.time() - t0) % per; pause = f_ < 0.999 and ph >= per * f_
+            bz_ = brain_prio() or (not S.get('gwon') and TURN['who'] == 'ai' and time.time() < TURN['until'] and bool(_brain()))   # V0.8.49 插隊／V0.8.51 輪到 AI 大腦：跳舞這支先停在這裡
             if bz_: pause = True
             tb_ = time.time()
             if bz_ and J.get('_bt'): J['_pz'] = J.get('_pz', 0) + (tb_ - J['_bt'])   # 停給 AI 大腦的時間（算速度時扣掉）
@@ -1407,7 +1458,9 @@ def _px_bg(E):
             if all_direct(E):                                                   # V0.8.34 幫手都在同一個區網（網路夠快）：直接傳原檔，3060 不用轉
                 PXS['msg'] = '🌐 幫手都在同一個區網：直接傳原檔，不用轉 480p'; time.sleep(10); continue
             PXS['msg'] = ''
-            n = max(1, min(6, int(_cfg(E).get('pxn') or 3)))                   # V0.7.83 同時轉幾支（像格式工廠一次轉好幾個；顯示卡一次可以壓好幾支）
+            r_ = gw_ratio(E, 'px')
+            if r_ <= 0: PXS['msg'] = '⏸ 顯示卡分數 0：先不轉'; time.sleep(15); continue
+            n = max(1, min(6, int(_cfg(E).get('pxn') or 3))); n = max(1, round(n * r_))   # V0.7.83 同時轉幾支；V0.8.63 照分數比例少轉幾支
             if len(PXJ) >= n or ready + len(PXJ) >= hi: time.sleep(2); continue
             p = claim(E, RSV)
             if not p: time.sleep(30); continue
@@ -1984,8 +2037,10 @@ def _smooth_bg(E):
         while _cfg(E).get('smooth') and not SMQ.get('stop'):
             L = smooth_left(E)
             if not L: SMQ.update(cur='', msg=f"都轉好了（這次 {SMQ['done']} 支）"); break
+            if gw_ratio(E, 'smooth') <= 0: SMQ['msg'] = '⏸ 顯示卡分數 0：先停'; time.sleep(20); continue
             r = L[0]; SMQ['cur'] = r['n']; SMQ['left'] = len(L); SMQ['msg'] = f"轉順滑版：{os.path.basename(r['out'])}（還有 {len(L)} 支）"
-            ok = _smooth_file(E, r['out'])
+            t_ = time.time(); ok = _smooth_file(E, r['out']); r_ = gw_ratio(E, 'smooth')
+            if 0 < r_ < 1: SMQ['msg'] = f'⏳ 分數比較低，休息一下（{round(r_ * 100)}%）'; time.sleep(min(900, (time.time() - t_) * (1 / r_ - 1)))
             if ok: _edit_res(E, r['p'], lambda R: R.__setitem__('_sm', 1)); SMQ['done'] += 1
             else:
                 SMQ['err'] += 1; _edit_res(E, r['p'], lambda R: R.__setitem__('_sm', -1))   # 轉不了：先跳過，不要卡在同一支

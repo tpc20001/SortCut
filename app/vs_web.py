@@ -1171,6 +1171,8 @@ class WebServer:
             if d.get('mf_lag'): E.cfg.set('mf_lag_ms', max(150, min(3000, int(d['mf_lag']))))
         if a == 'boot_go': E.boot_go = True; return jresp({'ok': True, 'ctl': E.bg_view(), 'message': '▶ 背景工作現在開始'})   # V0.8.25 開程式先等 2 分鐘：現在就開始
         if a == 'boot_pause': E.boot_go = True; E.bg_all(True); return jresp({'ok': True, 'ctl': E.bg_view(), 'message': '⏸ 背景工作全部先暫停（後台按「全部繼續」恢復）'})
+        if a == 'gw':                                                            # V0.8.63 顯示卡分數（0～10；0＝先停幾小時）
+            import vs_dance as DN; r_ = DN.gw_set(E, str(d.get('k') or ''), int(d.get('v') or 0), d.get('h')); r_['ctl'] = E.bg_view(); return jresp(r_)
         if a == 'brain_first':                                                   # V0.8.49 🧠 AI 大腦插隊（跳舞先暫停）
             import vs_dance as DN, vs_ai as A_; r_ = DN.brain_first(int(d.get('k') or 30))
             try:                                                                 # AI 大腦現在沒在做：順便把影片索引接著做（做過的會跳過）
