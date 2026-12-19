@@ -432,6 +432,8 @@ def gpu_work(E):
         W.append({'c': 'helper', 'k': '🤝 幫主電腦算跳舞', 'on': 'GPU', 'pct': (HS.get('sc') or {}).get('pct', 0), 'n': (HS.get('sc') or {}).get('n', 0), 'left': HS.get('wait', 0), 'share': ai_cap(E), 'state': '算中' if (HS.get('sc') or {}).get('on') else '等影片'})
     if PXJ or PX: W.append({'c': 'px', 'k': '🔵 轉 480p 給幫手', 'on': 'GPU 編碼／解碼', 'pct': round(sum(x.get('pct', 0) for x in PXJ.values()) / len(PXJ)) if PXJ else 0, 'n': len(PXJ), 'left': len(PX), 'state': f'同時 {len(PXJ)} 支' if PXJ else '轉夠了，等幫手拿'})
     B = _brain()
+    if SMQ.get('run'): W.append({'c': 'smooth', 'k': '🎞 精華轉順滑版', 'on': 'GPU 編碼', 'pct': round(SMQ.get('done', 0) * 100 / max(1, SMQ.get('done', 0) + SMQ.get('left', 0))), 'left': SMQ.get('left', 0),   # V0.8.62
+                                 'state': f"轉好 {SMQ.get('done', 0)} 支" + (f"・跳過 {SMQ['err']} 支" if SMQ.get('err') else '') + (f"・現在：{SMQ.get('cur')}" if SMQ.get('cur') else '')})
     if B: W.append({'c': 'brain', 'k': '🧠 AI 大腦 ' + ('建索引' if B['k'] == 'index' else '找臉'), 'on': 'GPU', 'pct': round(B['done'] * 100 / B['total']) if B['total'] else 0, 'left': max(0, B['total'] - B['done']), 'state': ('⏸ ' + B['hold']) if B.get('hold') else ((B.get('msg') or '')[:60] or '算中')})
     else:                                                                       # V0.8.47 沒在建也寫出來（以前整行不見，看不出 AI 大腦在等什麼）
         AG = getattr(sys, '_vs_aiG', None) or {}; ix = {}
@@ -1982,7 +1984,7 @@ def _smooth_bg(E):
         while _cfg(E).get('smooth') and not SMQ.get('stop'):
             L = smooth_left(E)
             if not L: SMQ.update(cur='', msg=f"都轉好了（這次 {SMQ['done']} 支）"); break
-            r = L[0]; SMQ['cur'] = r['n']; SMQ['msg'] = f"轉順滑版：{os.path.basename(r['out'])}（還有 {len(L)} 支）"
+            r = L[0]; SMQ['cur'] = r['n']; SMQ['left'] = len(L); SMQ['msg'] = f"轉順滑版：{os.path.basename(r['out'])}（還有 {len(L)} 支）"
             ok = _smooth_file(E, r['out'])
             if ok: _edit_res(E, r['p'], lambda R: R.__setitem__('_sm', 1)); SMQ['done'] += 1
             else:
@@ -1998,7 +2000,7 @@ def smooth_go(E):
 
 
 def smooth_kick(E):
-    if _cfg(E).get('smooth') and not SMQ.get('run'): threading.Thread(target=_smooth_bg, args=(E,), name='DanceSmooth', daemon=True).start()
+    if _cfg(E).get('smooth') and not SMQ.get('run') and not SMQ.get('stop'): threading.Thread(target=_smooth_bg, args=(E,), name='DanceSmooth', daemon=True).start()
 
 
 def _seen(E):
@@ -2139,8 +2141,9 @@ def work_ctl(E, c, a='stop'):
     if c in ('brain', 'all'):
         try: A.index_stop(E); A.faces_stop(E)
         except Exception: pass
+    if c in ('smooth', 'all'): SMQ['stop'] = True                                 # V0.8.62 轉順滑版先停（主播清單按「一鍵轉檔」再接著轉）
     if c in ('conv', 'thumb'): E.bg_set_pause(c, True, '後台')
     if c == 'all': E.bg_all(True)
     return {'ok': True, 'message': {'dance': '💃 跳舞精華停了（要再開：跳舞頁按開始）', 'helper': '🤝 這台先不當幫手了（幫手小視窗按「開始幫忙」恢復）',
-                                    'px': '🔵 不再轉 480p 給幫手（跳舞頁效能那條拉回來就恢復）', 'brain': '🧠 AI 大腦停了', 'conv': '轉檔暫停', 'thumb': '預覽圖暫停',
+                                    'px': '🔵 不再轉 480p 給幫手（跳舞頁效能那條拉回來就恢復）', 'brain': '🧠 AI 大腦停了', 'smooth': '🎞 轉順滑版先停（主播清單按「一鍵轉檔」接著轉）', 'conv': '轉檔暫停', 'thumb': '預覽圖暫停',
                                     'all': '⏸ 全部停了：背景工作暫停、跳舞停、AI 大腦停、不當幫手、不轉 480p'}.get(c, '好')}
