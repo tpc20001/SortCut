@@ -1710,10 +1710,11 @@ def _summary(rp):
     try: mt = rp.stat().st_mtime
     except Exception: return None
     c = _RC.get(str(rp))
-    if c and c[0] == mt: return c[1]
+    if c and c[0] == mt and '_t' in c[1]: return c[1]
     try: R = json.loads(rp.read_text(encoding='utf-8'))
     except Exception: return None
     sm = {k: R.get(k) for k in ('_segs', '_out', '_err', '_cut_err', 'dur', '_by', '_like', '_fav', '_part', '_fix')}
+    sm['_t'] = R.get('_t') or mt                                                 # V0.8.54 做好的時間（主播清單紅色數字要用；以前漏掉 → 數字永遠是 0）
     _RC[str(rp)] = (mt, sm); return sm
 
 
