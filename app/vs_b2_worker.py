@@ -6,7 +6,8 @@
 
 溝通：stdin 一行一個 JSON 要求 {op, id, ...}；stdout 一行一個 JSON 回覆 {id, ok, ...}，或事件 {ev, ...}。
 """
-import sys, os, json, time, threading, sqlite3, traceback, argparse
+import sys, os, io, json, time, threading, sqlite3, traceback, argparse
+NOWIN = 0x08000000 if os.name == "nt" else 0; LOWPRI = 0x00004000 if os.name == "nt" else 0   # 不開黑窗、低優先（讓主程式順）
 from concurrent.futures import ThreadPoolExecutor
 
 API = 1                                                                          # 主程式看這個決定要不要換新工人
@@ -166,6 +167,78 @@ class Worker:
             self.db.commit(); st['gone'] += len(gone)
 
     def op_scan_stop(self, r): self.stop_scan = True; return {}
+
+    # ---------------------------------------------------------- 第 4 步：影片抽畫面
+    def vdur(self, fp, ffprobe):
+        import subprocess
+        try:
+            o = subprocess.run([ffprobe, '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', fp], capture_output=True, timeout=60, creationflags=NOWIN)
+            return float((o.stdout or b'0').decode('ascii', 'ignore').strip().splitlines()[0] or 0)
+        except Exception: return 0.0
+
+    @staticmethod
+    def vstep(dur):
+        """間隔：2 分鐘內每 2 秒、其他每 3 秒；一支最多 2000 張（超過就拉大間隔）."""
+        st = 2.0 if dur <= 120 else 3.0
+        if dur / st > 2000: st = dur / 2000.0
+        return st
+
+    def vframes(self, fp, ff, ffprobe, stop=None, dog=60, still=3.0, still_gap=15.0):
+        """一支影片 → [(秒數, JPEG bytes)]。看門狗 dog 秒沒新畫面就殺掉、丟出 TimeoutError；完全抽不到畫面丟出 ValueError."""
+        import subprocess
+        dur = self.vdur(fp, ffprobe); stp = self.vstep(dur or 600)
+        cmd = [ff, '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', fp, '-an', '-sn', '-vf', f'fps=1/{stp:.3f},scale=384:-2', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '5', '-']
+        P = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN | LOWPRI)
+        box = {'t': time.time(), 'kill': ''}
+
+        def watch():
+            while P.poll() is None:
+                if stop and stop(): box['kill'] = 'stop'
+                elif time.time() - box['t'] > dog: box['kill'] = 'dog'
+                if box['kill']:
+                    try: P.kill()
+                    except Exception: pass
+                    return
+                time.sleep(0.5)
+        threading.Thread(target=watch, daemon=True).start()
+        err = []
+        threading.Thread(target=lambda: err.append(P.stderr.read()[-600:]), daemon=True).start()
+        out_ = []; buf = b''; k = 0; prev = None; prev_t = -1e9
+        while True:
+            ch = P.stdout.read(65536)
+            if not ch: break
+            buf += ch
+            while True:                                                          # JPEG：FFD8 開頭、FFD9 結尾（mjpeg 不會在中間出現 FFD9）
+                a_ = buf.find(b'\xff\xd8')
+                if a_ < 0: buf = b''; break
+                b_ = buf.find(b'\xff\xd9', a_ + 2)
+                if b_ < 0: buf = buf[a_:]; break
+                jpg = buf[a_:b_ + 2]; buf = buf[b_ + 2:]; ts = round(k * stp, 2); k += 1; box['t'] = time.time()
+                sig = self.tiny(jpg)
+                if prev is not None and sig is not None and ts - prev_t < still_gap and self.diff(sig, prev) < still: continue   # 幾乎沒變、又離上一張很近：跳過
+                out_.append((ts, jpg)); prev = sig; prev_t = ts
+        P.wait()
+        if box['kill'] == 'dog': raise TimeoutError(f'{dog} 秒沒有新畫面')
+        if box['kill'] == 'stop': raise InterruptedError('停了')
+        if not out_: raise ValueError(('抽不到畫面：' + (err[0].decode('utf-8', 'replace').strip() if err else ''))[:200])
+        return out_, dur, stp
+
+    def tiny(self, jpg):
+        """16×16 灰階（比較畫面有沒有變）."""
+        if Image is None: return None
+        try:
+            im = Image.open(io.BytesIO(jpg)); im.draft('L', (32, 32)); return im.convert('L').resize((16, 16)).tobytes()
+        except Exception: return None
+
+    @staticmethod
+    def diff(a, b): return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+    def op_vtest(self, r):
+        """測試用：抽一支影片的畫面，只回報張數（不寫庫）."""
+        try:
+            F, dur, stp = self.vframes(r['path'], r['ff'], r['ffprobe'], dog=int(r.get('dog') or 60))
+            return {'n': len(F), 'dur': dur, 'step': stp, 'ts': [f[0] for f in F[:50]]}
+        except Exception as ex: return {'ok': False, 'message': f'{type(ex).__name__}: {ex}'[:300]}
 
     # ---------------------------------------------------------- 第 3 步：照片（向 1.0 借模型和讀圖，資料寫自己的庫）
     def v1(self):

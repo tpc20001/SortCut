@@ -180,3 +180,12 @@ def photos(E, model=None, only=None):
     if not m: return {'ok': False, 'message': '還沒有可用的模型（先到 AI 大腦 1.0 的模型那裡下載一個）'}
     import vs_ai
     return worker(E).call('photos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, roots=[only] if only else [r['path'] for r in roots(E) if r.get('photo')])
+
+
+# ------------------------------------------------------------------ 第 4 步：影片抽畫面（ffmpeg 用主程式找到的那一份）
+def ffs(E):
+    return str(getattr(E, 'ff', '') or 'ffmpeg'), str(getattr(E, 'ffprobe', '') or 'ffprobe')
+
+
+def vtest(E, path):
+    ff, fp = ffs(E); return worker(E).call('vtest', timeout=900, path=str(path), ff=ff, ffprobe=fp)
