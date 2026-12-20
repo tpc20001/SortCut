@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.8.78'
+APP_VERSION = '0.8.79'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -9720,7 +9720,7 @@ class Main(QMainWindow):
             self.stack.setCurrentIndex(25)
             if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
             if self._cover_ready: ENG.cfg.set('last_page', int(i))
-            try: self.ptitle.setText('🧠 AI 找照片')
+            try: self.ptitle.setText('🧠 AI 大腦 1.0（舊）・上面橘色按鈕打開 2.0')
             except Exception: pass
             if hasattr(self.aip, 'refresh'): self.aip.refresh(True)
             return

@@ -22,7 +22,11 @@ class AiPage(QWidget):
     def __init__(self, win, eng):
         super().__init__(); self.win = win; self.E = eng; self.res = {}; self.busy = False; self.lastq = ''
         v = QVBoxLayout(self); v.setContentsMargins(10, 10, 10, 10)
-        t = QLabel('🧠 AI 找照片'); t.setStyleSheet('font-size:20px;font-weight:700;color:#ff7eb6'); v.addWidget(t)
+        b2 = QFrame(); b2.setObjectName('b2ban'); b2.setStyleSheet('QFrame#b2ban{border:1px solid #ff9f43;border-radius:10px;background:rgba(255,159,67,.10)}'); hb = QHBoxLayout(b2); hb.setContentsMargins(10, 6, 10, 6)   # V0.8.79 🧠 AI 大腦 2.0 入口
+        lb = QLabel('<b style="color:#ff9f43">🧠 AI 大腦 2.0</b>　照片＋影片一起找（新版，跟手機同一個畫面）'); lb.setTextFormat(Qt.RichText); hb.addWidget(lb, 1)
+        bo = QPushButton('🧠 打開 AI 大腦 2.0'); bo.setStyleSheet('QPushButton{background:#ff9f43;color:#111;font-weight:700;border-radius:8px;padding:6px 12px}'); hb.addWidget(bo)
+        bo.clicked.connect(self._open_b2); v.addWidget(b2)
+        t = QLabel('🧠 AI 大腦 1.0（舊）'); t.setStyleSheet('font-size:20px;font-weight:700;color:#ff7eb6'); v.addWidget(t)
         n = QLabel('打字就找照片：「聖誕節」「狗狗」「海邊」「生日蛋糕」；或拿一張照片「找像這張的」。找到的勾一勾，一次複製／搬到一個資料夾（走 🚛 穩定搬檔）。'
                    '<br><span style="color:#8a96a8">全部在你自己的電腦上跑（顯示卡 DirectML），照片不會上傳。</span>')
         n.setWordWrap(True); n.setTextFormat(Qt.RichText); v.addWidget(n)
@@ -109,6 +113,13 @@ class AiPage(QWidget):
         self.refresh(force=True)
 
     # ------------------------------------------------------------ 背景
+
+    def _open_b2(self):
+        """V0.8.79 電腦版打開 AI 大腦 2.0：用瀏覽器開本機的手機網頁（跟手機一模一樣；第一次要輸入 PIN）."""
+        try:
+            if not self.E.cfg.get('web_on'): QMessageBox.information(self, 'AI 大腦 2.0', '要先在「設定 → 手機網頁」打開「開啟手機網頁」，2.0 的畫面在那裡。'); return
+            QDesktopServices.openUrl(QUrl(f"http://127.0.0.1:{int(self.E.cfg.get('web_port') or 8461)}/#tool/b2"))
+        except Exception as ex: QMessageBox.warning(self, 'AI 大腦 2.0', f'打不開：{ex}')
     def _bg(self, tag, fn, *a, **k):
         if self.busy and tag in ('search', 'bench'): return
         if tag in ('search', 'bench'): self.busy = True

@@ -153,11 +153,11 @@ const dzE=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;',
 const dzN=n=>Math.round(+n||0).toLocaleString();
 const dzB=b=>{b=+b||0;if(!b)return '0';if(b>=1e12)return (b/1e12).toFixed(2)+' TB';if(b>=1e9)return (b/1e9).toFixed(1)+' GB';if(b>=1e6)return (b/1e6).toFixed(0)+' MB';return (b/1e3).toFixed(0)+' KB'};
 const dzP=(a,b)=>b?Math.round(a*1000/b)/10:0;
-const MSW=[['vs','🎬','VideoSift','10 秒剪輯、分級'],['fc','🎞','MP4','影片 16 格快速分類（所有影片格式）'],['jpg','🖼','JPG','圖片快速分類（所有圖片格式）'],['h265','🗜','H265','SSIM 轉檔瘦身'],['ai','🧠','AI','AI 找照片：打字找照片、人臉、以圖搜圖']];
-function mswHTML(m){return `<div class="msw" id="msw" data-m="${m}" role="tablist" aria-label="切換"><i class="msw-k"></i>${MSW.map(([k,ic,n,s])=>`<button type="button" role="tab" data-m="${k}" class="${k===m?'on':''}" title="${n}：${s}"><b>${ic}</b><span>${n}</span></button>`).join('')}</div>`}
+const MSW=[['vs','🎬','VideoSift','10 秒剪輯、分級'],['fc','🎞','MP4','影片 16 格快速分類（所有影片格式）'],['jpg','🖼','JPG','圖片快速分類（所有圖片格式）'],['h265','🗜','H265','SSIM 轉檔瘦身'],['ai','🧠','AI','AI 大腦 2.0：打字找照片和影片（舊版 1.0 在「工具」裡）']];
+function mswHTML(m){return `<div class="msw" id="msw" data-m="${m}" role="tablist" aria-label="切換"><i class="msw-k"></i>${MSW.map(([k,ic,n,s])=>`<button type="button" role="tab" data-m="${k}" class="${k===m?'on':''}" title="${n}：${s}"><b${k==='ai'?' style="filter:hue-rotate(38deg) saturate(1.8) brightness(1.05)"':''}>${ic}</b><span>${n}</span></button>`).join('')}</div>`}
 function mswTo(k){try{localStorage.setItem('vs_mode',JSON.stringify(k))}catch(e){}
   const w=document.getElementById('msw');if(w){w.dataset.m=k;w.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.m===k))}
-  setTimeout(()=>{if(k==='ai'){if(location.pathname.startsWith('/fc/'))location.href='/#tool/ai';else location.hash='tool/ai';return}if(k==='fc'||k==='jpg'){const t_=k==='jpg'?'jpg':'home';if(!location.pathname.startsWith('/fc/'))location.href='/fc/?go='+t_;else if(typeof go==='function')go(t_)}else{const h=k==='h265'?'dh':'dvs';if(location.pathname.startsWith('/fc/'))location.href='/#'+h;else location.hash=h}},170)}
+  setTimeout(()=>{if(k==='ai'){if(location.pathname.startsWith('/fc/'))location.href='/#tool/b2';else location.hash='tool/b2';return}if(k==='fc'||k==='jpg'){const t_=k==='jpg'?'jpg':'home';if(!location.pathname.startsWith('/fc/'))location.href='/fc/?go='+t_;else if(typeof go==='function')go(t_)}else{const h=k==='h265'?'dh':'dvs';if(location.pathname.startsWith('/fc/'))location.href='/#'+h;else location.hash=h}},170)}
 document.addEventListener('click',e=>{const b=e.target.closest('#msw button[data-m]');if(b){e.preventDefault();mswTo(b.dataset.m)}});
 // 甜甜圈：segs=[[名稱,數字,顏色,附註]]；中間寫大字
 function dzDonut(segs,big,lab){const tot=segs.reduce((a,s)=>a+(+s[1]||0),0)||1,R=42,C=2*Math.PI*R;let off=0,svg='';

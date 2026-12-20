@@ -454,7 +454,7 @@ function shell(){
   route();poll();
 }
 // V0.5.68 🎛 模式：vs（10 秒剪輯）／h265（轉檔）；整理是另一頁（/fc/）
-function curMode(){const t=(location.hash||'').slice(1).split('/')[0];if(location.hash==='#tool/ai')return 'ai';if(t==='dh'||t==='cv')return 'h265';if(t==='dvs'||t==='fx')return 'vs';return LS.get('mode','vs')==='h265'?'h265':'vs'}
+function curMode(){const t=(location.hash||'').slice(1).split('/')[0];if(location.hash==='#tool/b2')return 'ai';if(t==='dh'||t==='cv')return 'h265';if(t==='dvs'||t==='fx')return 'vs';return LS.get('mode','vs')==='h265'?'h265':'vs'}
 function tabsHTML(m){return (m==='h265'?[['dh','📊 總覽'],['cv','🗜 轉檔工作區'],['tools','工具','tset'],['set','設定','tset']]:[['dvs','📊 總覽'],['fx','▦ 10 秒剪輯'],['tools','工具','tset'],['set','設定','tset']]).map(([t,l,c])=>`<button data-t="${t}" class="${c||''}">${l}</button>`).join('')}
 function modeSync(){const m=curMode();LS.set('mode',m);const n=$('#tabs');if(n&&n.dataset.m!==m){n.dataset.m=m;n.innerHTML=tabsHTML(m)}const w=$('#msw');if(w){w.dataset.m=m;$$('#msw button').forEach(b=>b.classList.toggle('on',b.dataset.m===m))}}
 function route(){modeSync();const h=(location.hash||'#dvs').slice(1);const [t,arg]=h.split('/');const tab=['fx','rv','ppl','tools','set','dvs','dh','cv'].includes(t)?t:(t==='tool'?'tools':(t==='person'?'ppl':'dvs'));
@@ -1145,8 +1145,8 @@ async function viewPerson(id){const gen=S.gen;
 const TOOLS=[['重複與相似',[['dupes','🔍','找重複的影片','大小一樣、或長度一樣大小差不多'],['sim','🧬','找畫面相似的','看預覽圖比對：轉過檔、縮小、重複下載都找得到'],['like','🎯','跟某一部相似的','從影片頁「⋯」進來']]],
   ['整理',[['rand','🎲','隨機抽一部沒看過的','不知道從哪部開始'],['stats','📊','整理成果統計','省了多少空間、每天分級幾部'],['health','🩺','影片庫健康檢查','壞掉、超短、沒畫面的']]],
   ['🆕 新功能',[['report','📈','分級報表','今天／7 天分級、剪輯、省下的空間、14 天長條圖'],['cre','👥','依作者／主播','從檔名猜作者：每個人幾部、分級了多少'],['sched','🕑','背景工作時段','轉檔、預覽圖…只在幾點到幾點做'],['csv','📤','清單匯出 CSV','檔案總管目前的資料夾＋篩選，存成 Excel 表格'],['space','💽','硬碟空間地圖','每顆硬碟 S／A／E／F／未分級 各佔多少、還剩多少'],['empty','🧹','空資料夾清理','找出一個檔都沒有的資料夾，勾選刪掉'],['week','📆','每週回顧','這 7 天分了幾部（跟前 7 天比）、上傳、剪輯、省下的空間'],['unplug','🔌','拔硬碟前看一下','每顆硬碟現在有沒有在讀寫，✅ 才拔'],['bmall','🔖','所有時間書籤','每部影片標的書籤一次列出，一按從那裡開始播'],['spr','⏱','分級衝刺','倒數 10～45 分鐘專心分級，看分了幾部、有沒有破紀錄'],['upb','📋','上傳看板','還沒傳 → 排隊中 → 今天傳好的，一按排進複製'],['upold','🧺','清理上傳資料夾','上傳資料夾裡放很久的複本丟到資源回收筒'],['mon','📅','依月份','每個月幾部、分級了多少，點一下只看那個月'],['pcs','🖥','硬碟在哪台電腦','每顆硬碟的紀錄最後是哪台電腦寫的'],['rule','⚡','規則分級','還沒分級的，用條件一次標好（可預覽、可復原）'],['flow','🚀','建議的新流程','怎麼把這些新功能串起來用（一步一步）'],['find','⌘','快速找','打幾個字找影片、資料夾、功能（跟電腦 Ctrl+K 一樣）'],['fprog','📂','各資料夾分級進度','哪個資料夾還有最多可以審的，點了直接去'],['chk','🩺','新功能自我檢查','資料庫、設定、上傳資料夾有沒有問題']]],
-  ['電腦',[['b2','🧠','AI 大腦 2.0（測試中）','新做的 AI 大腦：照片＋影片一起找，每個資料夾自己勾照片／影片；跟跳舞輪流用顯示卡（1.0 照常可用）'],['ai','🧠','AI 找照片','打「聖誕節」「狗狗」就找到照片、以圖搜圖、勾一勾一次分類（電腦自己跑，不上傳）'],['dance','💃','跳舞精華','螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）'],['portal','📱','其他手機入口（工作／私人…）','再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
-const ADV=['ai','ig','dance','portal','xfer'];   // V0.7.17 🧩 進階功能：這幾個＋「🆕 新功能」整組收進一格
+  ['電腦',[['b2','🧠','AI 大腦 2.0','照片＋影片一起找，每個資料夾自己勾照片／影片；跟跳舞輪流用顯示卡（上面橘色 🧠 AI 就是這個）'],['ai','🧠','AI 大腦 1.0（舊）','舊版（備用，資料都還在）：打「聖誕節」「狗狗」就找到照片、以圖搜圖、勾一勾一次分類（電腦自己跑，不上傳）'],['dance','💃','跳舞精華','螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）'],['portal','📱','其他手機入口（工作／私人…）','再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
+const ADV=['b2','ai','ig','dance','portal','xfer'];   // V0.7.17 🧩 進階功能：這幾個＋「🆕 新功能」整組收進一格
 function advKeys(){const K=[...ADV];TOOLS.forEach(([g,L])=>{if(g.startsWith('🆕'))L.forEach(x=>K.push(x[0]))});return K}
 const TLAB={unplug:'unplug_check',bmall:'bookmarks',week:'weekly',spr:'sprint',upb:'copy_to',upold:'copy_to',find:'cmdk',fprog:'folder_prog',rule:'rules',report:'report',cre:'creators',sched:'bg_sched',csv:'list_csv',space:'space_map',empty:'empty_dirs',mon:'months',pcs:'pc_overview'};   // V0.2.53 🆕 工具對應的實驗開關
 function labOn(k){return !!(S.state&&S.state.lab&&S.state.lab[k])}
@@ -1177,7 +1177,7 @@ function viewTools(){
   tbgPaint()}
 async function tAdv(){const tb=$('#tb');const M={};TOOLS.forEach(g=>g[1].forEach(x=>M[x[0]]=x));   // V0.7.17 🧩 進階功能：一格一格的入口
   const card=k=>{const x=M[k];if(!x)return '';const off=TLAB[k]&&!labOn(TLAB[k]);return `<button class="wsCard" data-tl="${k}"${off?' data-off="1" style="opacity:.55"':''}><i>${x[1]}</i><b>${x[2]}</b><small>${x[3]}${off?'<br>（還沒打開・按一下打開）':''}</small></button>`};
-  const G=[['🧠 AI',['ai']],['📥 照片整理',['ig','dance']],['📱 手機入口',['portal']],['🚛 搬檔',ADV.filter(k=>!['ai','ig','portal'].includes(k))],...TOOLS.filter(g=>g[0].startsWith('🆕')).map(([g,L])=>[g,L.map(x=>x[0])])];
+  const G=[['🧠 AI',['b2','ai']],['📥 照片整理',['ig','dance']],['📱 手機入口',['portal']],['🚛 搬檔',ADV.filter(k=>!['b2','ai','ig','portal'].includes(k))],...TOOLS.filter(g=>g[0].startsWith('🆕')).map(([g,L])=>[g,L.map(x=>x[0])])];
   tb.innerHTML=`<div class="mu" style="margin:2px 0 8px">比較少用、或是新加的功能都在這裡；點一格進去。</div>`+G.map(([g,L])=>`<div class="tgh">${g}</div><div class="wsGrid">${L.map(card).join('')}</div>`).join('');
   tb.onclick=async e=>{const b=e.target.closest('[data-tl]');if(!b)return;const k=b.dataset.tl;if(b.dataset.off){const r=await api('/api/settings',{k:'lab:'+TLAB[k],v:true});if(!r.ok)return toast(r.message||'沒打開');if(S.state&&S.state.lab)S.state.lab[TLAB[k]]=true;toast('🧪 已打開（設定 → 實驗功能 可以關）')}location.hash='tool/'+k};
   cardLive()}
@@ -1199,7 +1199,7 @@ function voiceCmd(btn){   // V0.7.26 🎤 手機語音指令：暫停／繼續�
   r.onresult=async ev=>{const t=(ev.results[0][0].transcript||'').replace(/[。，,.!！?？\s]/g,'');toast('🎤 '+t);
     if(/暫停|停一下/.test(t)&&/搬/.test(t)){const j=await api('/api/xfer',{a:'ctl',op:'pause_all'});return toast(j.message||'⏸')}
     if(/繼續|開始/.test(t)&&/搬/.test(t)){const j=await api('/api/xfer',{a:'ctl',op:'resume_all'});return toast(j.message||'▶')}
-    const m=t.match(/^(?:幫我)?(?:找|搜尋|搜|查)(?:一下)?(.+)$/);if(m){LS.set('aiPend',m[1].replace(/的照片$|照片$/,''));location.hash='tool/ai';return}
+    const m=t.match(/^(?:幫我)?(?:找|搜尋|搜|查)(?:一下)?(.+)$/);if(m){LS.set('b2F',{kind:'',folder:'',q:m[1].replace(/的照片$|照片$|的影片$|影片$/,'')});location.hash='tool/b2';return}
     const k=t.replace(/^(?:打開|開啟|去|到)/,'');const q=$('#tlq');if(q){q.value=k;q.oninput&&q.oninput()}
     const C=[...document.querySelectorAll('.wsCard')].filter(c=>c.style.display!=='none'&&c.textContent.includes(k));if(k&&C.length===1)C[0].click()};
   r.start()}
