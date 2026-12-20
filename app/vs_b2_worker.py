@@ -312,6 +312,16 @@ class Worker:
             c.execute("UPDATE files SET state=1, dur=?, nf=?, err='', t=? WHERE id=?", (dur, len(F), now, fid))
         self.db.tx(wr); return len(F), float(dur or 0)
 
+    def veta(self, st):
+        """V0.8.86 影片總長和預計時間（估的，越做越準）：還沒做的片長＝還沒做的檔案大小 ×（做好的片「每 MB 幾秒」）；預計＝還沒做的片長 ÷ 倍速."""
+        try:
+            d_, z_ = self.db.q("SELECT COALESCE(SUM(dur),0), COALESCE(SUM(size),0) FROM files WHERE kind='v' AND state=1 AND dur>0")[0]
+            tz, tn = self.db.q("SELECT COALESCE(SUM(size),0), COUNT(*) FROM files WHERE kind='v' AND state=0")[0]
+            r = (d_ / z_) if z_ > 0 and d_ > 0 else 8 / 5e6                         # 還沒做過：先當 5 Mbps 估
+            st['rem_sec'] = int(tz * r); st['done_sec'] = int(d_); st['est_n'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='v' AND state=1 AND dur>0")[0][0]
+            x = float(st.get('x') or 0); st['eta'] = int(st['rem_sec'] / x) if x > 0 else 0
+        except Exception: pass
+
     def videos_run(self, mdata, name, roots, ff, ffprobe, B):
         """V0.8.80 抽畫面和算畫面同時進行：這支在算的時候，下一支（最多 PAR 支）已經在背景用 ffmpeg 抽."""
         st = {'ev': 'videos', 'run': True, 'done': 0, 'bad': 0, 'left': 0, 'frames': 0, 'cur': '', 'msg': '準備模型', 'x': 0}; out(st)
@@ -319,6 +329,7 @@ class Worker:
         ex_ = ThreadPoolExecutor(PAR + 1); vsec = 0.0
         try:
             M = self.model(mdata, name); t0 = time.time(); skip = set()
+            self.veta(st); out(st)
             while not self.stop_vd:
                 L = [x for x in self.todo('v', roots, 50, 'size, path') if x[0] not in skip]
                 if not L: break
@@ -341,6 +352,7 @@ class Worker:
                         self.db.x("UPDATE files SET tries=tries+1, err=?, state=CASE WHEN tries+1>=2 THEN -1 ELSE 0 END, t=? WHERE id=?", (er, time.time(), fid)); self.db.commit()
                         st['bad'] += 1
                     el = max(1e-6, time.time() - t0); st['per_hour'] = int(st['done'] / el * 3600); st['x'] = round(vsec / el, 1)   # 倍速＝影片秒數／花的秒數
+                    self.veta(st)
                 for f_ in fut.values(): f_.cancel()
             st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='v' AND state=0")[0][0]
             st.update(run=False, msg=('停了' if self.stop_vd else '影片做完了') + f"：做好 {st['done']:,}（{st['frames']:,} 張畫面），失敗 {st['bad']:,}" + (f"，平均 {st['x']}×" if st['x'] else ''))
@@ -551,7 +563,7 @@ class Worker:
                 self.beat('照片')
                 if time.time() - last > 1:
                     last = time.time(); st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='p' AND state=0")[0][0]
-                    sp = st['done'] / max(1e-6, time.time() - t0) * 3600; st['per_hour'] = int(sp)
+                    sp = st['done'] / max(1e-6, time.time() - t0) * 3600; st['per_hour'] = int(sp); st['eta'] = int(st['left'] / sp * 3600) if sp > 0 else 0   # V0.8.86 照片預計還要多久
                     st['msg'] = f"照片：做好 {st['done']:,}，還有 {st['left']:,}（每小時約 {int(sp):,} 張）"; out(st)
             pool.shutdown(wait=False)
             st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='p' AND state=0")[0][0]
