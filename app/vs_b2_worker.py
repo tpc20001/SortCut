@@ -374,6 +374,42 @@ class Worker:
             out_.append({'id': fid, 'path': p, 'kind': k, 'dur': d or 0, 'score': round(float(best[i]), 4), 'z': round(float(z[i]), 2), 'ts': float(tt[j]), 'segs': [[round(a, 1), round(b, 1), round(c, 4)] for a, b, c in segs]})
         return {'ok': True, 'items': out_, 'n_frames': int(len(ids)), 'n_files': int(len(st)), 'ms': int((time.time() - t0) * 1000)}
 
+    # ---------------------------------------------------------- 第 8 步：列表（沒打字也列得出全部，包括還沒做的）
+    @staticmethod
+    def rng(folder):
+        sep = os.sep; f = os.path.normpath(folder).rstrip(sep); return f + sep, f + chr(ord(sep) + 1), f
+
+    def op_list(self, r):
+        """r = {folder, kind, off, lim, direct, sort: 'new'/'name'/'size'}. state 2（不見了）不列."""
+        w = ['state != 2']; a = []
+        folder = str(r.get('folder') or '')
+        if folder:
+            lo, hi, f = self.rng(folder)
+            if r.get('direct'): w.append('folder = ?'); a.append(f)
+            else: w.append('path >= ? AND path < ?'); a += [lo, hi]
+        k = str(r.get('kind') or '')
+        if k in ('p', 'v'): w.append('kind = ?'); a.append(k)
+        W = ' AND '.join(w)
+        order = {'name': 'path', 'size': 'size DESC', 'old': 'mtime'}.get(str(r.get('sort') or ''), 'mtime DESC')
+        off = max(0, int(r.get('off') or 0)); lim = max(1, min(1000, int(r.get('lim') or 100)))
+        n = self.db.q(f'SELECT COUNT(*) FROM files WHERE {W}', a)[0][0]
+        R = self.db.q(f'SELECT id, path, kind, size, mtime, dur, nf, state, err FROM files WHERE {W} ORDER BY {order} LIMIT ? OFFSET ?', (*a, lim, off))
+        return {'total': n, 'off': off, 'items': [{'id': i, 'path': p, 'kind': kd, 'size': sz, 'mtime': mt, 'dur': d or 0, 'nf': nf or 0, 'state': st, 'err': er or ''} for i, p, kd, sz, mt, d, nf, st, er in R]}
+
+    def op_dirs(self, r):
+        """下一層子資料夾：各有幾個（照片／影片）、做好幾個. r = {folder}."""
+        lo, hi, f = self.rng(str(r.get('folder') or ''))
+        R = self.db.q('SELECT folder, kind, state, COUNT(*) FROM files WHERE path >= ? AND path < ? AND state != 2 GROUP BY folder, kind, state', (lo, hi))
+        D = {}; here = {'p': 0, 'v': 0, 'done': 0, 'n': 0}
+        for fo, kd, st, c in R:
+            if os.path.normcase(fo) == os.path.normcase(f): o = here
+            else:
+                rest = fo[len(lo):]; name = rest.split(os.sep, 1)[0]
+                o = D.setdefault(name, {'name': name, 'path': lo + name, 'p': 0, 'v': 0, 'done': 0, 'n': 0})
+            o[kd] = o.get(kd, 0) + c; o['n'] += c
+            if st == 1: o['done'] += c
+        return {'folder': f, 'here': here, 'dirs': sorted(D.values(), key=lambda x: x['name'].lower())}
+
     # ---------------------------------------------------------- 第 3 步：照片（向 1.0 借模型和讀圖，資料寫自己的庫）
     def v1(self):
         """載入 1.0 的工人模組當工具箱（只借函式，不開它的資料庫）."""

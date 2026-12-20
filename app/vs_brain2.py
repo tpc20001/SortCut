@@ -306,3 +306,22 @@ def search(E, q, kind='', folder=None, lim=200, model=None):
     if not m: return {'ok': False, 'message': '還沒有可用的模型'}
     import vs_ai
     return worker(E).call('search', timeout=180, q=str(q), kind=kind if kind in ('p', 'v') else '', roots=[folder] if folder else [], lim=int(lim), mdata=str(vs_ai.adir(E)), model=m)
+
+
+# ------------------------------------------------------------------ 第 8 步：列表、子資料夾
+def listing(E, folder='', kind='', off=0, lim=100, direct=False, sort='new'):
+    return worker(E).call('list', timeout=60, folder=str(folder or ''), kind=kind, off=int(off), lim=int(lim), direct=bool(direct), sort=sort)
+
+
+def dirs(E, folder=''):
+    """folder 空＝列出設定的資料夾（每個各自的數字）."""
+    if folder: return worker(E).call('dirs', timeout=60, folder=str(folder))
+    w = worker(E); out = []
+    for r in roots(E):
+        d = w.call('dirs', timeout=60, folder=r['path'])
+        if not d.get('ok'): return d
+        h = d['here']; n = dict(name=r['path'], path=r['path'], p=h['p'], v=h['v'], done=h['done'], n=h['n'], photo=r.get('photo'), video=r.get('video'))
+        for x in d['dirs']:
+            for k in ('p', 'v', 'done', 'n'): n[k] += x[k]
+        out.append(n)
+    return {'ok': True, 'folder': '', 'here': None, 'dirs': out}
