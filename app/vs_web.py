@@ -800,6 +800,9 @@ class WebServer:
             if a == 'th':
                 b = B2.thumb(E, fid)
                 return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else Resp(404, b'', 'text/plain')
+            if a == 'pth':                                                             # V0.8.85 選資料夾時：任一個影片／圖片的小縮圖
+                b = B2.pthumb(E, req.q('p', ''))
+                return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=604800'}) if b else Resp(404, b'', 'text/plain')
             if a == 'fr':
                 b = B2.frame_at(E, fid, float(req.q('t', '0') or 0))
                 return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else Resp(404, b'', 'text/plain')
@@ -820,6 +823,7 @@ class WebServer:
         if a == 'roots': return jresp({'ok': True, 'roots': B2.roots(E)})
         if a == 'count': return jresp(B2.count(E, d.get('paths') or []))
         if a == 'counts': return jresp(B2.counts(E, d.get('paths') or []))
+        if a == 'ls': return jresp(B2.ls(E, d.get('folder') or ''))
         if a == 'top': return jresp({'ok': True, 'paths': B2.top_only(d.get('paths') or [])})
         if a == 'root_add': return jresp(B2.root_add(E, d.get('path', ''), bool(d.get('photo', True)), bool(d.get('video', True))))
         if a == 'root_del': return jresp(B2.root_del(E, d.get('path', '')))

@@ -1292,12 +1292,12 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
   async function draw(){if(!$('#b2Top'))return clearInterval(T);const S=await api('/api/b2',undefined,{quiet:1}).catch(()=>null);if(!S||!$('#b2Top'))return;
     window._b2R=S.roots||[];const h=JSON.stringify([S.roots,S.job,(S.ev||{}).job,S.info,S.model,S.err]);if(h===sig)return;sig=h;$('#b2Roots').innerHTML=rootsHtml(S.roots||[]);$('#b2St').innerHTML=stHtml(S)}
   async function pick(){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:9000;background:#0009;display:flex;align-items:flex-end;justify-content:center';
-    d.innerHTML=`<div style="background:var(--panel,#1b1f27);border:1px solid var(--line,#3a414d);border-radius:16px 16px 0 0;width:min(640px,100%);max-height:82vh;display:flex;flex-direction:column;padding:10px">
-      <div class="row" style="gap:6px"><b class="grow">📁 加哪個資料夾</b><button class="pill" data-x>✕</button></div><div id="bpP" class="mu" style="font-size:12px;margin:6px 0;word-break:break-all"></div>
-      <div id="bpL" style="overflow:auto;flex:1;min-height:120px"></div>
+    d.innerHTML=`<div style="background:var(--panel,#1b1f27);border:1px solid var(--line,#3a414d);border-radius:16px 16px 0 0;width:min(900px,100%);max-height:92vh;display:flex;flex-direction:column;padding:10px">
+      <div class="row" style="gap:6px"><b class="grow">📁 加哪些資料夾／檔案</b><button class="pill" data-x>✕</button></div><div id="bpP" class="mu" style="font-size:12px;margin:6px 0;word-break:break-all"></div>
+      <div id="bpS" style="overflow:auto;flex:1;min-height:120px"><div id="bpL"></div><div id="bpM"></div><div id="bpG" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:4px"></div><div id="bpMore"></div></div>
       <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill" data-up>⬆ 上一層</button><span class="grow"></span>
         <label class="pill"><input type="checkbox" id="bpPh" checked> 📷</label><label class="pill"><input type="checkbox" id="bpVd" checked> 🎞</label><button class="pill acc" data-ok>✔ 加這個</button><button class="pill acc" data-okm style="display:none"></button></div>
-      <div id="bpN" style="font-size:12px;margin-top:4px;color:var(--acc,#ff7eb6);word-break:break-all"></div><div class="mu" style="font-size:11.5px;margin-top:2px">左邊打勾可以一次選好幾個（點進子資料夾也能勾，回上一層勾的都還在）；都不勾＝加現在這個</div></div>`;
+      <div id="bpN" style="font-size:12px;margin-top:4px;color:var(--acc,#ff7eb6);word-break:break-all"></div><div class="mu" style="font-size:11.5px;margin-top:2px">資料夾、影片、圖片都可以打勾（點進子資料夾也能勾，回上一層勾的都還在）；都不勾＝加現在這個資料夾</div></div>`;
     document.body.appendChild(d);const close=layer(d);let P='';const SEL=new Set();   // V0.8.83 可以複選：子資料夾裡也能勾，回上一層原本勾的還在
     const GB=z=>z>=1e9?(z/1e9).toFixed(z>=1e11?0:1)+' GB':z>=1e6?Math.round(z/1e6)+' MB':z>0?'<1 MB':'0';
     let gq=0;const cnts=async(L,my)=>{   // V0.8.84 每個資料夾：幾支影片、幾張圖片、加起來多大（zip 之類不算）；背景慢慢數、記 3 天，還沒好的寫「計算中…」過一下再問
@@ -1307,12 +1307,34 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
     let cq=0;const selUI=()=>{const n=SEL.size,b=$('[data-okm]',d);b.style.display=n?'':'none';b.textContent='✔ 加勾的';$('[data-ok]',d).style.display=n?'none':'';const N_=$('#bpN',d);   // V0.8.83 寫照片／影片數（外層、裡層都勾只算一次）
       if(!n){N_.textContent='';return}N_.textContent='已選：計算中…';const my=++cq;
       const ask=()=>api('/api/b2',{a:'count',paths:[...SEL]},{quiet:1}).then(r=>{if(my!==cq||!r||!r.ok||!d.isConnected)return;const m=r.more?'至少 ':'';N_.textContent=`已選：🎞 ${m}${N(r.v)} 支・📷 ${m}${N(r.p)} 張・${m}${GB(r.z)}`+(r.more?'（還在數…）':'');if(r.more)setTimeout(ask,2500)}).catch(()=>{});ask()};
+    // V0.8.85 像檔案總管：上面子資料夾、中間一條「這一層幾支影片、幾張圖片、多大」＋排序＋全選、下面縮圖（影片一個畫面、圖片小圖）
+    let FL=[],shown=0,srt=LS.get('b2PickSort','name');
+    const fdt=t=>{const x=new Date(t*1000);return `${x.getFullYear()}/${x.getMonth()+1}/${x.getDate()}`};
+    const tile=f=>`<label style="position:relative;display:block;cursor:pointer;border-radius:6px;overflow:hidden;background:#8882">
+        <img loading="lazy" src="${U('/api/b2',{a:'pth',p:f.p})}" onerror="this.style.visibility='hidden'" style="width:100%;aspect-ratio:1;object-fit:cover;display:block">
+        <input type="checkbox" data-ck="${esc(f.p)}" ${SEL.has(f.p)?'checked':''} style="position:absolute;left:4px;top:4px;width:20px;height:20px">
+        ${f.k==='v'?'<span style="position:absolute;right:3px;top:3px;background:#000b;color:#fff;font-size:10px;padding:1px 4px;border-radius:4px">🎞</span>':''}
+        <div style="position:absolute;left:0;right:0;bottom:0;background:#000a;color:#fff;font-size:10px;padding:2px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(f.n)}">${esc(f.n)}<br><span style="opacity:.8">${GB(f.z)}・${fdt(f.t)}</span></div></label>`;
+    const sortF=()=>{const c=new Intl.Collator('zh-Hant',{numeric:true});FL.sort(srt==='date'?(a,b)=>b.t-a.t:srt==='size'?(a,b)=>b.z-a.z:(a,b)=>c.compare(a.n,b.n))};
+    const paintF=more=>{const g=$('#bpG',d);if(!more){g.innerHTML='';shown=0}const L=FL.slice(shown,shown+300);g.insertAdjacentHTML('beforeend',L.map(tile).join(''));shown+=L.length;
+      $('#bpMore',d).innerHTML=shown<FL.length?`<button class="pill" data-fmore style="width:100%;margin:6px 0">再顯示 ${N(Math.min(300,FL.length-shown))} 個（共 ${N(FL.length)}）</button>`:''};
+    const mid=r=>{const all=FL.length&&FL.every(f=>SEL.has(f.p));$('#bpM',d).innerHTML=`<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0 6px;padding:6px 8px;border-radius:8px;background:#8881">
+        <b style="font-size:12.5px" class="grow">這一層：🎞 ${N(r.v)} 支・📷 ${N(r.p)} 張・${GB(r.z)}${r.more?'（太多，只列前 5000 個）':''}</b>
+        ${[['name','名稱'],['date','日期'],['size','大小']].map(([k,n])=>`<button class="pill${srt===k?' acc':''}" data-fs="${k}" style="height:26px;padding:0 8px">${n}</button>`).join('')}
+        <label class="pill" style="height:26px;padding:0 8px"><input type="checkbox" data-fall ${all?'checked':''}> 全選</label></div>`};
+    let lq=0;const files=async()=>{const my=++lq;$('#bpM',d).innerHTML='';$('#bpG',d).innerHTML='';$('#bpMore',d).innerHTML='';FL=[];if(!P)return;
+      $('#bpM',d).innerHTML='<div class="mu" style="font-size:12px;margin:8px 2px">讀取這一層的影片、圖片…</div>';
+      const r=await api('/api/b2',{a:'ls',folder:P},{quiet:1}).catch(()=>null);if(my!==lq||!d.isConnected)return;if(!r||!r.ok){$('#bpM',d).innerHTML='';return}
+      FL=r.files||[];d._ls=r;if(!FL.length){$('#bpM',d).innerHTML='';return}sortF();mid(r);paintF(false)};
     const go=async p=>{const r=await api(U('/api/ig',{a:'dirs',p}),undefined,{quiet:1}).catch(()=>null);if(!r||!r.ok){toast((r&&r.message)||'讀不到');return}P=r.path;d._up=r.up;
       $('#bpP',d).textContent=P||'選一顆硬碟';$('[data-ok]',d).disabled=!P;$('[data-up]',d).disabled=r.up==null;
-      $('#bpL',d).innerHTML=(r.dirs||[]).map(x=>`<div class="row" style="gap:6px;align-items:center;margin:3px 0"><label style="padding:6px 4px;display:flex;align-items:center" title="勾起來（可以勾好幾個）"><input type="checkbox" data-ck="${esc(x.p)}" ${SEL.has(x.p)?'checked':''} style="width:20px;height:20px"></label><button class="pill grow" data-dp="${esc(x.p)}" style="display:block;text-align:left;font-weight:500">📁 ${esc(x.n)}${P?`<div class="mu" data-cn="${esc(x.p)}" style="font-size:11px;font-weight:400;margin-top:2px">計算中…</div>`:''}</button></div>`).join('')||'<div class="mu" style="padding:10px">（這裡沒有子資料夾）</div>';selUI();if(P)cnts((r.dirs||[]).map(x=>x.p),++gq);else gq++};
+      $('#bpL',d).innerHTML=(r.dirs||[]).map(x=>`<div class="row" style="gap:6px;align-items:center;margin:3px 0"><label style="padding:6px 4px;display:flex;align-items:center" title="勾起來（可以勾好幾個）"><input type="checkbox" data-ck="${esc(x.p)}" ${SEL.has(x.p)?'checked':''} style="width:20px;height:20px"></label><button class="pill grow" data-dp="${esc(x.p)}" style="display:block;text-align:left;font-weight:500">📁 ${esc(x.n)}${P?`<div class="mu" data-cn="${esc(x.p)}" style="font-size:11px;font-weight:400;margin-top:2px">計算中…</div>`:''}</button></div>`).join('')||'<div class="mu" style="padding:10px">（這裡沒有子資料夾）</div>';selUI();if(P)cnts((r.dirs||[]).map(x=>x.p),++gq);else gq++;$('#bpS',d).scrollTop=0;files()};
     d.onclick=async e=>{if(e.target===d||e.target.closest('[data-x]'))return close();const b=e.target.closest('[data-dp]');if(b)return go(b.dataset.dp);
       if(e.target.closest('[data-up]'))return go(d._up||'');
-      const ck=e.target.closest('[data-ck]');if(ck){ck.checked?SEL.add(ck.dataset.ck):SEL.delete(ck.dataset.ck);return selUI()}
+      const ck=e.target.closest('[data-ck]');if(ck){ck.checked?SEL.add(ck.dataset.ck):SEL.delete(ck.dataset.ck);if(d._ls&&FL.length)mid(d._ls);return selUI()}
+      const fa=e.target.closest('[data-fall]');if(fa){FL.forEach(f=>fa.checked?SEL.add(f.p):SEL.delete(f.p));d.querySelectorAll('#bpG [data-ck]').forEach(c=>c.checked=fa.checked);return selUI()}
+      const fs=e.target.closest('[data-fs]');if(fs){srt=fs.dataset.fs;LS.set('b2PickSort',srt);sortF();mid(d._ls);paintF(false);return}
+      if(e.target.closest('[data-fmore]'))return paintF(true);
       if(e.target.closest('[data-okm]')){const ph=$('#bpPh',d).checked,vd=$('#bpVd',d).checked;if(!ph&&!vd)return toast('照片、影片至少勾一個');let ok=0,bad=[];
         const T_=(await api('/api/b2',{a:'top',paths:[...SEL]},{quiet:1}).catch(()=>null)||{}).paths||[...SEL];   // 外層有勾的，裡層不用再加
         for(const p of T_){const r=await post({a:'root_add',path:p,photo:ph,video:vd},1);r.ok?ok++:bad.push(r.message||p)}

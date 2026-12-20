@@ -132,12 +132,29 @@ class Worker:
             for R in roots:
                 if getattr(self, 'stop_scan', False): break
                 p = os.path.normpath(str(R.get('path') or ''))
+                if p and os.path.isfile(p):                                     # V0.8.85 也可以只選單一個檔案
+                    st['root'] = p; self.scan_file(p, bool(R.get('photo')), bool(R.get('video')), tuple(x.lower() for x in pext), tuple(x.lower() for x in vext), st); continue
                 if not p or not os.path.isdir(p): continue
                 st['root'] = p; self.scan_root(p, bool(R.get('photo')), bool(R.get('video')), tuple(x.lower() for x in pext), tuple(x.lower() for x in vext), {x.lower() for x in skip}, st)
             st.update(run=False, msg=f"看完了：{st['seen']:,} 個檔案（新的 {st['new']:,}、改過 {st['chg']:,}、不見了 {st['gone']:,}）")
         except Exception as ex:
             log(traceback.format_exc()); st.update(run=False, msg=f'掃描出錯：{ex}'[:200])
         self.stop_scan = False; out(st)
+
+    def scan_file(self, fp, photo, video, pext, vext, st):
+        """V0.8.85 單一個檔案：新的→待做、改過→重做."""
+        e = os.path.splitext(fp)[1].lower(); k = 'p' if e in pext else 'v' if e in vext else ''
+        if not k or (k == 'p' and not photo) or (k == 'v' and not video): return
+        try: s_ = os.stat(fp)
+        except OSError: return
+        st['seen'] += 1; o = self.db.q('SELECT id, size, mtime, state FROM files WHERE path=?', (fp,))
+        if not o: self.db.x('INSERT OR IGNORE INTO files(path, folder, kind, size, mtime, state, t) VALUES(?,?,?,?,?,0,?)', (fp, os.path.dirname(fp), k, s_.st_size, s_.st_mtime, time.time())); st['new'] += 1
+        else:
+            i, sz, mt, sv = o[0]
+            if sz != s_.st_size or abs((mt or 0) - s_.st_mtime) > 2 or sv == 2:
+                if sv == 1: self.db.full += 1
+                self.db.x("UPDATE files SET size=?, mtime=?, state=0, tries=0, err='', nf=0 WHERE id=?", (s_.st_size, s_.st_mtime, i)); self.db.x('DELETE FROM frames WHERE file_id=?', (i,)); self.db.x('DELETE FROM thumbs WHERE file_id=?', (i,)); st['chg'] += 1
+        self.db.commit()
 
     def scan_root(self, root, photo, video, pext, vext, skip, st):
         """一個資料夾（含子資料夾）：新的→待做、大小或時間變了→重做、不見了→標不見。只動有勾的種類；每 2000 筆存一次."""
@@ -272,7 +289,7 @@ class Worker:
         if roots:
             sep = os.sep; c = []
             for p in roots:
-                p = os.path.normpath(p).rstrip(sep); c.append('(path >= ? AND path < ?)'); a += [p + sep, p + chr(ord(sep) + 1)]
+                p = os.path.normpath(p).rstrip(sep); c.append('(path = ? OR (path >= ? AND path < ?))'); a += [p, p + sep, p + chr(ord(sep) + 1)]   # V0.8.85 單一檔案也算
             w += ' AND (' + ' OR '.join(c) + ')'
         return self.db.q(f'SELECT id, path, tries FROM files WHERE {w} ORDER BY {order} LIMIT ?', (*a, lim))
 
@@ -497,7 +514,7 @@ class Worker:
         if roots:
             sep = os.sep; c = []
             for p in roots:
-                p = os.path.normpath(p).rstrip(sep); c.append('(path >= ? AND path < ?)'); a += [p + sep, p + chr(ord(sep) + 1)]
+                p = os.path.normpath(p).rstrip(sep); c.append('(path = ? OR (path >= ? AND path < ?))'); a += [p, p + sep, p + chr(ord(sep) + 1)]   # V0.8.85 單一檔案也算
             w += ' AND (' + ' OR '.join(c) + ')'
         return self.db.q(f'SELECT id, path FROM files WHERE {w} ORDER BY folder, path LIMIT ?', (*a, lim))
 

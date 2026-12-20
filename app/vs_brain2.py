@@ -124,7 +124,7 @@ def _save_roots(E, L): E.cfg.set('b2_roots', L); return {'ok': True, 'roots': L}
 
 def root_add(E, path, photo=True, video=True):
     p = os.path.normpath(str(path or '').strip())
-    if not p or not os.path.isdir(p): return {'ok': False, 'message': f'找不到這個資料夾：{path}'}
+    if not p or not (os.path.isdir(p) or os.path.isfile(p)): return {'ok': False, 'message': f'找不到：{path}'}   # V0.8.85 單一個檔案也可以
     L = roots(E)
     for x in L:
         if os.path.normcase(x['path']) == os.path.normcase(p):                   # 重複加：只改勾選
@@ -492,9 +492,16 @@ def _dsz_want(E, paths, front=True):
 
 
 def count(E, paths, budget=0):
-    """勾的這些加起來（外層、裡層都勾只算一次）；還沒數好的回 pending（畫面寫「計算中…」，等一下再問）."""
-    T = top_only(paths); got, pend = _dsz_want(E, T)
+    """勾的這些加起來（外層、裡層都勾只算一次；單一檔案直接算）；還沒數好的回 pending（畫面寫「計算中…」，等一下再問）."""
+    T = top_only(paths); Fs = [p for p in T if os.path.isfile(p)]; got, pend = _dsz_want(E, [p for p in T if p not in Fs])
     np_ = sum(x['p'] for x in got.values()); nv = sum(x['v'] for x in got.values()); nz = sum(x['z'] for x in got.values())
+    pe, ve, _ = exts()
+    for f in Fs:
+        x = os.path.splitext(f)[1].lower()
+        try: z = os.path.getsize(f)
+        except OSError: continue
+        if x in pe: np_ += 1; nz += z
+        elif x in ve: nv += 1; nz += z
     return {'ok': True, 'p': np_, 'v': nv, 'z': nz, 'more': bool(pend), 'pending': len(pend), 'n': len(T)}
 
 
@@ -502,3 +509,51 @@ def counts(E, paths):
     """選資料夾時每一個資料夾各自（立刻回；還沒數的排進背景，pending 列出來）."""
     P = [os.path.normpath(str(x)) for x in paths if x][:500]; got, pend = _dsz_want(E, P)
     return {'ok': True, 'items': got, 'pending': pend}
+
+
+# ------------------------------------------------------------------ V0.8.85 選資料夾像檔案總管：這一層的影片／圖片（縮圖、排序、勾選）
+def ls(E, folder, lim=5000):
+    """這一層（不含子資料夾）的影片、圖片：名稱、大小、日期；zip 之類不列."""
+    pe, ve, _ = exts(); pe = set(pe); ve = set(ve); F = []; np_ = nv = nz = 0
+    try:
+        with os.scandir(folder) as it:
+            for e in it:
+                try:
+                    if not e.is_file(follow_symlinks=False): continue
+                    x = os.path.splitext(e.name)[1].lower()
+                    if x not in pe and x not in ve: continue
+                    st = e.stat(follow_symlinks=False); k = 'p' if x in pe else 'v'
+                    if k == 'p': np_ += 1
+                    else: nv += 1
+                    nz += st.st_size
+                    if len(F) < lim: F.append({'p': e.path, 'n': e.name, 'k': k, 'z': st.st_size, 't': int(st.st_mtime)})
+                except OSError: continue
+    except OSError as ex: return {'ok': False, 'message': f'讀不到：{ex}'}
+    return {'ok': True, 'files': F, 'p': np_, 'v': nv, 'z': nz, 'more': (np_ + nv) > len(F)}
+
+
+def pthumb(E, p):
+    """任一個影片／圖片的小縮圖（ffmpeg 切一張，存在 ai2/pth，下次直接給）；最多同時 2 個，不搶程式."""
+    import hashlib
+    pe, ve, _ = exts(); x = os.path.splitext(p)[1].lower()
+    if x not in pe and x not in ve: return None
+    try: st = os.stat(p)
+    except OSError: return None
+    d = ddir(E) / 'pth'; d.mkdir(parents=True, exist_ok=True)
+    f = d / (hashlib.sha1(f'{os.path.normcase(p)}|{st.st_size}|{int(st.st_mtime)}'.encode('utf-8', 'replace')).hexdigest()[:20] + '.jpg')
+    if f.is_file(): return f.read_bytes()
+    sem = G.setdefault('pth_sem', threading.Semaphore(2)); ff, fp_ = ffs(E)
+    with sem:
+        if f.is_file(): return f.read_bytes()
+        cmd = [ff, '-hide_banner', '-loglevel', 'error', '-nostdin']
+        if x in ve: cmd += ['-ss', '3']
+        cmd += ['-i', p, '-frames:v', '1', '-vf', "scale='min(320,iw)':-2", '-f', 'image2', '-c:v', 'mjpeg', '-q:v', '5', '-']
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=30, creationflags=NO_WINDOW | LOWPRI, stdin=subprocess.DEVNULL); b = r.stdout
+            if x in ve and b[:2] != b'\xff\xd8':                                 # 很短的片（不到 3 秒）：從頭切
+                cmd2 = [c for c in cmd if c not in ('-ss', '3')]; b = subprocess.run(cmd2, capture_output=True, timeout=30, creationflags=NO_WINDOW | LOWPRI, stdin=subprocess.DEVNULL).stdout
+        except Exception: return None
+        if b[:2] != b'\xff\xd8': return None
+        try: f.write_bytes(b)
+        except Exception: pass
+        return b

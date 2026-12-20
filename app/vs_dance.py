@@ -489,6 +489,12 @@ def gpu_work(E):
         W.append({'c': 'dance', 'k': '💃 跳舞精華 AI', 'on': 'GPU', 'pct': round(J.get('pct') or 0), 'left': left, 'share': ai_cap(E), 'state': '⏳ 等 AI 大腦' if TURN.get('wait') else ('⏸ 喘口氣' if J.get('paused') else '算中')})
     if HS.get('run'):
         W.append({'c': 'helper', 'k': '🤝 幫主電腦算跳舞', 'on': 'GPU', 'pct': (HS.get('sc') or {}).get('pct', 0), 'n': (HS.get('sc') or {}).get('n', 0), 'left': HS.get('wait', 0), 'share': ai_cap(E), 'state': '算中' if (HS.get('sc') or {}).get('on') else '等影片'})
+    try:                                                                         # V0.8.85 幫手（4080）有在幫忙：寫它現在幾倍（只寫效率，不列 CPU／GPU）
+        for k_, v_ in sorted(HL.items()):
+            if time.time() - v_.get('seen', 0) >= 90: continue
+            sp_ = v_.get('spd') or {}; x_ = sp_.get('x'); wn = sp_.get('win')
+            W.append({'c': '', 'k': f'🤝 {lab(k_)} 幫忙算跳舞', 'on': '那台的顯示卡', 'state': (f'⚡ 整台 {x_}× 倍速' + (f"（最近 {'1 小時' if wn == 60 else str(wn) + ' 分鐘'}）" if wn else '')) if x_ else '算中（倍速還沒量出來）'})
+    except Exception: pass
     if PXJ or PX: W.append({'c': 'px', 'k': '🔵 轉 480p 給幫手', 'on': 'GPU 編碼／解碼', 'pct': round(sum(x.get('pct', 0) for x in PXJ.values()) / len(PXJ)) if PXJ else 0, 'n': len(PXJ), 'left': len(PX), 'state': f'同時 {len(PXJ)} 支' if PXJ else '轉夠了，等幫手拿'})
     B = _brain()
     if SMQ.get('run'): W.append({'c': 'smooth', 'k': '🎞 精華轉順滑版', 'on': 'GPU 編碼', 'pct': round(SMQ.get('done', 0) * 100 / max(1, SMQ.get('done', 0) + SMQ.get('left', 0))), 'left': SMQ.get('left', 0),   # V0.8.62
