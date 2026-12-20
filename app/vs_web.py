@@ -791,6 +791,44 @@ class WebServer:
         if a == 'mkdir': return jresp(IG.mkdir(E, d.get('p') or '', d.get('name') or ''))
         return jresp({'ok': False, 'message': '不懂'})
 
+    def api_b2(self, req):
+        """V0.8.74 🧠 AI 大腦 2.0：GET a=state|th|fr|file；POST {a: roots|root_add|root_del|root_set|start|stop|pause|search|list|dirs}."""
+        import vs_brain2 as B2
+        E = self.E()
+        if req.method == 'GET':
+            a = req.q('a'); fid = int(req.q('id', '0') or 0)
+            if a == 'th':
+                b = B2.thumb(E, fid)
+                return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else Resp(404, b'', 'text/plain')
+            if a == 'fr':
+                b = B2.frame_at(E, fid, float(req.q('t', '0') or 0))
+                return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else Resp(404, b'', 'text/plain')
+            if a == 'file':                                                            # 只給 2.0 索引裡有的檔案（支援拖時間軸）
+                p = B2.file_of(E, fid)[0]
+                if not p or not os.path.isfile(p): return Resp(404, b'', 'text/plain')
+                total = os.path.getsize(p); a_, b_ = 0, total - 1; code = 200
+                m = re.match(r'bytes=(\d*)-(\d*)', req.headers.get('range') or '')
+                if m:
+                    if m.group(1): a_ = int(m.group(1)); b_ = int(m.group(2)) if m.group(2) else total - 1
+                    elif m.group(2): a_ = max(0, total - int(m.group(2)))
+                    b_ = min(b_, total - 1)
+                    if a_ > b_: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
+                    code = 206
+                return Resp(code, b'', CT.get(Path(p).suffix.lower(), 'application/octet-stream'), {'Cache-Control': 'no-store'}, file=(p, a_, b_, total))
+            return jresp(B2.status(E))
+        d = req.json() or {}; a = d.get('a')
+        if a == 'roots': return jresp({'ok': True, 'roots': B2.roots(E)})
+        if a == 'root_add': return jresp(B2.root_add(E, d.get('path', ''), bool(d.get('photo', True)), bool(d.get('video', True))))
+        if a == 'root_del': return jresp(B2.root_del(E, d.get('path', '')))
+        if a == 'root_set': return jresp(B2.root_set(E, d.get('path', ''), photo=d.get('photo'), video=d.get('video')))
+        if a == 'start': return jresp(B2.job_start(E, d.get('folder') or None, d.get('model') or None))
+        if a == 'stop': return jresp(B2.job_stop(E))
+        if a == 'pause': return jresp(B2.pause(E, d.get('why') or ''))
+        if a == 'search': return jresp(B2.search(E, d.get('q', ''), d.get('kind') or '', d.get('folder') or None, int(d.get('lim') or 200)))
+        if a == 'list': return jresp(B2.listing(E, d.get('folder') or '', d.get('kind') or '', int(d.get('off') or 0), int(d.get('lim') or 100), bool(d.get('direct')), d.get('sort') or 'new'))
+        if a == 'dirs': return jresp(B2.dirs(E, d.get('folder') or ''))
+        return jresp({'ok': False, 'message': f'沒有這個功能：{a}'}, 400)
+
     def api_ai(self, req):
         """V0.7.18 🧠 AI 找照片：GET 看狀態／縮圖／原圖；POST {a: install|dl|rm|sel|folders|cpu|index|stop|search|bench|classify}."""
         import vs_ai as AI

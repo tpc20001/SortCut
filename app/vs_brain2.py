@@ -325,3 +325,53 @@ def dirs(E, folder=''):
             for k in ('p', 'v', 'done', 'n'): n[k] += x[k]
         out.append(n)
     return {'ok': True, 'folder': '', 'here': None, 'dirs': out}
+
+
+# ------------------------------------------------------------------ 第 9 步：給網頁用（縮圖、路徑直接唯讀開資料庫，不經過工人 → 很快、工人忙也不卡）
+def _ro(E):
+    import sqlite3
+    c = G.get('ro')
+    if c is None:
+        f = ddir(E) / 'brain2.sqlite3'
+        if not f.exists(): return None
+        c = sqlite3.connect(f'file:{f.as_posix()}?mode=ro', uri=True, timeout=10, check_same_thread=False); G['ro'] = c
+    return c
+
+
+def _q1(E, sql, a):
+    c = _ro(E)
+    if c is None: return None
+    with G.setdefault('rlock', threading.Lock()):
+        try: return c.execute(sql, a).fetchone()
+        except Exception: G['ro'] = None; return None
+
+
+def thumb(E, fid):
+    r = _q1(E, 'SELECT jpg FROM thumbs WHERE file_id=?', (int(fid),)); return bytes(r[0]) if r and r[0] else None
+
+
+def file_of(E, fid):
+    """(路徑, 種類)；只給 2.0 索引裡有的檔案."""
+    r = _q1(E, 'SELECT path, kind FROM files WHERE id=?', (int(fid),)); return (r[0], r[1]) if r else ('', '')
+
+
+def frame_at(E, fid, t):
+    """影片某一秒的畫面（現場用 ffmpeg 抽，留最近 200 張）."""
+    p, k = file_of(E, fid)
+    if not p or k != 'v' or not os.path.isfile(p): return None
+    key = (int(fid), round(float(t), 1)); C = G.setdefault('frc', {})
+    if key in C: return C[key]
+    ff, _ = ffs(E)
+    try:
+        r = subprocess.run([ff, '-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', f'{max(0.0, float(t)):.2f}', '-i', p, '-frames:v', '1', '-vf', 'scale=640:-2', '-f', 'image2', '-c:v', 'mjpeg', '-q:v', '4', '-'],
+                           capture_output=True, timeout=30, creationflags=NO_WINDOW | LOWPRI, stdin=subprocess.DEVNULL)
+        b = r.stdout if r.stdout[:2] == b'\xff\xd8' else None
+    except Exception: b = None
+    if b:
+        if len(C) > 200: C.clear()
+        C[key] = b
+    return b
+
+
+def status(E):
+    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['model'] = job_get(E).get('model') or model_name(E); return st
