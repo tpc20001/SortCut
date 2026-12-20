@@ -1145,7 +1145,7 @@ async function viewPerson(id){const gen=S.gen;
 const TOOLS=[['重複與相似',[['dupes','🔍','找重複的影片','大小一樣、或長度一樣大小差不多'],['sim','🧬','找畫面相似的','看預覽圖比對：轉過檔、縮小、重複下載都找得到'],['like','🎯','跟某一部相似的','從影片頁「⋯」進來']]],
   ['整理',[['rand','🎲','隨機抽一部沒看過的','不知道從哪部開始'],['stats','📊','整理成果統計','省了多少空間、每天分級幾部'],['health','🩺','影片庫健康檢查','壞掉、超短、沒畫面的']]],
   ['🆕 新功能',[['report','📈','分級報表','今天／7 天分級、剪輯、省下的空間、14 天長條圖'],['cre','👥','依作者／主播','從檔名猜作者：每個人幾部、分級了多少'],['sched','🕑','背景工作時段','轉檔、預覽圖…只在幾點到幾點做'],['csv','📤','清單匯出 CSV','檔案總管目前的資料夾＋篩選，存成 Excel 表格'],['space','💽','硬碟空間地圖','每顆硬碟 S／A／E／F／未分級 各佔多少、還剩多少'],['empty','🧹','空資料夾清理','找出一個檔都沒有的資料夾，勾選刪掉'],['week','📆','每週回顧','這 7 天分了幾部（跟前 7 天比）、上傳、剪輯、省下的空間'],['unplug','🔌','拔硬碟前看一下','每顆硬碟現在有沒有在讀寫，✅ 才拔'],['bmall','🔖','所有時間書籤','每部影片標的書籤一次列出，一按從那裡開始播'],['spr','⏱','分級衝刺','倒數 10～45 分鐘專心分級，看分了幾部、有沒有破紀錄'],['upb','📋','上傳看板','還沒傳 → 排隊中 → 今天傳好的，一按排進複製'],['upold','🧺','清理上傳資料夾','上傳資料夾裡放很久的複本丟到資源回收筒'],['mon','📅','依月份','每個月幾部、分級了多少，點一下只看那個月'],['pcs','🖥','硬碟在哪台電腦','每顆硬碟的紀錄最後是哪台電腦寫的'],['rule','⚡','規則分級','還沒分級的，用條件一次標好（可預覽、可復原）'],['flow','🚀','建議的新流程','怎麼把這些新功能串起來用（一步一步）'],['find','⌘','快速找','打幾個字找影片、資料夾、功能（跟電腦 Ctrl+K 一樣）'],['fprog','📂','各資料夾分級進度','哪個資料夾還有最多可以審的，點了直接去'],['chk','🩺','新功能自我檢查','資料庫、設定、上傳資料夾有沒有問題']]],
-  ['電腦',[['ai','🧠','AI 找照片','打「聖誕節」「狗狗」就找到照片、以圖搜圖、勾一勾一次分類（電腦自己跑，不上傳）'],['dance','💃','跳舞精華','螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）'],['portal','📱','其他手機入口（工作／私人…）','再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
+  ['電腦',[['b2','🧠','AI 大腦 2.0（測試中）','新做的 AI 大腦：照片＋影片一起找，每個資料夾自己勾照片／影片；跟跳舞輪流用顯示卡（1.0 照常可用）'],['ai','🧠','AI 找照片','打「聖誕節」「狗狗」就找到照片、以圖搜圖、勾一勾一次分類（電腦自己跑，不上傳）'],['dance','💃','跳舞精華','螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）'],['portal','📱','其他手機入口（工作／私人…）','再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
 const ADV=['ai','ig','dance','portal','xfer'];   // V0.7.17 🧩 進階功能：這幾個＋「🆕 新功能」整組收進一格
 function advKeys(){const K=[...ADV];TOOLS.forEach(([g,L])=>{if(g.startsWith('🆕'))L.forEach(x=>K.push(x[0]))});return K}
 const TLAB={unplug:'unplug_check',bmall:'bookmarks',week:'weekly',spr:'sprint',upb:'copy_to',upold:'copy_to',find:'cmdk',fprog:'folder_prog',rule:'rules',report:'report',cre:'creators',sched:'bg_sched',csv:'list_csv',space:'space_map',empty:'empty_dirs',mon:'months',pcs:'pc_overview'};   // V0.2.53 🆕 工具對應的實驗開關
@@ -1203,6 +1203,50 @@ function voiceCmd(btn){   // V0.7.26 🎤 手機語音指令：暫停／繼續�
     const k=t.replace(/^(?:打開|開啟|去|到)/,'');const q=$('#tlq');if(q){q.value=k;q.oninput&&q.oninput()}
     const C=[...document.querySelectorAll('.wsCard')].filter(c=>c.style.display!=='none'&&c.textContent.includes(k));if(k&&C.length===1)C[0].click()};
   r.start()}
+async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLocaleString();   // V0.8.76 🧠 AI 大腦 2.0（上半：資料夾、建索引、進度）
+  const post=async(x,quiet)=>{const r=await api('/api/b2',x);if(!quiet&&r&&r.message)toast(r.message);return r};
+  tb.innerHTML=`<div id="b2Top"><div class="si"><div class="row" style="gap:6px"><b class="grow">📁 要找的資料夾</b><button class="pill acc" data-b2="add">＋ 加資料夾</button></div>
+      <div class="mu" style="font-size:12px;margin-top:4px">每個資料夾自己勾 📷 照片、🎞 影片。子資料夾另外加也可以，已經做好的不會重做。</div><div id="b2Roots" style="margin-top:6px"></div></div>
+    <div class="si" id="b2St"></div></div><div id="b2Low"></div>`;
+  function rootsHtml(R){if(!R.length)return '<div class="mu" style="padding:8px 2px">還沒有資料夾：按「＋ 加資料夾」</div>';
+    return R.map(r=>`<div class="row" style="gap:6px;align-items:center;margin:4px 0;padding:6px 8px;border:1px solid var(--line,#3a414d);border-radius:10px" data-p="${esc(r.path)}">
+      <span class="grow" style="word-break:break-all;font-size:13px">📁 ${esc(r.path)}</span>
+      <button class="pill${r.photo?' acc':''}" data-b2="ph" title="照片">📷${r.photo?' ✔':''}</button><button class="pill${r.video?' acc':''}" data-b2="vd" title="影片">🎞${r.video?' ✔':''}</button>
+      <button class="pill" data-b2="del" title="不再做這個資料夾（做好的資料留著）">✕</button></div>`).join('')}
+  function stHtml(S){const j=S.job||{},e=(S.ev||{}).job||{},on=!!j.on,run=!!e.run,ph={scan:'看有哪些檔案',photos:'做照片',videos:'做影片',done:'做完了'}[e.phase||j.phase]||'';
+    const inf=S.info||{},pct=e.left!=null&&(e.done||e.left)?Math.round((e.done||0)*100/Math.max(1,(e.done||0)+(e.left||0))):null;
+    return `<div class="row" style="gap:6px;align-items:center"><b class="grow">🧠 建索引${ph?'：'+ph:''}</b>${on||run?`<button class="pill" data-b2="stop">⏸ 停</button>`:`<button class="pill acc" data-b2="start" ${S.roots&&S.roots.length?'':'disabled'}>▶ 建索引</button>`}</div>
+      ${pct!=null&&run?`<div style="height:6px;border-radius:3px;background:#8883;margin:8px 0 4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--acc,#ff7eb6)"></div></div>`:''}
+      <div class="mu" style="font-size:12.5px;margin-top:4px;word-break:break-all">${esc(e.msg||(on?'準備中…':'沒在建'))}</div>
+      ${e.cur&&run?`<div class="mu" style="font-size:12px;margin-top:2px;word-break:break-all">現在：${esc(String(e.cur).split(/[\\/]/).pop())}</div>`:''}
+      ${e.per_hour?`<div class="mu" style="font-size:12px;margin-top:2px">每小時約 ${N(e.per_hour)} 個</div>`:''}
+      <div class="mu" style="font-size:12px;margin-top:6px">共 ${N(inf.files)} 個（📷 ${N(inf.photos)}・🎞 ${N(inf.videos)}）・做好 ${N(inf.done)}・待做 ${N(inf.todo)}・壞檔 ${N(inf.bad)}${S.model?'・模型 '+esc(S.model):'・⚠ 還沒有模型（先到「AI 找照片」下載一個）'}</div>
+      ${S.err?`<div style="color:var(--orange);font-size:12px;margin-top:4px">${esc(S.err)}</div>`:''}`}
+  async function draw(){if(!$('#b2Top'))return clearInterval(T);const S=await api('/api/b2',undefined,{quiet:1}).catch(()=>null);if(!S||!$('#b2Top'))return;
+    const h=JSON.stringify([S.roots,S.job,(S.ev||{}).job,S.info,S.model,S.err]);if(h===sig)return;sig=h;$('#b2Roots').innerHTML=rootsHtml(S.roots||[]);$('#b2St').innerHTML=stHtml(S)}
+  async function pick(){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:9000;background:#0009;display:flex;align-items:flex-end;justify-content:center';
+    d.innerHTML=`<div style="background:var(--panel,#1b1f27);border:1px solid var(--line,#3a414d);border-radius:16px 16px 0 0;width:min(640px,100%);max-height:82vh;display:flex;flex-direction:column;padding:10px">
+      <div class="row" style="gap:6px"><b class="grow">📁 加哪個資料夾</b><button class="pill" data-x>✕</button></div><div id="bpP" class="mu" style="font-size:12px;margin:6px 0;word-break:break-all"></div>
+      <div id="bpL" style="overflow:auto;flex:1;min-height:120px"></div>
+      <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill" data-up>⬆ 上一層</button><span class="grow"></span>
+        <label class="pill"><input type="checkbox" id="bpPh" checked> 📷</label><label class="pill"><input type="checkbox" id="bpVd" checked> 🎞</label><button class="pill acc" data-ok>✔ 加這個</button></div></div>`;
+    document.body.appendChild(d);const close=layer(d);let P='';
+    const go=async p=>{const r=await api(U('/api/ig',{a:'dirs',p}),undefined,{quiet:1}).catch(()=>null);if(!r||!r.ok){toast((r&&r.message)||'讀不到');return}P=r.path;d._up=r.up;
+      $('#bpP',d).textContent=P||'選一顆硬碟';$('[data-ok]',d).disabled=!P;$('[data-up]',d).disabled=r.up==null;
+      $('#bpL',d).innerHTML=(r.dirs||[]).map(x=>`<button class="pill" data-dp="${esc(x.p)}" style="display:block;width:100%;text-align:left;margin:3px 0;font-weight:500">📁 ${esc(x.n)}</button>`).join('')||'<div class="mu" style="padding:10px">（這裡沒有子資料夾）</div>'};
+    d.onclick=async e=>{if(e.target===d||e.target.closest('[data-x]'))return close();const b=e.target.closest('[data-dp]');if(b)return go(b.dataset.dp);
+      if(e.target.closest('[data-up]'))return go(d._up||'');
+      if(e.target.closest('[data-ok]')){const ph=$('#bpPh',d).checked,vd=$('#bpVd',d).checked;if(!ph&&!vd)return toast('照片、影片至少勾一個');const r=await post({a:'root_add',path:P,photo:ph,video:vd},1);
+        if(r.ok){toast('✔ 加好了：'+P);close();sig='';draw()}else toast(r.message||'沒加到')}};
+    go('')}
+  $('#b2Top').onclick=async e=>{const b=e.target.closest('[data-b2]');if(!b)return;const k=b.dataset.b2,row=b.closest('[data-p]'),p=row&&row.dataset.p;
+    if(k==='add')return pick();
+    if(k==='ph'||k==='vd'){const on=!b.classList.contains('acc');await post(k==='ph'?{a:'root_set',path:p,photo:on}:{a:'root_set',path:p,video:on},1)}
+    if(k==='del'){if(!confirm('不再做這個資料夾？\n'+p+'\n（已經做好的資料留著，之後加回來不用重做）'))return;await post({a:'root_del',path:p},1)}
+    if(k==='start')await post({a:'start'});
+    if(k==='stop')await post({a:'stop'});
+    sig='';draw()};
+  draw();T=setInterval(draw,2000)}
 async function tAi(){const tb=$('#tb');let selMode=false,T=null,lastH='',R=null,M='',q='',sel=new Set(),open_=LS.get('aiSet',null);   // V0.7.18 🧠 AI 找照片
   const N=n=>(+n||0).toLocaleString();const post=async(x,quiet)=>{const r=await api('/api/ai',x);if(!quiet&&r&&r.message)toast(r.message);return r};
   const th=id=>U('/api/ai',{a:'th',id});
@@ -2053,7 +2097,7 @@ function toolUse(k){try{const U_=LS.get('toolUse',{})||{};const now=Date.now();c
 function topTools(n){const U_=LS.get('toolUse',{})||{},now=Date.now(),M={};TOOLS.forEach(g=>g[1].forEach(x=>M[x[0]]=x));
   return Object.entries(U_).filter(([k])=>M[k]).map(([k,o])=>[k,o.n*Math.pow(.5,(now-o.t)/(14*864e5))]).filter(x=>x[1]>.6).sort((a,b)=>b[1]-a[1]).slice(0,n).map(([k])=>M[k])}
 function viewTool(k){toolUse(k);V().innerHTML=`<div class="tlh"><button class="back" onclick="history.back()">‹</button><b>${toolName(k)}</b>${k==='ops'?'<a class="pill" href="/fc/?go=tool:ops" style="margin-left:auto;text-decoration:none">🧾 整理的操作紀錄 ›</a>':''}</div><div id="tb"></div>`;
-  const fn=({unplug:tUnplug,bmall:tBmAll,week:tWeek,spr:tSpr,upb:tUpB,upold:tUpOld,flow:tFlow,find:tFind,fprog:tFprog,chk:tChk,rule:tRule,report:tReport,cre:tCre,sched:tSched,csv:tCsv,space:tSpace,empty:tEmpty,mon:tMon,pcs:tPcs,learn:tLearn,dupes:tDupes,sim:tSim,like:tLike,stats:tStats,health:tHealth,conv:tConv,ops:tOps,log:tLog,upd:tUpd,xfer:tXfer,ai:tAi,ig:tIg,dance:tDance,portal:tPortal,adv:tAdv,explore:tExplore})[k];if(fn)fn()}
+  const fn=({unplug:tUnplug,bmall:tBmAll,week:tWeek,spr:tSpr,upb:tUpB,upold:tUpOld,flow:tFlow,find:tFind,fprog:tFprog,chk:tChk,rule:tRule,report:tReport,cre:tCre,sched:tSched,csv:tCsv,space:tSpace,empty:tEmpty,mon:tMon,pcs:tPcs,learn:tLearn,dupes:tDupes,sim:tSim,like:tLike,stats:tStats,health:tHealth,conv:tConv,ops:tOps,log:tLog,upd:tUpd,xfer:tXfer,b2:tB2,ai:tAi,ig:tIg,dance:tDance,portal:tPortal,adv:tAdv,explore:tExplore})[k];if(fn)fn()}
 let LG=[];
 function showGroups(G,sim,msg){LG=G;const el=$('#tres');if(!el)return;$('#lmsg')&&($('#lmsg').textContent=msg||'');
   el.innerHTML=G.length?`<div class="row" style="margin:8px 0"><button class="pill wa" onclick="keepBig()">🏷 每組只留最大的：其他標 F</button></div>`+G.map((g,gi)=>`<div class="panel"><div class="mu">第 ${gi+1} 組</div><div class="list">${g.map(x=>`<div class="it" onclick="openFile(${x.id})">

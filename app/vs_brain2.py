@@ -389,4 +389,9 @@ def frame_at(E, fid, t):
 
 
 def status(E):
-    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['model'] = job_get(E).get('model') or model_name(E); return st
+    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['model'] = job_get(E).get('model') or model_name(E)
+    w = G.get('w')
+    if w and w.alive():                                                          # 工人開著：拿最新的數字（很快；開程式後還沒開工人就用上次的）
+        i = w.call('info', timeout=5)
+        if i.get('ok'): w.info = i; st['info'] = i
+    return st
