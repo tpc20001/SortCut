@@ -395,3 +395,41 @@ def status(E):
         i = w.call('info', timeout=5)
         if i.get('ok'): w.info = i; st['info'] = i
     return st
+
+
+# ------------------------------------------------------------------ V0.8.83 選資料夾（可複選）：勾的這些裡面有幾張照片、幾支影片（外層、裡層都勾只算一次）
+def top_only(paths):
+    """去掉「上一層也有勾」的（外層已經包含它）."""
+    P = sorted({os.path.normpath(str(x)) for x in paths if x}, key=lambda x: (len(x), x)); out = []
+    for p in P:
+        if not any(os.path.normcase(p).startswith(os.path.normcase(q.rstrip(os.sep) + os.sep)) for q in out): out.append(p)
+    return out
+
+
+def count(E, paths, budget=8.0):
+    """數照片／影片（最多花 budget 秒；數不完回 more=True，畫面寫「至少」）."""
+    pe, ve, sk = exts(); pe = set(pe); ve = set(ve); sk = set(sk)
+    t0 = time.time(); np_ = nv = 0; more = False; C = G.setdefault('cnt', {})
+    for root in top_only(paths):
+        c = C.get(root)
+        if c and time.time() - c[3] < 300 and not c[2]: np_ += c[0]; nv += c[1]; continue
+        a = b = 0; st = [root]; cut = False
+        while st:
+            if time.time() - t0 > budget: cut = True; break
+            d = st.pop()
+            try:
+                with os.scandir(d) as it:
+                    for e in it:
+                        n = e.name
+                        try:
+                            if e.is_dir(follow_symlinks=False):
+                                if not n.startswith(('.', '$')) and n.lower() not in sk: st.append(e.path)
+                                continue
+                        except OSError: continue
+                        x = os.path.splitext(n)[1].lower()
+                        if x in pe: a += 1
+                        elif x in ve: b += 1
+            except OSError: pass
+        np_ += a; nv += b; C[root] = (a, b, cut, time.time()); more = more or cut
+        if cut: break
+    return {'ok': True, 'p': np_, 'v': nv, 'more': more, 'n': len(top_only(paths))}

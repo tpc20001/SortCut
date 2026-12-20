@@ -1296,13 +1296,22 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
       <div class="row" style="gap:6px"><b class="grow">📁 加哪個資料夾</b><button class="pill" data-x>✕</button></div><div id="bpP" class="mu" style="font-size:12px;margin:6px 0;word-break:break-all"></div>
       <div id="bpL" style="overflow:auto;flex:1;min-height:120px"></div>
       <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill" data-up>⬆ 上一層</button><span class="grow"></span>
-        <label class="pill"><input type="checkbox" id="bpPh" checked> 📷</label><label class="pill"><input type="checkbox" id="bpVd" checked> 🎞</label><button class="pill acc" data-ok>✔ 加這個</button></div></div>`;
-    document.body.appendChild(d);const close=layer(d);let P='';
+        <label class="pill"><input type="checkbox" id="bpPh" checked> 📷</label><label class="pill"><input type="checkbox" id="bpVd" checked> 🎞</label><button class="pill acc" data-ok>✔ 加這個</button><button class="pill acc" data-okm style="display:none"></button></div>
+      <div id="bpN" style="font-size:12px;margin-top:4px;color:var(--acc,#ff7eb6);word-break:break-all"></div><div class="mu" style="font-size:11.5px;margin-top:2px">左邊打勾可以一次選好幾個（點進子資料夾也能勾，回上一層勾的都還在）；都不勾＝加現在這個</div></div>`;
+    document.body.appendChild(d);const close=layer(d);let P='';const SEL=new Set();   // V0.8.83 可以複選：子資料夾裡也能勾，回上一層原本勾的還在
+    let cq=0;const selUI=()=>{const n=SEL.size,b=$('[data-okm]',d);b.style.display=n?'':'none';b.textContent='✔ 加勾的';$('[data-ok]',d).style.display=n?'none':'';const N_=$('#bpN',d);   // V0.8.83 寫照片／影片數（外層、裡層都勾只算一次）
+      if(!n){N_.textContent='';return}N_.textContent='已選：計算中…';const my=++cq;
+      api('/api/b2',{a:'count',paths:[...SEL]},{quiet:1}).then(r=>{if(my!==cq||!r||!r.ok)return;const m=r.more?'至少 ':'';N_.textContent=`已選：📷 ${m}${N(r.p)} 張・🎞 ${m}${N(r.v)} 支`+(r.more?'（太多了，數到一半）':'')}).catch(()=>{})};
     const go=async p=>{const r=await api(U('/api/ig',{a:'dirs',p}),undefined,{quiet:1}).catch(()=>null);if(!r||!r.ok){toast((r&&r.message)||'讀不到');return}P=r.path;d._up=r.up;
       $('#bpP',d).textContent=P||'選一顆硬碟';$('[data-ok]',d).disabled=!P;$('[data-up]',d).disabled=r.up==null;
-      $('#bpL',d).innerHTML=(r.dirs||[]).map(x=>`<button class="pill" data-dp="${esc(x.p)}" style="display:block;width:100%;text-align:left;margin:3px 0;font-weight:500">📁 ${esc(x.n)}</button>`).join('')||'<div class="mu" style="padding:10px">（這裡沒有子資料夾）</div>'};
+      $('#bpL',d).innerHTML=(r.dirs||[]).map(x=>`<div class="row" style="gap:6px;align-items:center;margin:3px 0"><label style="padding:6px 4px;display:flex;align-items:center" title="勾起來（可以勾好幾個）"><input type="checkbox" data-ck="${esc(x.p)}" ${SEL.has(x.p)?'checked':''} style="width:20px;height:20px"></label><button class="pill grow" data-dp="${esc(x.p)}" style="display:block;text-align:left;font-weight:500">📁 ${esc(x.n)}</button></div>`).join('')||'<div class="mu" style="padding:10px">（這裡沒有子資料夾）</div>';selUI()};
     d.onclick=async e=>{if(e.target===d||e.target.closest('[data-x]'))return close();const b=e.target.closest('[data-dp]');if(b)return go(b.dataset.dp);
       if(e.target.closest('[data-up]'))return go(d._up||'');
+      const ck=e.target.closest('[data-ck]');if(ck){ck.checked?SEL.add(ck.dataset.ck):SEL.delete(ck.dataset.ck);return selUI()}
+      if(e.target.closest('[data-okm]')){const ph=$('#bpPh',d).checked,vd=$('#bpVd',d).checked;if(!ph&&!vd)return toast('照片、影片至少勾一個');let ok=0,bad=[];
+        const T_=(await api('/api/b2',{a:'top',paths:[...SEL]},{quiet:1}).catch(()=>null)||{}).paths||[...SEL];   // 外層有勾的，裡層不用再加
+        for(const p of T_){const r=await post({a:'root_add',path:p,photo:ph,video:vd},1);r.ok?ok++:bad.push(r.message||p)}
+        toast(`✔ 加好 ${ok} 個`+(bad.length?`；沒加到 ${bad.length} 個：${bad[0]}`:''));close();sig='';draw();return}
       if(e.target.closest('[data-ok]')){const ph=$('#bpPh',d).checked,vd=$('#bpVd',d).checked;if(!ph&&!vd)return toast('照片、影片至少勾一個');const r=await post({a:'root_add',path:P,photo:ph,video:vd},1);
         if(r.ok){toast('✔ 加好了：'+P);close();sig='';draw()}else toast(r.message||'沒加到')}};
     go('')}
