@@ -1132,9 +1132,15 @@ def _tune(E, A, F, get_cfg, save_sweet, who, nmax=10):
     A.setdefault('gpu', [0, 0]); A['gpu'][0] += float(X.get('gpu') or 0); A['gpu'][1] += 1
     t1 = A['t0'] + 180; win = now - t1
     if win <= 0: return
-    done = [d for t, d in F if t >= t1]
+    done = [x for x in F if x[0] >= t1]
     if not (win >= 720 and len(done) >= 4) and win < 2400: return
-    rate = round(sum(done) / win, 2); n = int(A['n']); H = A['hist']; H[n] = rate
+    # V0.8.82 使用者發現「6 支 1.82×、7 支 12×、8 支 2.4×」不合理：以前一支看完就把整支的秒數算進這段（很長的片在上一段就開始看、這段才看完 → 這段被灌水）。
+    # 改成：每支只算「落在這段時間裡」的比例（影片秒數 ×（重疊時間 ÷ 這支總共花的時間））
+    def part(x):
+        if len(x) < 3: return x[1] if x[0] >= t1 else 0.0
+        e_, d_, s_ = x[0], x[1], x[2]; ov = max(0.0, min(e_, now) - max(s_, t1))
+        return d_ * ov / max(1.0, e_ - s_)
+    rate = round(sum(part(x) for x in F if x[0] >= t1) / win, 2); n = int(A['n']); H = A['hist']; H[n] = rate
     cpu = A['cpu'][0] / max(1, A['cpu'][1]); A['cpu'] = [0, 0]; gpu = A['gpu'][0] / max(1, A['gpu'][1]); A['gpu'] = [0, 0]
     best = max(H.items(), key=lambda kv: kv[1]); seen = '、'.join(f'{k} 支 {v}×' for k, v in sorted(H.items()))
     def pick():
@@ -1226,7 +1232,7 @@ def _job_bg(E):
                         if not J['stop']: R = _salvage(E, p, Jw, R)              # V0.7.78 後半段壞掉：只看前面好的那段
                     if J['stop']: release(p); break
                     Jw['cur'] = ''; finish(E, p, R, Jw); J['done'] += 1
-                    if R.get('dur') and not R.get('_err'): FD.append((time.time(), float(R['dur']))); del FD[:-2000]
+                    if R.get('dur') and not R.get('_err'): FD.append((time.time(), float(R['dur']), t0_)); del FD[:-2000]   # V0.8.82 記開始時間（量甜蜜點時只算落在這段的部分）
             finally: W_.pop(i, None)
         T_ = [threading.Thread(target=one, args=(i,), name=f'DanceLocal{i}', daemon=True) for i in range(10)]
         for t_ in T_: t_.start(); time.sleep(0.3)
@@ -1274,6 +1280,7 @@ def helper_api(E, req_json, who, a):
         for p_ in req_json.get('hold') or []:                                   # V0.8.33 幫手手上排著的也算「還在做」：續約（以前排太久 15 分鐘就被收回 → 算完交不出去、白做）
             q_ = Q.get(p_)
             if q_ and q_['who'] == who: q_['t'] = now
+            elif not q_ and isinstance(p_, str) and os.path.exists(p_) and not _has_res(E, p_): Q[p_] = {'who': who, 't': now}   # V0.8.82 主電腦重開過（排隊紀錄不見了）：幫手手上已經有的照樣算它的，不要再發給別人、不要重傳
         return {'ok': True, 'spd': spd_view(), 'px': px_brief(), 'left': left_brief(E), 'amax': int(_cfg(E).get('amax') or 60), 'setpar': (_cfg(E).get('hpars') or {}).get(who)}         # V0.8.05 還剩幾支（幫手推算要幾天）；順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
     if a == 'take':
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
@@ -1689,18 +1696,20 @@ def _helper_bg(E):
     import queue
     d = htmp(E)
     QQ = queue.Queue(maxsize=max(1, int(_hcfg(E).get('pre') or 50))); held = {}   # V0.7.76 幫手先傳好最多 50 支排著（使用者要的）                                      # held：拿到、還沒算完的 {p: t}
-    keep = set()
+    keep = set(); pend = []
     for j in sorted(d.glob('sc_*.json')):                                       # V0.8.35 重開／熱更新：上次傳好、還沒算的直接接著算（以前全部刪掉、排隊的 18 支一下子不見又要重傳）
         try:
             t = json.loads(j.read_text(encoding='utf-8')); f = Path(str(j)[:-5])
-            if f.exists() and f.stat().st_size == t.get('z') and QQ.qsize() < QQ.maxsize:
+            if t.get('part'):                                                    # V0.8.82 下載到一半（更新、重開打斷）：留著，等一下從斷掉的地方接著傳
+                pend.append(t); held[t['p']] = time.time(); keep |= {f.name, j.name}
+            elif f.exists() and f.stat().st_size == t.get('z') and QQ.qsize() < QQ.maxsize:
                 t['_t0'] = t['_t1'] = time.time(); QQ.put_nowait((t, t['p'], f)); held[t['p']] = time.time(); keep |= {f.name, j.name}
         except Exception: pass
     for x in list(d.iterdir()):                                                  # 上次沒刪乾淨的暫存
         if x.name.startswith('sc_') and x.name not in keep:
             try: x.unlink()
             except Exception: pass
-    if keep: HS['msg'] = f'接著算上次傳好的 {len(keep) // 2} 支'; HS['wait'] = QQ.qsize()
+    if keep: HS['msg'] = f'接著算上次傳好的 {QQ.qsize()} 支' + (f'，{len(pend)} 支接著傳' if pend else ''); HS['wait'] = QQ.qsize()
     live = lambda: not HS['stop'] and _hcfg(E)['on'] and S.get('gen') is GEN
 
     def beat():                                                                 # 每分鐘：手上每一支都跟主電腦說「我還在」
@@ -1731,7 +1740,7 @@ def _helper_bg(E):
                 sp_ = hr.get('setpar')                                          # V0.8.61 在主電腦（手機）調了這台同時算幾支 → 這台照做
                 if sp_ and sp_[1] != _hcfg(E).get('setpar_t'): h_ = _hcfg(E); h_['setpar_t'] = sp_[1]; c_ = _cfg(E); c_['helper'] = h_; E.cfg.set('dance', c_); helper_setup(E, par=sp_[0])
                 HS['mleft'] = hr.get('left') or HS.get('mleft')
-                t = _hcall(E, 'take')
+                t = dict(pend.pop(0), ok=True) if pend else _hcall(E, 'take')      # V0.8.82 上次傳到一半的先接著傳（不用跟主電腦再要）
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
             if not t.get('ok'): HS['msg'] = t.get('message') or '主電腦不給'; time.sleep(30); continue
@@ -1741,6 +1750,9 @@ def _helper_bg(E):
             p = t['p']; held[p] = time.time(); f = d / ('sc_' + t['id'] + os.path.splitext(t['n'])[1])
             try:
                 got = f.stat().st_size if f.exists() else 0; HS['dl'] = {'z': t['z'], 'got': got, 'on': True}; t['_t0'] = time.time()
+                if got < t['z']:
+                    try: Path(str(f) + '.json').write_text(json.dumps(dict({k: v for k, v in t.items() if not k.startswith('_') and k != 'ok'}, part=True), ensure_ascii=False), encoding='utf-8')   # V0.8.82 傳到一半被打斷也知道是哪支
+                    except Exception: pass
                 while got < t['z'] and live():
                     h = _hcfg(E)
                     rq = urllib.request.Request(h['master'].rstrip('/') + '/api/dhelp?' + urllib.parse.urlencode({'a': 'get', 'p': p}),
@@ -1762,7 +1774,7 @@ def _helper_bg(E):
                 if not live(): break
                 if f.stat().st_size != t['z']: raise RuntimeError('下載不完整')
                 t['_t1'] = time.time(); HS['wait'] = QQ.qsize() + 1
-                try: Path(str(f) + '.json').write_text(json.dumps({k: v for k, v in t.items() if not k.startswith('_')}, ensure_ascii=False), encoding='utf-8')   # V0.8.35 記下這支是哪個（重開／熱更新後直接接著算，不用重傳）
+                try: Path(str(f) + '.json').write_text(json.dumps({k: v for k, v in t.items() if not k.startswith('_') and k not in ('ok', 'part')}, ensure_ascii=False), encoding='utf-8')   # V0.8.35 記下這支是哪個（重開／熱更新後直接接著算，不用重傳）
                 except Exception: pass
                 while live():
                     try: QQ.put((t, p, f), timeout=5); break
@@ -1805,7 +1817,7 @@ def _helper_bg(E):
                     elif k in ('msg', 'paused'): HS[k] = v
             try:
                 J = _J(stop=False); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_)
-                if R.get('dur'): FDH.append((time.time(), float(R['dur']))); del FDH[:-2000]
+                if R.get('dur'): FDH.append((time.time(), float(R['dur']), t0_)); del FDH[:-2000]
                 try: _tune(E, ATH, FDH, lambda: _hcfg(E).get('par', 2), _sweet_h(E), lab(''), HMAX)
                 except Exception: pass
                 turn_after_dance(time.time() - t0_); slot_add(E, R.get('dur'), time.time() - t0_)
