@@ -1223,7 +1223,7 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
       <div class="mu" style="font-size:12px;margin-top:6px">共 ${N(inf.files)} 個（📷 ${N(inf.photos)}・🎞 ${N(inf.videos)}）・做好 ${N(inf.done)}・待做 ${N(inf.todo)}・壞檔 ${N(inf.bad)}${S.model?'・模型 '+esc(S.model):'・⚠ 還沒有模型（先到「AI 找照片」下載一個）'}</div>
       ${S.err?`<div style="color:var(--orange);font-size:12px;margin-top:4px">${esc(S.err)}</div>`:''}`}
   async function draw(){if(!$('#b2Top'))return clearInterval(T);const S=await api('/api/b2',undefined,{quiet:1}).catch(()=>null);if(!S||!$('#b2Top'))return;
-    const h=JSON.stringify([S.roots,S.job,(S.ev||{}).job,S.info,S.model,S.err]);if(h===sig)return;sig=h;$('#b2Roots').innerHTML=rootsHtml(S.roots||[]);$('#b2St').innerHTML=stHtml(S)}
+    window._b2R=S.roots||[];const h=JSON.stringify([S.roots,S.job,(S.ev||{}).job,S.info,S.model,S.err]);if(h===sig)return;sig=h;$('#b2Roots').innerHTML=rootsHtml(S.roots||[]);$('#b2St').innerHTML=stHtml(S)}
   async function pick(){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:9000;background:#0009;display:flex;align-items:flex-end;justify-content:center';
     d.innerHTML=`<div style="background:var(--panel,#1b1f27);border:1px solid var(--line,#3a414d);border-radius:16px 16px 0 0;width:min(640px,100%);max-height:82vh;display:flex;flex-direction:column;padding:10px">
       <div class="row" style="gap:6px"><b class="grow">📁 加哪個資料夾</b><button class="pill" data-x>✕</button></div><div id="bpP" class="mu" style="font-size:12px;margin:6px 0;word-break:break-all"></div>
@@ -1246,6 +1246,55 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
     if(k==='start')await post({a:'start'});
     if(k==='stop')await post({a:'stop'});
     sig='';draw()};
+  // ---- V0.8.77 下半：搜尋、篩選、位置＋子資料夾、結果格子（捲到底載入更多；沒打字就列全部）
+  let F=LS.get('b2F',null)||{kind:'',folder:'',q:''},items=[],total=0,busy=false,end=false,src='list',shown=0,gen=0;
+  const fmtT=t=>{t=Math.max(0,Math.round(+t||0));const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s_=t%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s_).padStart(2,'0')};
+  const base=p=>String(p||'').split(/[\\/]/).pop();
+  $('#b2Low').innerHTML=`<div class="si"><form id="b2F" class="row" style="gap:6px" autocomplete="off"><input id="b2Q" class="grow" type="search" placeholder="🔍 打字找（照片＋影片）：海邊、狗狗、跳舞…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="min-width:0">
+      <button class="pill acc">找</button></form>
+      <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap" id="b2K"></div>
+      <style>#b2Loc a{color:var(--acc,#ff7eb6);text-decoration:none;font-weight:600}</style><div id="b2Loc" class="mu" style="font-size:12px;margin-top:8px;word-break:break-all"></div><div id="b2Dirs" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px;margin-top:6px"></div></div>
+    <div id="b2Info" class="mu" style="font-size:12.5px;margin:6px 2px"></div>
+    <div id="b2G" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:4px"></div><div id="b2End" style="height:40px"></div>`;
+  $('#b2Q').value=F.q||'';
+  const save=()=>LS.set('b2F',F);
+  function kinds(){$('#b2K').innerHTML=[['','全部'],['p','📷 照片'],['v','🎞 影片']].map(([k,n])=>`<button class="pill${F.kind===k?' acc':''}" data-k2="${k}">${n}</button>`).join('')+(F.q?`<button class="pill" data-k2="clr">✕ 清掉「${esc(F.q)}」</button>`:'')}
+  async function loc(){const r=await api('/api/b2',{a:'dirs',folder:F.folder||''},{quiet:1}).catch(()=>null);if(!r||!r.ok){$('#b2Dirs').innerHTML='';return}
+    const roots=(window._b2R||[]).map(x=>x.path);const R=roots.find(x=>F.folder&&(F.folder===x||F.folder.startsWith(x.replace(/[\\/]+$/,'')+'/')||F.folder.startsWith(x.replace(/[\\/]+$/,'')+'\\')));
+    let crumbs=`<a href="#" data-loc="">🏠 全部資料夾</a>`;
+    if(F.folder&&R){const rest=F.folder.slice(R.length).split(/[\\/]/).filter(Boolean);let acc=R;crumbs+=` › <a href="#" data-loc="${esc(R)}">${esc(R)}</a>`;
+      rest.forEach(n=>{acc=acc.replace(/[\\/]+$/,'')+(R.includes('\\')?'\\':'/')+n;crumbs+=` › <a href="#" data-loc="${esc(acc)}">${esc(n)}</a>`})}
+    $('#b2Loc').innerHTML='📍 '+crumbs;
+    $('#b2Dirs').innerHTML=(r.dirs||[]).map(d=>`<button class="pill" data-loc="${esc(d.path)}" style="display:block;text-align:left;padding:6px 8px;height:auto;white-space:normal;line-height:1.3">
+      <div style="font-weight:600;word-break:break-all;font-size:12.5px">📁 ${esc(F.folder?d.name:d.path)}</div><div class="mu" style="font-size:11px">📷 ${N(d.p)}・🎞 ${N(d.v)}・好了 ${N(d.done)}／${N(d.n)}</div></button>`).join('')}
+  function cell(x){const st=x.state,bad=st===-1,todo=st===0,v=x.kind==='v';
+    const tag=bad?`<span style="position:absolute;left:3px;top:3px;background:#c33d;color:#fff;font-size:10px;padding:1px 4px;border-radius:4px" title="${esc(x.err||'')}">壞檔</span>`:todo?`<span style="position:absolute;left:3px;top:3px;background:#0009;color:#fff;font-size:10px;padding:1px 4px;border-radius:4px">⏳ 還沒做</span>`:'';
+    const tm=v?`<span style="position:absolute;right:3px;bottom:3px;background:#000b;color:#fff;font-size:10.5px;padding:1px 4px;border-radius:4px">${x.ts!=null&&src==='search'?'▶ '+fmtT(x.ts):'🎞 '+(x.dur?fmtT(x.dur):'')}</span>`:'';
+    const segs=v&&x.segs&&x.segs.length>1?`<span style="position:absolute;left:3px;bottom:3px;background:#000b;color:#fff;font-size:10px;padding:1px 4px;border-radius:4px">${x.segs.length} 段</span>`:'';
+    return `<div data-i="${x._i}" style="position:relative;aspect-ratio:1;background:#8882;border-radius:6px;overflow:hidden;cursor:pointer">${st===1||src==='search'?`<img loading="lazy" src="${U('/api/b2',{a:'th',id:x.id})}" data-n="${esc(base(x.path))}" onerror="aiBad(this)" style="width:100%;height:100%;object-fit:cover">`:`<div class="mu" style="display:flex;align-items:center;justify-content:center;height:100%;font-size:11px;padding:4px;text-align:center;word-break:break-all">${v?'🎞':'📷'} ${esc(base(x.path))}</div>`}${tag}${tm}${segs}</div>`}
+  function paint(more){const g=$('#b2G');if(!g)return;const L=items.slice(more?shown:0,(more?shown:0)+60);if(!more){g.innerHTML='';shown=0}g.insertAdjacentHTML('beforeend',L.map(cell).join(''));shown+=L.length}
+  async function load(reset){if(busy&&!reset)return;const my=reset?++gen:gen;busy=true;
+    try{if(reset){items=[];shown=0;end=false;$('#b2G').innerHTML='';$('#b2Info').textContent='讀取中…'}
+      if(F.q){src='search';if(reset){const r=await api('/api/b2',{a:'search',q:F.q,kind:F.kind,folder:F.folder||'',lim:300});if(my!==gen)return;
+          if(!r.ok){$('#b2Info').textContent=r.message||'找不到';end=true;return}items=(r.items||[]).map((x,i)=>Object.assign(x,{_i:i,state:1}));end=true;
+          $('#b2Info').textContent=`找到 ${N(items.length)} 個（從 ${N(r.n_frames)} 張畫面裡找，${r.ms} 毫秒）`+(items.length?'':'：換個說法試試')}
+        if(shown<items.length)paint(shown>0);return}
+      src='list';if(end){return}
+      const r=await api('/api/b2',{a:'list',folder:F.folder||'',kind:F.kind,off:items.length,lim:120});if(my!==gen)return;
+      if(!r||r.ok===false){$('#b2Info').textContent=(r&&r.message)||'讀不到';end=true;return}
+      const L=(r.items||[]).map((x,i)=>Object.assign(x,{_i:items.length+i}));items=items.concat(L);total=r.total;end=items.length>=total||!L.length;
+      $('#b2Info').textContent=total?`共 ${N(total)} 個（沒打字＝全部列出，包括還沒做的）`:'這裡還沒有檔案：上面加資料夾、按 ▶ 建索引';
+      const g=$('#b2G');g.insertAdjacentHTML('beforeend',L.map(cell).join(''));shown=items.length}
+    finally{if(my===gen)busy=false}}
+  function reload(){save();kinds();loc();load(true)}
+  $('#b2F').onsubmit=e=>{e.preventDefault();F.q=$('#b2Q').value.trim();$('#b2Q').blur();reload()};
+  $('#b2Low').onclick=e=>{const k=e.target.closest('[data-k2]');if(k){if(k.dataset.k2==='clr'){F.q='';$('#b2Q').value=''}else F.kind=k.dataset.k2;return reload()}
+    const l=e.target.closest('[data-loc]');if(l){e.preventDefault();F.folder=l.dataset.loc;return reload()}
+    const c=e.target.closest('[data-i]');if(c){const x=items[+c.dataset.i];if(x)b2Open(x,items,src)}};
+  function b2Open(x){const u=U('/api/b2',{a:'file',id:x.id});window.open(x.kind==='v'&&x.ts?u+'#t='+Math.floor(x.ts):u,'_blank')}   // 第 13 步換成主播清單那個播放器
+  const io=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)&&$('#b2G'))load(false)},{rootMargin:'600px'});io.observe($('#b2End'));
+  {const r0=await api('/api/b2',undefined,{quiet:1}).catch(()=>null);window._b2R=(r0&&r0.roots)||[]}
+  reload();
   draw();T=setInterval(draw,2000)}
 async function tAi(){const tb=$('#tb');let selMode=false,T=null,lastH='',R=null,M='',q='',sel=new Set(),open_=LS.get('aiSet',null);   // V0.7.18 🧠 AI 找照片
   const N=n=>(+n||0).toLocaleString();const post=async(x,quiet)=>{const r=await api('/api/ai',x);if(!quiet&&r&&r.message)toast(r.message);return r};
