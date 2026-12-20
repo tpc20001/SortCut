@@ -223,7 +223,7 @@ def pause(E, why=''):
     """讓路（例如跳舞要用顯示卡）：why 空＝繼續."""
     G['paused'] = str(why or '')
     w = G.get('w')
-    if w and w.alive(): return w.call('pause', timeout=10, why=G['paused'])
+    if w and w.alive(): return w.call('pause', timeout=10, why=G['paused'] or G.get('yld', ''))
     return {'ok': True}
 
 
@@ -248,10 +248,24 @@ def _wait(E, ev, t0):
         w = G.get('w')
         if not (w and w.alive()): return 'dead'
         last = max(o.get('_t', 0), b.get('_t', 0), t0)
-        if G.get('paused'): G['ev']['beat'] = {'_t': time.time()}                  # 讓路中不算卡住
+        _yield(E)
+        if G.get('paused') or G.get('yld'): G['ev']['beat'] = {'_t': time.time()}  # 讓路中不算卡住
         elif time.time() - last > DOG: return 'dog'
         o_ = dict(o); _jev(run=True, phase=ev, msg=o_.get('msg', ''), cur=o_.get('cur', ''), done=o_.get('done', 0), left=o_.get('left', 0), per_hour=o_.get('per_hour', 0))
         time.sleep(1)
+
+
+def _yield(E):
+    """V0.8.75 跟 💃 跳舞精華輪流用顯示卡（規則跟 1.0 一樣，看 vs_dance.brain_should_pause）；只在做照片／影片時讓."""
+    why = ''
+    try:
+        if (G['ev'].get('job') or {}).get('phase') in ('photos', 'videos'):
+            import vs_dance; why = vs_dance.brain_should_pause() or ''
+    except Exception: why = ''
+    if why == G.get('yld', ''): return
+    G['yld'] = why; eff = G.get('paused') or why
+    w = G.get('w')
+    if w and w.alive(): threading.Thread(target=w.call, args=('pause',), kwargs={'timeout': 10, 'why': eff}, daemon=True).start()
 
 
 def _restart(E, why, cur=''):
@@ -276,7 +290,8 @@ def _job_run(E):
             if ph == 'scan': r = scan(E, j.get('only') or None)
             elif ph == 'photos': r = photos(E, j.get('model') or None, j.get('only') or None)
             else: r = videos(E, j.get('model') or None, j.get('only') or None)
-            if G.get("paused"): worker(E).call('pause', timeout=10, why=G['paused'])
+            G['yld'] = None                                                      # 新的一段：讓路狀態重新送一次
+            if G.get('paused'): worker(E).call('pause', timeout=10, why=G['paused'])
             if not r.get('ok'):
                 if 'already' in str(r) or '已經在' in str(r.get('message', '')): pass        # 已經在跑：等它
                 else:

@@ -381,7 +381,19 @@ def _brain():
             if x.get('run') and x.get('stage') == 'vprep' and '等前一個' in str(x.get('msg') or '') and not x.get('hold'): continue   # V0.8.52 只是在等（沒在用顯示卡）≠ 忙：不要讓跳舞白白停著
             if x.get('run'): return {'k': k, 'done': x.get('done', 0), 'total': x.get('total', 0), 'msg': x.get('msg', ''), 'hold': x.get('hold', ''), 'rate': x.get('rate', 0)}
     except Exception: pass
-    return None
+    return _brain2()
+
+
+def _brain2():
+    """V0.8.75 🧠 AI 大腦 2.0 在做（照片／影片；只是在看有哪些檔案不算，沒用顯示卡）."""
+    G2 = getattr(sys, '_vs_b2G', None)
+    if not G2: return None
+    try:
+        j = G2['ev'].get('job') or {}
+        if not j.get('run') or j.get('phase') not in ('photos', 'videos'): return None
+        d = int(j.get('done') or 0); l_ = int(j.get('left') or 0)
+        return {'k': 'b2', 'done': d, 'total': d + l_, 'msg': j.get('msg', ''), 'hold': G2.get('paused') or G2.get('yld') or '', 'rate': j.get('per_hour', 0)}
+    except Exception: return None
 
 
 GWK = ('dance', 'brain', 'smooth', 'px')
@@ -481,6 +493,9 @@ def gpu_work(E):
     B = _brain()
     if SMQ.get('run'): W.append({'c': 'smooth', 'k': '🎞 精華轉順滑版', 'on': 'GPU 編碼', 'pct': round(SMQ.get('done', 0) * 100 / max(1, SMQ.get('done', 0) + SMQ.get('left', 0))), 'left': SMQ.get('left', 0),   # V0.8.62
                                  'state': f"轉好 {SMQ.get('done', 0)} 支" + (f"・跳過 {SMQ['err']} 支" if SMQ.get('err') else '') + (f"・現在：{SMQ.get('cur')}" if SMQ.get('cur') else '')})
+    B2 = _brain2()
+    if B2: W.append({'c': 'brain2', 'k': '🧠 AI 大腦 2.0', 'on': 'GPU', 'pct': round(B2['done'] * 100 / B2['total']) if B2['total'] else 0, 'left': max(0, B2['total'] - B2['done']), 'state': ('⏸ ' + B2['hold']) if B2.get('hold') else ((B2.get('msg') or '')[:60] or '算中')})
+    if B and B['k'] == 'b2': B = None
     if B: W.append({'c': 'brain', 'k': '🧠 AI 大腦 ' + ('建索引' if B['k'] == 'index' else '找臉'), 'on': 'GPU', 'pct': round(B['done'] * 100 / B['total']) if B['total'] else 0, 'left': max(0, B['total'] - B['done']), 'state': ('⏸ ' + B['hold']) if B.get('hold') else ((B.get('msg') or '')[:60] or '算中')})
     else:                                                                       # V0.8.47 沒在建也寫出來（以前整行不見，看不出 AI 大腦在等什麼）
         AG = getattr(sys, '_vs_aiG', None) or {}; ix = {}
@@ -2206,9 +2221,13 @@ def work_ctl(E, c, a='stop'):
     if c in ('brain', 'all'):
         try: A.index_stop(E); A.faces_stop(E)
         except Exception: pass
+    if c in ('brain2', 'all'):                                                   # V0.8.75 🧠 AI 大腦 2.0 停
+        try:
+            import vs_brain2; vs_brain2.job_stop(E)
+        except Exception: pass
     if c in ('smooth', 'all'): SMQ['stop'] = True                                 # V0.8.62 轉順滑版先停（主播清單按「一鍵轉檔」再接著轉）
     if c in ('conv', 'thumb'): E.bg_set_pause(c, True, '後台')
     if c == 'all': E.bg_all(True)
     return {'ok': True, 'message': {'dance': '💃 跳舞精華停了（要再開：跳舞頁按開始）', 'helper': '🤝 這台先不當幫手了（幫手小視窗按「開始幫忙」恢復）',
-                                    'px': '🔵 不再轉 480p 給幫手（跳舞頁效能那條拉回來就恢復）', 'brain': '🧠 AI 大腦停了', 'smooth': '🎞 轉順滑版先停（主播清單按「一鍵轉檔」接著轉）', 'conv': '轉檔暫停', 'thumb': '預覽圖暫停',
+                                    'px': '🔵 不再轉 480p 給幫手（跳舞頁效能那條拉回來就恢復）', 'brain': '🧠 AI 大腦停了', 'brain2': '🧠 AI 大腦 2.0 停了（要再開：AI 大腦 2.0 按開始）', 'smooth': '🎞 轉順滑版先停（主播清單按「一鍵轉檔」接著轉）', 'conv': '轉檔暫停', 'thumb': '預覽圖暫停',
                                     'all': '⏸ 全部停了：背景工作暫停、跳舞停、AI 大腦停、不當幫手、不轉 480p'}.get(c, '好')}

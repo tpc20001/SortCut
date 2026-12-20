@@ -1216,8 +1216,10 @@ class WebServer:
             import vs_dance as DN, vs_ai as A_; r_ = DN.brain_first(int(d.get('k') or 30))
             try:                                                                 # AI 大腦現在沒在做：順便把影片索引接著做（做過的會跳過）
                 G_ = A_._G(E)
+                if d.get('c') == 'brain2': r_['message'] = r_['message'].replace('AI 大腦', 'AI 大腦 2.0', 1); raise StopIteration   # V0.8.75 2.0 插隊：不要順便開 1.0 的影片索引
                 if not G_.get('vprep') and not (G_['ev'].get('index') or {}).get('run'):
                     r2 = A_.index_videos(E); r_['message'] += '；' + str(r2.get('message') or ('開始接著建影片索引' if r2.get('ok') is not False else ''))
+            except StopIteration: pass
             except Exception as ex: r_['message'] += f'；影片索引沒接上：{ex}'[:80]
             r_['ctl'] = E.bg_view(); return jresp(r_)
         if a == 'work':                                                          # V0.8.25 懸浮窗：停掉某一件（跳舞／幫手／480p／AI 大腦／轉檔／預覽圖／全部）
