@@ -123,6 +123,7 @@ class Worker:
     def op_scan(self, r):
         """背景掃描（不等）：進度用事件 {ev:'scan'} 回報。roots＝[{path, photo, video}]."""
         if getattr(self, 'sc', None) and self.sc.is_alive(): return {'ok': False, 'message': '已經在掃了'}
+        self.stop_scan = False                                                   # V0.8.88 之前按過停（沒在掃）留下的旗子不要害新的一次馬上停
         self.sc = threading.Thread(target=self.scan_all, args=(r.get('roots') or [], r.get('pext') or [], r.get('vext') or [], r.get('skip') or []), name='B2Scan', daemon=True)
         self.sc.start(); return {'started': True}
 

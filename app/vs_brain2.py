@@ -163,6 +163,8 @@ def scan(E, only=None):
     if only:
         o = os.path.normpath(str(only)); L = [dict(x, path=o) for x in L if os.path.normcase(o + os.sep).startswith(os.path.normcase(x['path'].rstrip(os.sep) + os.sep)) or os.path.normcase(o) == os.path.normcase(x['path'])][:1]
     if not L: return {'ok': False, 'message': '還沒有要做的資料夾'}
+    nc = lambda x: os.path.normcase(x.rstrip(os.sep) + os.sep)                  # V0.8.88 F 槽整顆加進來、裡面某個資料夾也在：裡面那個不用再掃一次
+    L = [x for x in L if not any(y is not x and nc(x['path']).startswith(nc(y['path'])) and nc(x['path']) != nc(y['path']) and (y.get('photo') or not x.get('photo')) and (y.get('video') or not x.get('video')) for y in L)]
     p, v, sk = exts()
     return worker(E).call('scan', timeout=60, roots=L, pext=p, vext=v, skip=sk)
 
@@ -208,7 +210,12 @@ def job_get(E): return dict(E.cfg.get('b2_job') or {})
 
 def job_start(E, only=None, model=None):
     j = {'on': True, 'only': only or '', 'model': model or '', 't': time.time(), 'phase': 'scan'}
-    E.cfg.set('b2_job', j); G['stop'] = False; boot(E); return {'ok': True, 'job': j}
+    E.cfg.set('b2_job', j); G['stop'] = False
+    t = G.get('jt')
+    if t and t.is_alive():                                                       # V0.8.88 正在做的時候又按建索引（例如剛加了 F 槽）：停下手上這段，從「看有哪些檔案」重新開始（做好的不會重做）
+        G['rejob'] = True; _jev(run=True, phase='scan', msg='有新加的資料夾：先停下手上這支，重新看有哪些檔案…')
+        return {'ok': True, 'job': j, 'message': '好，重新看有哪些檔案（做好的不會重做）'}
+    boot(E); return {'ok': True, 'job': j}
 
 
 def job_stop(E):
@@ -243,6 +250,7 @@ def _wait(E, ev, t0):
     """等某一段做完（事件 run=False 而且是這次開始之後的）；看門狗：10 分鐘沒任何進度 → 回 'dog'."""
     while True:
         if G.get('stop'): return 'stop'
+        if G.get('rejob'): return 'rejob'
         o = G['ev'].get(ev) or {}; b = G['ev'].get('beat') or {}
         if o.get('_t', 0) >= t0 and not o.get('run'): return 'done'
         w = G.get('w')
@@ -300,6 +308,13 @@ def _job_run(E):
                     time.sleep(30); continue
             k = _wait(E, ph, t0)
             if k == 'stop': break
+            if k == 'rejob':                                                     # V0.8.88 重新從掃描開始（新的資料夾才會被看到）
+                G['rejob'] = False; w = G.get('w')
+                if w and w.alive():
+                    for op in ('scan_stop', 'photos_stop', 'videos_stop'): w.call(op, timeout=10)
+                    t_ = time.time()
+                    while time.time() - t_ < 120 and any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos')): time.sleep(0.5)
+                j = job_get(E); j['phase'] = 'scan'; E.cfg.set('b2_job', j); continue
             if k in ('dog', 'dead'):
                 cur = (G['ev'].get(ph) or {}).get('cur', '') if ph != 'scan' else ''
                 _jev(run=True, msg=('10 分鐘沒有進度' if k == 'dog' else 'AI 工人關掉了') + '：重開' + (f'，跳過 {os.path.basename(cur)}' if cur and k == 'dog' else ''))
