@@ -98,7 +98,8 @@ def worker(E):
     except OSError: mt = 0
     with G['lock']:
         w = G['w']
-        if w and w.alive() and G.get('mt') and G['mt'] != mt and not (G['ev'].get('job') or {}).get('run'):
+        busy = any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos'))   # V0.8.89 以前看「整個工作」在不在跑 → 一直在跑就永遠換不到新的工人（熱更新的修正用不到）；改成只看工人手上有沒有在做
+        if w and w.alive() and G.get('mt') and G['mt'] != mt and not busy:
             old = w; G['w'] = None; threading.Thread(target=old.stop, daemon=True).start(); w = None
         if not w: w = G['w'] = Worker(E); G['mt'] = mt
     return w
@@ -293,6 +294,8 @@ def _job_run(E):
             if not j.get('on'): break
             ph = j.get('phase') or 'scan'
             if ph == 'done': break
+            t_ = time.time()                                                     # V0.8.89 上一段還在收尾（例如剛按停）：等它停好再開下一段，也讓熱更新後能換新的工人
+            while time.time() - t_ < 60 and any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos')) and G.get('w') and G['w'].alive(): time.sleep(0.5)
             _jev(run=True, phase=ph, msg={'scan': '看有哪些檔案', 'photos': '做照片', 'videos': '做影片'}.get(ph, ph))
             t0 = time.time()
             if ph == 'scan': r = scan(E, j.get('only') or None)
