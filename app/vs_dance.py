@@ -695,7 +695,7 @@ SPD = S.setdefault('spd', [])                                                 # 
 
 
 def spd_add(dur, z, wall):
-    if wall > 0.5 and float(dur or 0) > 0: SPD.append((float(dur or 0), float(z or 0), float(wall), time.time())); del SPD[:-40]
+    if wall > 0.5 and float(dur or 0) > 0: SPD.append((float(dur or 0), float(z or 0), float(wall), time.time())); del SPD[:-300]                     # V0.8.81 留多一點：要能算最近 1 小時
 
 
 def _union(iv):
@@ -711,16 +711,21 @@ def _union(iv):
 
 def spd_view():
     """回 {'x': 每秒處理幾秒影片（倍速）, 'mb': 每秒幾 MB, 'n': 幾支算的}；還沒有資料回 None."""
-    L = [x for x in SPD if x[0] > 0 and x[2] > 0]                               # V0.7.84 只算有算完的；去掉最快、最慢的（卡住、失敗那種），剩下的才是顯示卡真正的速度
-    if not L: return None
+    L0 = [x for x in SPD if x[0] > 0 and x[2] > 0]                              # V0.7.84 只算有算完的；去掉最快、最慢的（卡住、失敗那種），剩下的才是顯示卡真正的速度
+    if not L0: return None
+    now = time.time(); win = 0                                                  # V0.8.81 使用者要的：只看最近 30 分鐘（太少就 1 小時；再少才用全部）
+    for m in (30, 60):
+        L = [x for x in L0 if len(x) > 3 and now - x[3] <= m * 60]
+        if len(L) >= 4: win = m; break
+    else: L = L0[-40:]
     if len(L) >= 4: L = sorted(L, key=lambda x: x[0] / x[2])[1:-1]
     w = sum(x[2] for x in L); x1 = sum(x[0] for x in L) / w
     T = [x for x in L if len(x) > 3]                                            # V0.8.53 整台的倍速：同時看好幾支時，重疊的時間只算一次（使用者：要看整體的效能，不是一支一支）
     u = _union([(x[3] - x[2], x[3]) for x in T]) if len(T) >= 2 else 0
     if u > 0 and u < w * 0.95:
         xs = sum(x[0] for x in T) / u
-        return {'x': round(xs, 2), 'x1': round(x1, 2), 'par': round(w / u, 1), 'mb': round(sum(x[1] for x in T) / u / 1e6, 2), 'n': len(L)}
-    return {'x': round(x1, 2), 'mb': round(sum(x[1] for x in L) / w / 1e6, 2), 'n': len(L)}
+        return {'x': round(xs, 2), 'x1': round(x1, 2), 'par': round(w / u, 1), 'mb': round(sum(x[1] for x in T) / u / 1e6, 2), 'n': len(L), 'win': win}
+    return {'x': round(x1, 2), 'mb': round(sum(x[1] for x in L) / w / 1e6, 2), 'n': len(L), 'win': win}
 
 
 def _has_res(E, p):
