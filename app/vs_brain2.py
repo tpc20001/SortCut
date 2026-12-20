@@ -113,3 +113,55 @@ def state(E):
     """畫面用（不會開工人）：工人在不在、上次的資訊、最近的事件."""
     w = G.get('w')
     return {'ok': True, 'alive': bool(w and w.alive()), 'info': (w.info if w else {}), 'ev': G['ev'], 'err': (w.err if w else '')}
+
+
+# ------------------------------------------------------------------ 第 2 步：要做的資料夾（每個資料夾自己勾照片／影片）
+def roots(E): return [dict(x) for x in (E.cfg.get('b2_roots') or []) if isinstance(x, dict) and x.get('path')]
+
+
+def _save_roots(E, L): E.cfg.set('b2_roots', L); return {'ok': True, 'roots': L}
+
+
+def root_add(E, path, photo=True, video=True):
+    p = os.path.normpath(str(path or '').strip())
+    if not p or not os.path.isdir(p): return {'ok': False, 'message': f'找不到這個資料夾：{path}'}
+    L = roots(E)
+    for x in L:
+        if os.path.normcase(x['path']) == os.path.normcase(p):                   # 重複加：只改勾選
+            x['photo'] = x.get('photo') or bool(photo); x['video'] = x.get('video') or bool(video); return _save_roots(E, L)
+    L.append({'path': p, 'photo': bool(photo), 'video': bool(video)}); return _save_roots(E, L)
+
+
+def root_set(E, path, **kw):
+    L = roots(E)
+    for x in L:
+        if os.path.normcase(x['path']) == os.path.normcase(os.path.normpath(str(path))):
+            for k in ('photo', 'video'):
+                if kw.get(k) is not None: x[k] = bool(kw[k])
+    return _save_roots(E, L)
+
+
+def root_del(E, path):
+    """只是不再做這個資料夾（已經做好的資料留著，之後加回來不用重做）."""
+    return _save_roots(E, [x for x in roots(E) if os.path.normcase(x['path']) != os.path.normcase(os.path.normpath(str(path)))])
+
+
+def exts():
+    try:
+        import core; v = sorted(core.VIDEO_EXT)
+    except Exception: v = ['.mp4', '.mov', '.mkv', '.avi', '.flv', '.ts', '.m4v', '.webm', '.wmv']
+    p = ['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff', '.jfif', '.heic', '.heif', '.cr2', '.cr3', '.nef', '.arw', '.dng', '.raf', '.orf', '.rw2', '.pef', '.srw']
+    try:
+        import core; sk = sorted(core.SKIP_DIRS)
+    except Exception: sk = ['$recycle.bin', 'system volume information', '_冗餘檔案']
+    return p, v, sk
+
+
+def scan(E, only=None):
+    """背景掃描（立刻回來）；only＝只掃這個資料夾（可以是某個 root 底下的子資料夾）."""
+    L = roots(E)
+    if only:
+        o = os.path.normpath(str(only)); L = [dict(x, path=o) for x in L if os.path.normcase(o + os.sep).startswith(os.path.normcase(x['path'].rstrip(os.sep) + os.sep)) or os.path.normcase(o) == os.path.normcase(x['path'])][:1]
+    if not L: return {'ok': False, 'message': '還沒有要做的資料夾'}
+    p, v, sk = exts()
+    return worker(E).call('scan', timeout=60, roots=L, pext=p, vext=v, skip=sk)

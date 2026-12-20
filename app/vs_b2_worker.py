@@ -105,6 +105,68 @@ class Worker:
 
     def op_pause(self, r): self.paused = str(r.get('why') or ''); return {}
 
+    # ---------------------------------------------------------- 第 2 步：掃描
+    def op_scan(self, r):
+        """背景掃描（不等）：進度用事件 {ev:'scan'} 回報。roots＝[{path, photo, video}]."""
+        if getattr(self, 'sc', None) and self.sc.is_alive(): return {'ok': False, 'message': '已經在掃了'}
+        self.sc = threading.Thread(target=self.scan_all, args=(r.get('roots') or [], r.get('pext') or [], r.get('vext') or [], r.get('skip') or []), name='B2Scan', daemon=True)
+        self.sc.start(); return {'started': True}
+
+    def scan_all(self, roots, pext, vext, skip):
+        st = {'ev': 'scan', 'run': True, 'seen': 0, 'new': 0, 'chg': 0, 'gone': 0, 'root': '', 'msg': '開始看有哪些檔案'}; out(st)
+        try:
+            for R in roots:
+                if getattr(self, 'stop_scan', False): break
+                p = os.path.normpath(str(R.get('path') or ''))
+                if not p or not os.path.isdir(p): continue
+                st['root'] = p; self.scan_root(p, bool(R.get('photo')), bool(R.get('video')), tuple(x.lower() for x in pext), tuple(x.lower() for x in vext), {x.lower() for x in skip}, st)
+            st.update(run=False, msg=f"看完了：{st['seen']:,} 個檔案（新的 {st['new']:,}、改過 {st['chg']:,}、不見了 {st['gone']:,}）")
+        except Exception as ex:
+            log(traceback.format_exc()); st.update(run=False, msg=f'掃描出錯：{ex}'[:200])
+        self.stop_scan = False; out(st)
+
+    def scan_root(self, root, photo, video, pext, vext, skip, st):
+        """一個資料夾（含子資料夾）：新的→待做、大小或時間變了→重做、不見了→標不見。只動有勾的種類；每 2000 筆存一次."""
+        kinds = ({'p'} if photo else set()) | ({'v'} if video else set())
+        if not kinds: return
+        sep = os.sep; lo, hi = root.rstrip(sep) + sep, root.rstrip(sep) + chr(ord(sep) + 1)
+        old = {p_: (i, sz, mt, s_) for i, p_, sz, mt, s_ in self.db.q('SELECT id, path, size, mtime, state FROM files WHERE path >= ? AND path < ? AND kind IN (%s)' % ','.join('?' * len(kinds)), (lo, hi, *kinds))}
+        seen = set(); ins = []; upd = []; t_ = time.time(); last = 0
+
+        def flush():
+            nonlocal ins, upd
+            if ins: self.db.many('INSERT OR IGNORE INTO files(path, folder, kind, size, mtime, state, t) VALUES(?,?,?,?,?,0,?)', ins)
+            for fid, sz, mt in upd:
+                self.db.x('UPDATE files SET size=?, mtime=?, state=0, tries=0, err=\'\', nf=0 WHERE id=?', (sz, mt, fid))
+                self.db.x('DELETE FROM frames WHERE file_id=?', (fid,)); self.db.x('DELETE FROM thumbs WHERE file_id=?', (fid,))
+            self.db.commit(); ins = []; upd = []
+
+        for d, ds, fs in os.walk(root):
+            if getattr(self, 'stop_scan', False): break
+            ds[:] = sorted(x for x in ds if not x.startswith(('.', '$')) and x.lower() not in skip)
+            for n in fs:
+                e = os.path.splitext(n)[1].lower()
+                k = 'p' if e in pext else 'v' if e in vext else ''
+                if k not in kinds: continue
+                fp = os.path.join(d, n)
+                try: s_ = os.stat(fp)
+                except OSError: continue
+                seen.add(fp); st['seen'] += 1
+                o = old.get(fp)
+                if not o: ins.append((fp, d, k, s_.st_size, s_.st_mtime, t_)); st['new'] += 1
+                elif o[1] != s_.st_size or abs((o[2] or 0) - s_.st_mtime) > 2 or o[3] == 2:
+                    upd.append((o[0], s_.st_size, s_.st_mtime)); st['chg'] += 1
+                if len(ins) + len(upd) >= 2000: flush()
+            if time.time() - last > 1: last = time.time(); st['msg'] = f"看有哪些檔案：{st['seen']:,}（{d[-60:]}）"; out(st)
+        flush()
+        if not getattr(self, 'stop_scan', False):                                 # 掃完整個資料夾才標「不見了」（中途停的不標）
+            gone = [o[0] for p_, o in old.items() if p_ not in seen and o[3] != 2]
+            for i in range(0, len(gone), 500):
+                g = gone[i:i + 500]; self.db.x('UPDATE files SET state=2 WHERE id IN (%s)' % ','.join('?' * len(g)), g)
+            self.db.commit(); st['gone'] += len(gone)
+
+    def op_scan_stop(self, r): self.stop_scan = True; return {}
+
 
 def main():
     global A, np, Image
