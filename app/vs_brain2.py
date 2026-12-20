@@ -189,3 +189,11 @@ def ffs(E):
 
 def vtest(E, path):
     ff, fp = ffs(E); return worker(E).call('vtest', timeout=900, path=str(path), ff=ff, ffprobe=fp)
+
+
+# ------------------------------------------------------------------ 第 5 步：影片
+def videos(E, model=None, only=None):
+    m = model or model_name(E)
+    if not m: return {'ok': False, 'message': '還沒有可用的模型（先到 AI 大腦 1.0 的模型那裡下載一個）'}
+    import vs_ai; ff, fp = ffs(E)
+    return worker(E).call('videos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, ff=ff, ffprobe=fp, roots=[only] if only else [r['path'] for r in roots(E) if r.get('video')])

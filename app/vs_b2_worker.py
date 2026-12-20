@@ -240,6 +240,70 @@ class Worker:
             return {'n': len(F), 'dur': dur, 'step': stp, 'ts': [f[0] for f in F[:50]]}
         except Exception as ex: return {'ok': False, 'message': f'{type(ex).__name__}: {ex}'[:300]}
 
+    # ---------------------------------------------------------- 第 5 步：影片寫入（一支一筆交易：中途停掉就整支不算，下次重做）
+    def op_videos(self, r):
+        """背景做影片（不等）：r = {mdata, model, roots, ff, ffprobe, batch}. 短片先."""
+        if np is None: return {'ok': False, 'message': '這台沒有 numpy／PIL'}
+        if getattr(self, 'vd', None) and self.vd.is_alive(): return {'ok': False, 'message': '影片已經在做了'}
+        self.stop_vd = False
+        self.vd = threading.Thread(target=self.videos_run, args=(str(r.get('mdata') or ''), str(r.get('model') or ''), r.get('roots') or [], str(r.get('ff') or 'ffmpeg'), str(r.get('ffprobe') or 'ffprobe'), int(r.get('batch') or 32)), name='B2Videos', daemon=True)
+        self.vd.start(); return {'started': True}
+
+    def op_videos_stop(self, r): self.stop_vd = True; return {}
+
+    def todo(self, kind, roots, lim, order='folder, path'):
+        w = "kind=? AND state=0"; a = [kind]
+        if roots:
+            sep = os.sep; c = []
+            for p in roots:
+                p = os.path.normpath(p).rstrip(sep); c.append('(path >= ? AND path < ?)'); a += [p + sep, p + chr(ord(sep) + 1)]
+            w += ' AND (' + ' OR '.join(c) + ')'
+        return self.db.q(f'SELECT id, path, tries FROM files WHERE {w} ORDER BY {order} LIMIT ?', (*a, lim))
+
+    def one_video(self, fid, fp, M, ff, ffprobe, B):
+        """一支影片：抽畫面 → 分批 embed → 一次寫入。回傳畫面數."""
+        F, dur, stp = self.vframes(fp, ff, ffprobe, stop=lambda: self.stop_vd)
+        ims = []; E_ = []
+        for i in range(0, len(F), B):
+            if self.stop_vd: raise InterruptedError('停了')
+            while self.paused and not self.stop_vd: time.sleep(1)
+            chunk = [Image.open(io.BytesIO(j)).convert('RGB') for _, j in F[i:i + B]]
+            E_.extend(np.asarray(M.embed_images(chunk), dtype=np.float16))
+        cov = F[len(F) // 2][1]; now = time.time()
+
+        def wr(c):
+            c.execute('DELETE FROM frames WHERE file_id=?', (fid,))
+            c.executemany('INSERT INTO frames(file_id, ts, emb) VALUES(?,?,?)', [(fid, ts, e.tobytes()) for (ts, _), e in zip(F, E_)])
+            c.execute('INSERT OR REPLACE INTO thumbs(file_id, jpg) VALUES(?,?)', (fid, cov))
+            c.execute("UPDATE files SET state=1, dur=?, nf=?, err='', t=? WHERE id=?", (dur, len(F), now, fid))
+        self.db.tx(wr); return len(F)
+
+    def videos_run(self, mdata, name, roots, ff, ffprobe, B):
+        st = {'ev': 'videos', 'run': True, 'done': 0, 'bad': 0, 'left': 0, 'frames': 0, 'cur': '', 'msg': '準備模型'}; out(st)
+        try:
+            M = self.model(mdata, name); t0 = time.time(); skip = set()
+            while not self.stop_vd:
+                L = [x for x in self.todo('v', roots, 50, 'size, path') if x[0] not in skip]
+                if not L: break
+                for fid, fp, tries in L:
+                    if self.stop_vd: break
+                    while self.paused and not self.stop_vd: time.sleep(1)
+                    st['cur'] = fp; st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='v' AND state=0")[0][0]
+                    st['msg'] = f"影片：做好 {st['done']:,}，還有 {st['left']:,}（現在：{os.path.basename(fp)[:60]}）"; out(st)
+                    try:
+                        n = self.one_video(fid, fp, M, ff, ffprobe, B); st['done'] += 1; st['frames'] += n
+                    except InterruptedError: break
+                    except Exception as ex:
+                        er = f'{type(ex).__name__}: {ex}'[:200]; log(f'影片失敗 {fp}：{er}'); skip.add(fid)
+                        self.db.x("UPDATE files SET tries=tries+1, err=?, state=CASE WHEN tries+1>=2 THEN -1 ELSE 0 END, t=? WHERE id=?", (er, time.time(), fid)); self.db.commit()
+                        st['bad'] += 1
+                    st['per_hour'] = int(st['done'] / max(1e-6, time.time() - t0) * 3600)
+            st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='v' AND state=0")[0][0]
+            st.update(run=False, msg=('停了' if self.stop_vd else '影片做完了') + f"：做好 {st['done']:,}（{st['frames']:,} 張畫面），失敗 {st['bad']:,}")
+        except Exception as ex:
+            log(traceback.format_exc()); st.update(run=False, msg=f'影片出錯：{type(ex).__name__}: {ex}'[:200])
+        out(st)
+
     # ---------------------------------------------------------- 第 3 步：照片（向 1.0 借模型和讀圖，資料寫自己的庫）
     def v1(self):
         """載入 1.0 的工人模組當工具箱（只借函式，不開它的資料庫）."""
