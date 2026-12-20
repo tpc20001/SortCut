@@ -298,3 +298,11 @@ def _job_run(E):
         else: _jev(run=False, msg='停了')
     except Exception as ex:
         _jev(run=False, msg=f'工作出錯：{type(ex).__name__}: {ex}'[:200])
+
+
+# ------------------------------------------------------------------ 第 7 步：搜尋
+def search(E, q, kind='', folder=None, lim=200, model=None):
+    m = model or job_get(E).get('model') or model_name(E)
+    if not m: return {'ok': False, 'message': '還沒有可用的模型'}
+    import vs_ai
+    return worker(E).call('search', timeout=180, q=str(q), kind=kind if kind in ('p', 'v') else '', roots=[folder] if folder else [], lim=int(lim), mdata=str(vs_ai.adir(E)), model=m)

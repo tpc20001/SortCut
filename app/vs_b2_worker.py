@@ -47,7 +47,7 @@ class DB:
     def __init__(self, path):
         self.c = sqlite3.connect(path, timeout=30, check_same_thread=False)
         self.c.execute('PRAGMA journal_mode=WAL'); self.c.execute('PRAGMA synchronous=NORMAL')
-        self.lock = threading.RLock()
+        self.lock = threading.RLock(); self.ver = 0                               # ver：每次寫入＋1（搜尋快取看這個作廢）
         self._try(lambda: self.c.executescript(DDL))
         if not self.q("SELECT v FROM meta WHERE k='schema'"): self.x("INSERT INTO meta VALUES('schema',?)", (str(SCHEMA),)); self.commit()
 
@@ -63,13 +63,13 @@ class DB:
     def q(self, sql, a=()): return self._try(lambda: self.c.execute(sql, a).fetchall())
     def x(self, sql, a=()): return self._try(lambda: self.c.execute(sql, a))
     def many(self, sql, rows): return self._try(lambda: self.c.executemany(sql, rows))
-    def commit(self): return self._try(lambda: self.c.commit())
+    def commit(self): self.ver += 1; return self._try(lambda: self.c.commit())
 
     def tx(self, fn):
         """一整筆交易（例如一支影片的全部畫面＋state=1）：中途出錯就整筆不算."""
         def go():
             try:
-                self.c.execute('BEGIN'); r = fn(self.c); self.c.execute('COMMIT'); return r
+                self.c.execute('BEGIN'); r = fn(self.c); self.c.execute('COMMIT'); self.ver += 1; return r
             except Exception:
                 try: self.c.execute('ROLLBACK')
                 except Exception: pass
@@ -314,6 +314,65 @@ class Worker:
         except Exception as ex:
             log(traceback.format_exc()); st.update(run=False, msg=f'影片出錯：{type(ex).__name__}: {ex}'[:200])
         out(st)
+
+    # ---------------------------------------------------------- 第 7 步：搜尋
+    def matrix(self):
+        """全部「好了」的畫面向量放記憶體（資料庫有新寫入才重讀）."""
+        C = getattr(self, 'mx', None)
+        if C and C['ver'] == self.db.ver: return C
+        with self.db.lock:
+            R = self.db.q('SELECT f.file_id, f.ts, f.emb FROM frames f JOIN files x ON x.id=f.file_id WHERE x.state=1 ORDER BY f.file_id, f.ts')
+            F = {i: (p, k, d) for i, p, k, d in self.db.q('SELECT id, path, kind, dur FROM files WHERE state=1')}
+            if R:
+                dim = len(R[0][2]) // 2; R = [r for r in R if len(r[2]) == dim * 2]
+                M = np.frombuffer(b''.join(r[2] for r in R), dtype=np.float16).reshape(len(R), dim).astype(np.float32)
+                ids = np.fromiter((r[0] for r in R), dtype=np.int64, count=len(R)); ts = np.fromiter((r[1] for r in R), dtype=np.float32, count=len(R))
+            else: M = np.zeros((0, 1), np.float32); ids = np.zeros(0, np.int64); ts = np.zeros(0, np.float32)
+            self.mx = C = {'ver': self.db.ver, 'M': M, 'ids': ids, 'ts': ts, 'F': F}
+        return C
+
+    def op_search(self, r):
+        """r = {q, mdata, model, kind: ''/'p'/'v', roots:[…], lim, z}. 回傳每個檔案：最高分、最好的秒數、片段."""
+        if np is None: return {'ok': False, 'message': '這台沒有 numpy'}
+        t0 = time.time(); q = str(r.get('q') or '').strip()
+        if not q: return {'ok': False, 'message': '請打字'}
+        C = self.matrix(); M, ids, ts, F = C['M'], C['ids'], C['ts'], C['F']
+        if not len(ids): return {'ok': True, 'items': [], 'n_frames': 0, 'ms': 0}
+        qv = np.asarray(self.model(str(r.get('mdata') or ''), str(r.get('model') or '')).embed_text(q), dtype=np.float32).reshape(-1)
+        if qv.shape[0] != M.shape[1]: return {'ok': False, 'message': '模型跟建索引時用的不一樣（要重做或換回原本的模型）'}
+        kind = str(r.get('kind') or ''); roots = [os.path.normpath(x).rstrip(os.sep) + os.sep for x in (r.get('roots') or []) if x]
+        ok_ids = None
+        if kind or roots:
+            ok_ids = np.fromiter((i for i, (p, k, d) in F.items() if (not kind or k == kind) and (not roots or any(p.startswith(x) for x in roots))), dtype=np.int64)
+        S = M @ qv
+        if ok_ids is not None:
+            m = np.isin(ids, ok_ids); S = np.where(m, S, -9.0)
+        # 每個檔案的最高分（ids 已經照順序排好）
+        st = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1]]); best = np.maximum.reduceat(S, st)
+        keep = best > -8.0; st, best = st[keep], best[keep]
+        if not len(st): return {'ok': True, 'items': [], 'n_frames': int(len(ids)), 'ms': int((time.time() - t0) * 1000)}
+        mu, sd = float(best.mean()), float(best.std()) or 1e-6; z = (best - mu) / sd
+        zmin = float(r.get('z') or 2.5); lim = int(r.get('lim') or 200)
+        order = np.argsort(-best); sel = [i for i in order if z[i] >= zmin]
+        if len(sel) < 5: sel = list(order[:5])
+        sel = sel[:lim]
+        Sv = S[S > -8.0]; fthr = float(Sv.mean() + zmin * (Sv.std() or 1e-6))
+        allst = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1]]); allend = np.r_[allst[1:], len(ids)]; endof = dict(zip(allst.tolist(), allend.tolist()))
+        out_ = []
+        for i in sel:
+            a_ = int(st[i]); b_ = endof[a_]; fid = int(ids[a_]); p, k, d = F.get(fid, ('', '', 0))
+            ss = S[a_:b_]; tt = ts[a_:b_]; j = int(np.argmax(ss))
+            segs = []
+            if k == 'v':
+                hi = np.flatnonzero(ss >= fthr)
+                if not len(hi): hi = [j]                                         # 沒有特別高分的畫面：只給最好的那一秒
+                for h in hi:
+                    t_ = float(tt[h]); sc = float(ss[h])
+                    if segs and t_ - segs[-1][1] <= 30: segs[-1][1] = t_; segs[-1][2] = max(segs[-1][2], sc)
+                    else: segs.append([t_, t_, sc])
+                segs = sorted(segs, key=lambda x: -x[2])[:10]; segs.sort()
+            out_.append({'id': fid, 'path': p, 'kind': k, 'dur': d or 0, 'score': round(float(best[i]), 4), 'z': round(float(z[i]), 2), 'ts': float(tt[j]), 'segs': [[round(a, 1), round(b, 1), round(c, 4)] for a, b, c in segs]})
+        return {'ok': True, 'items': out_, 'n_frames': int(len(ids)), 'n_files': int(len(st)), 'ms': int((time.time() - t0) * 1000)}
 
     # ---------------------------------------------------------- 第 3 步：照片（向 1.0 借模型和讀圖，資料寫自己的庫）
     def v1(self):
