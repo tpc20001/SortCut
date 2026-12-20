@@ -819,6 +819,7 @@ class WebServer:
         d = req.json() or {}; a = d.get('a')
         if a == 'roots': return jresp({'ok': True, 'roots': B2.roots(E)})
         if a == 'count': return jresp(B2.count(E, d.get('paths') or []))
+        if a == 'counts': return jresp(B2.counts(E, d.get('paths') or []))
         if a == 'top': return jresp({'ok': True, 'paths': B2.top_only(d.get('paths') or [])})
         if a == 'root_add': return jresp(B2.root_add(E, d.get('path', ''), bool(d.get('photo', True)), bool(d.get('video', True))))
         if a == 'root_del': return jresp(B2.root_del(E, d.get('path', '')))

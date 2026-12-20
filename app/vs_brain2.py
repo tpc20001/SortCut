@@ -406,30 +406,99 @@ def top_only(paths):
     return out
 
 
-def count(E, paths, budget=8.0):
-    """數照片／影片（最多花 budget 秒；數不完回 more=True，畫面寫「至少」）."""
-    pe, ve, sk = exts(); pe = set(pe); ve = set(ve); sk = set(sk)
-    t0 = time.time(); np_ = nv = 0; more = False; C = G.setdefault('cnt', {})
-    for root in top_only(paths):
-        c = C.get(root)
-        if c and time.time() - c[3] < 300 and not c[2]: np_ += c[0]; nv += c[1]; continue
-        a = b = 0; st = [root]; cut = False
-        while st:
-            if time.time() - t0 > budget: cut = True; break
-            d = st.pop()
-            try:
-                with os.scandir(d) as it:
-                    for e in it:
-                        n = e.name
-                        try:
-                            if e.is_dir(follow_symlinks=False):
-                                if not n.startswith(('.', '$')) and n.lower() not in sk: st.append(e.path)
-                                continue
-                        except OSError: continue
-                        x = os.path.splitext(n)[1].lower()
+# V0.8.84 資料夾裡幾支影片、幾張圖片、加起來多大：背景慢慢數（不影響程式），記在硬碟上，3 天內不重數；要看的那層排最前面
+DSZ_DAYS = 3
+
+
+def _dsz(E):
+    D = G.get('dsz')
+    if D is None:
+        D = {}
+        try: D = json.loads((ddir(E) / 'dirsize.json').read_text(encoding='utf-8'))
+        except Exception: D = {}
+        G['dsz'] = D; G['dszq'] = []; G['dsz_dirty'] = 0
+    return D
+
+
+def _dsz_save(E, force=False):
+    if not G.get('dsz_dirty') or (not force and time.time() - G.get('dsz_st', 0) < 20): return
+    try:
+        f = ddir(E) / 'dirsize.json'; tmp = f.with_suffix('.tmp'); tmp.write_text(json.dumps(G['dsz'], ensure_ascii=False), encoding='utf-8'); os.replace(tmp, f)
+        G['dsz_dirty'] = 0; G['dsz_st'] = time.time()
+    except Exception: pass
+
+
+def _dsz_walk(E, root, pe, ve, sk):
+    """數一整棵（每一層都記：外層＝自己＋所有子資料夾）。很慢很慢地數：每看一個資料夾休息一下."""
+    D = _dsz(E); loc = {}; kids = {}; order = []; st = [root]
+    while st:
+        d = st.pop(); order.append(d); a = b = z = 0; ks = []
+        try:
+            with os.scandir(d) as it:
+                for e in it:
+                    n = e.name
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            if not n.startswith(('.', '$')) and n.lower() not in sk: ks.append(e.path); st.append(e.path)
+                            continue
+                    except OSError: continue
+                    x = os.path.splitext(n)[1].lower()
+                    if x in pe or x in ve:
                         if x in pe: a += 1
-                        elif x in ve: b += 1
-            except OSError: pass
-        np_ += a; nv += b; C[root] = (a, b, cut, time.time()); more = more or cut
-        if cut: break
-    return {'ok': True, 'p': np_, 'v': nv, 'more': more, 'n': len(top_only(paths))}
+                        else: b += 1
+                        try: z += e.stat(follow_symlinks=False).st_size                 # Windows 上 scandir 已經帶大小
+                        except OSError: pass
+        except OSError: pass
+        loc[d] = (a, b, z); kids[d] = ks
+        time.sleep(0.004)                                                        # 慢慢來：不要搶硬碟、不要卡程式
+        if G.get('dsz_stop'): return False
+    now = time.time(); tot = {}
+    for d in reversed(order):                                                   # 由裡往外加總
+        a, b, z = loc[d]
+        for k in kids[d]:
+            t_ = tot.get(k)
+            if t_: a += t_[0]; b += t_[1]; z += t_[2]
+        tot[d] = (a, b, z); D[os.path.normcase(d)] = [a, b, z, now]
+    G['dsz_dirty'] = 1; _dsz_save(E); return True
+
+
+def _dsz_bg(E):
+    pe, ve, sk = exts(); pe = set(pe); ve = set(ve); sk = set(sk)
+    try:
+        while not G.get('dsz_stop'):
+            Q = G['dszq']
+            if not Q: break
+            p = Q.pop(0); c = _dsz(E).get(os.path.normcase(p))
+            if c and time.time() - c[3] < DSZ_DAYS * 86400: continue
+            _dsz_walk(E, p, pe, ve, sk)
+    finally: _dsz_save(E, True)
+
+
+def _dsz_want(E, paths, front=True):
+    D = _dsz(E); out = {}; pend = []; now = time.time()
+    for p in paths:
+        c = D.get(os.path.normcase(p))
+        if c: out[p] = {'p': c[0], 'v': c[1], 'z': c[2], 'old': now - c[3] >= DSZ_DAYS * 86400}
+        if not c or now - c[3] >= DSZ_DAYS * 86400: pend.append(p)
+    if pend:
+        Q = G['dszq']
+        for p in reversed(pend):
+            if p in Q: Q.remove(p)
+            if front: Q.insert(0, p)
+            else: Q.append(p)
+        t = G.get('dszt')
+        if not (t and t.is_alive()): G['dsz_stop'] = False; G['dszt'] = threading.Thread(target=_dsz_bg, args=(E,), name='B2DirSize', daemon=True); G['dszt'].start()
+    return out, [p for p in pend if p not in out]
+
+
+def count(E, paths, budget=0):
+    """勾的這些加起來（外層、裡層都勾只算一次）；還沒數好的回 pending（畫面寫「計算中…」，等一下再問）."""
+    T = top_only(paths); got, pend = _dsz_want(E, T)
+    np_ = sum(x['p'] for x in got.values()); nv = sum(x['v'] for x in got.values()); nz = sum(x['z'] for x in got.values())
+    return {'ok': True, 'p': np_, 'v': nv, 'z': nz, 'more': bool(pend), 'pending': len(pend), 'n': len(T)}
+
+
+def counts(E, paths):
+    """選資料夾時每一個資料夾各自（立刻回；還沒數的排進背景，pending 列出來）."""
+    P = [os.path.normpath(str(x)) for x in paths if x][:500]; got, pend = _dsz_want(E, P)
+    return {'ok': True, 'items': got, 'pending': pend}
