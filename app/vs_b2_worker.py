@@ -47,7 +47,8 @@ class DB:
     def __init__(self, path):
         self.c = sqlite3.connect(path, timeout=30, check_same_thread=False)
         self.c.execute('PRAGMA journal_mode=WAL'); self.c.execute('PRAGMA synchronous=NORMAL')
-        self.lock = threading.RLock(); self.ver = 0                               # ver：每次寫入＋1（搜尋快取看這個作廢）
+        self.lock = threading.RLock(); self.ver = 0; self.full = 0                # full：有「好了」的檔案被改回待做／不見了 → 搜尋快取要整個重讀
+                                     # ver：每次寫入＋1（搜尋快取看這個作廢）
         self._try(lambda: self.c.executescript(DDL))
         if not self.q("SELECT v FROM meta WHERE k='schema'"): self.x("INSERT INTO meta VALUES('schema',?)", (str(SCHEMA),)); self.commit()
 
@@ -105,7 +106,10 @@ class Worker:
     def op_bump(self, r):
         """主程式看門狗：這支卡住了 → 試過次數＋1、直接跳過（state -1）."""
         p = str(r.get('path') or '')
-        self.db.x("UPDATE files SET tries=tries+1, state=-1, err=?, t=? WHERE path=? AND state=0", (str(r.get('why') or '卡住')[:200], time.time(), p)); self.db.commit(); return {}
+        if r.get('soft'):                                                        # 工人在做這支時關掉：可能不是它的錯 → 試過次數＋1，第 2 次才跳過
+            self.db.x("UPDATE files SET tries=tries+1, state=CASE WHEN tries+1>=2 THEN -1 ELSE 0 END, err=?, t=? WHERE path=? AND state=0", (str(r.get('why') or '')[:200], time.time(), p))
+        else: self.db.x("UPDATE files SET tries=tries+1, state=-1, err=?, t=? WHERE path=? AND state=0", (str(r.get('why') or '卡住')[:200], time.time(), p))
+        self.db.commit(); return {}
 
     def op_info(self, r):
         S = dict(self.db.q('SELECT state, COUNT(*) FROM files GROUP BY state'))
@@ -146,6 +150,7 @@ class Worker:
         def flush():
             nonlocal ins, upd
             if ins: self.db.many('INSERT OR IGNORE INTO files(path, folder, kind, size, mtime, state, t) VALUES(?,?,?,?,?,0,?)', ins)
+            if upd: self.db.full += 1
             for fid, sz, mt in upd:
                 self.db.x('UPDATE files SET size=?, mtime=?, state=0, tries=0, err=\'\', nf=0 WHERE id=?', (sz, mt, fid))
                 self.db.x('DELETE FROM frames WHERE file_id=?', (fid,)); self.db.x('DELETE FROM thumbs WHERE file_id=?', (fid,))
@@ -173,6 +178,7 @@ class Worker:
             gone = [o[0] for p_, o in old.items() if p_ not in seen and o[3] != 2]
             for i in range(0, len(gone), 500):
                 g = gone[i:i + 500]; self.db.x('UPDATE files SET state=2 WHERE id IN (%s)' % ','.join('?' * len(g)), g)
+            if gone: self.db.full += 1
             self.db.commit(); st['gone'] += len(gone)
 
     def op_scan_stop(self, r): self.stop_scan = True; return {}
@@ -270,9 +276,9 @@ class Worker:
             w += ' AND (' + ' OR '.join(c) + ')'
         return self.db.q(f'SELECT id, path, tries FROM files WHERE {w} ORDER BY {order} LIMIT ?', (*a, lim))
 
-    def one_video(self, fid, fp, M, ff, ffprobe, B):
-        """一支影片：抽畫面 → 分批 embed → 一次寫入。回傳畫面數."""
-        F, dur, stp = self.vframes(fp, ff, ffprobe, stop=lambda: self.stop_vd)
+    def one_video(self, fid, fp, M, ff, ffprobe, B, pre=None):
+        """一支影片：抽畫面（pre＝已經在背景抽好的）→ 分批 embed → 一次寫入。回傳 (畫面數, 影片秒數)."""
+        F, dur, stp = pre.result() if pre is not None else self.vframes(fp, ff, ffprobe, stop=lambda: self.stop_vd)
         ims = []; E_ = []
         for i in range(0, len(F), B):
             if self.stop_vd: raise InterruptedError('停了')
@@ -287,49 +293,97 @@ class Worker:
             c.executemany('INSERT INTO frames(file_id, ts, emb) VALUES(?,?,?)', [(fid, ts, e.tobytes()) for (ts, _), e in zip(F, E_)])
             c.execute('INSERT OR REPLACE INTO thumbs(file_id, jpg) VALUES(?,?)', (fid, cov))
             c.execute("UPDATE files SET state=1, dur=?, nf=?, err='', t=? WHERE id=?", (dur, len(F), now, fid))
-        self.db.tx(wr); return len(F)
+        self.db.tx(wr); return len(F), float(dur or 0)
 
     def videos_run(self, mdata, name, roots, ff, ffprobe, B):
-        st = {'ev': 'videos', 'run': True, 'done': 0, 'bad': 0, 'left': 0, 'frames': 0, 'cur': '', 'msg': '準備模型'}; out(st)
+        """V0.8.80 抽畫面和算畫面同時進行：這支在算的時候，下一支（最多 PAR 支）已經在背景用 ffmpeg 抽."""
+        st = {'ev': 'videos', 'run': True, 'done': 0, 'bad': 0, 'left': 0, 'frames': 0, 'cur': '', 'msg': '準備模型', 'x': 0}; out(st)
+        PAR = max(1, min(3, (os.cpu_count() or 4) // 4)) if not getattr(self, 'vpar', 0) else self.vpar   # 4 核以下 1 支、8 核 2 支、12 核以上 3 支
+        ex_ = ThreadPoolExecutor(PAR + 1); vsec = 0.0
         try:
             M = self.model(mdata, name); t0 = time.time(); skip = set()
             while not self.stop_vd:
                 L = [x for x in self.todo('v', roots, 50, 'size, path') if x[0] not in skip]
                 if not L: break
-                for fid, fp, tries in L:
+                fut = {}
+                def ahead(k):
+                    for j in range(k, min(len(L), k + 1 + PAR)):
+                        fid_, fp_, _ = L[j]
+                        if fid_ not in fut: fut[fid_] = ex_.submit(self.vframes, fp_, ff, ffprobe, lambda: self.stop_vd)
+                for k, (fid, fp, tries) in enumerate(L):
                     if self.stop_vd: break
                     while self.paused and not self.stop_vd: time.sleep(1)
+                    ahead(k)
                     st['cur'] = fp; st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='v' AND state=0")[0][0]
                     st['msg'] = f"影片：做好 {st['done']:,}，還有 {st['left']:,}（現在：{os.path.basename(fp)[:60]}）"; out(st)
                     try:
-                        n = self.one_video(fid, fp, M, ff, ffprobe, B); st['done'] += 1; st['frames'] += n
+                        n, du = self.one_video(fid, fp, M, ff, ffprobe, B, fut.pop(fid, None)); st['done'] += 1; st['frames'] += n; vsec += du
                     except InterruptedError: break
                     except Exception as ex:
                         er = f'{type(ex).__name__}: {ex}'[:200]; log(f'影片失敗 {fp}：{er}'); skip.add(fid)
                         self.db.x("UPDATE files SET tries=tries+1, err=?, state=CASE WHEN tries+1>=2 THEN -1 ELSE 0 END, t=? WHERE id=?", (er, time.time(), fid)); self.db.commit()
                         st['bad'] += 1
-                    st['per_hour'] = int(st['done'] / max(1e-6, time.time() - t0) * 3600)
+                    el = max(1e-6, time.time() - t0); st['per_hour'] = int(st['done'] / el * 3600); st['x'] = round(vsec / el, 1)   # 倍速＝影片秒數／花的秒數
+                for f_ in fut.values(): f_.cancel()
             st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='v' AND state=0")[0][0]
-            st.update(run=False, msg=('停了' if self.stop_vd else '影片做完了') + f"：做好 {st['done']:,}（{st['frames']:,} 張畫面），失敗 {st['bad']:,}")
+            st.update(run=False, msg=('停了' if self.stop_vd else '影片做完了') + f"：做好 {st['done']:,}（{st['frames']:,} 張畫面），失敗 {st['bad']:,}" + (f"，平均 {st['x']}×" if st['x'] else ''))
         except Exception as ex:
             log(traceback.format_exc()); st.update(run=False, msg=f'影片出錯：{type(ex).__name__}: {ex}'[:200])
-        out(st)
+        ex_.shutdown(wait=False, cancel_futures=True); out(st)
 
     # ---------------------------------------------------------- 第 7 步：搜尋
+    F32MAX = 1200 * 2 ** 20                                                       # 向量總大小 ≤ 1.2 GB（float32）就用 float32（搜尋快 3～4 倍）；再大才用 float16 省記憶體
+
+    def _load(self, lo):
+        """從資料庫一塊一塊讀畫面向量（不會先把全部 blob 放在記憶體裡）→ (M, ids, ts, maxid)."""
+        n = self.db.q('SELECT COUNT(*) FROM frames f JOIN files x ON x.id=f.file_id WHERE x.state=1 AND f.id > ?', (lo,))[0][0]
+        if not n: return None, np.zeros(0, np.int64), np.zeros(0, np.float32), lo
+        one = self.db.q('SELECT length(f.emb) FROM frames f JOIN files x ON x.id=f.file_id WHERE x.state=1 AND f.id > ? LIMIT 1', (lo,))[0][0]
+        dim = one // 2; dt = np.float32 if n * dim * 4 <= self.F32MAX else np.float16
+        M = np.empty((n, dim), dt); ids = np.empty(n, np.int64); ts = np.empty(n, np.float32); k = 0; mx = lo
+        cur = self.db.c.execute('SELECT f.id, f.file_id, f.ts, f.emb FROM frames f JOIN files x ON x.id=f.file_id WHERE x.state=1 AND f.id > ? ORDER BY f.id', (lo,))
+        while True:
+            R = cur.fetchmany(20000)
+            if not R: break
+            R = [r for r in R if len(r[3]) == dim * 2]
+            if not R: continue
+            m = len(R)
+            if k + m > n: m = n - k; R = R[:m]
+            M[k:k + m] = np.frombuffer(b''.join(r[3] for r in R), dtype=np.float16).reshape(m, dim)
+            ids[k:k + m] = [r[1] for r in R]; ts[k:k + m] = [r[2] for r in R]; k += m; mx = R[-1][0]
+            if k >= n: break
+        return M[:k], ids[:k], ts[:k], mx
+
     def matrix(self):
-        """全部「好了」的畫面向量放記憶體（資料庫有新寫入才重讀）."""
+        """V0.8.80 全部「好了」的畫面向量放記憶體。只有新寫入 → 只補新的（照 frames.id 往後接）；
+        有「好了」的檔案被改回待做／不見了 → 才整個重讀。讀的時候一塊一塊讀，不會一次吃兩倍記憶體."""
         C = getattr(self, 'mx', None)
         if C and C['ver'] == self.db.ver: return C
         with self.db.lock:
-            R = self.db.q('SELECT f.file_id, f.ts, f.emb FROM frames f JOIN files x ON x.id=f.file_id WHERE x.state=1 ORDER BY f.file_id, f.ts')
-            F = {i: (p, k, d) for i, p, k, d in self.db.q('SELECT id, path, kind, dur FROM files WHERE state=1')}
-            if R:
-                dim = len(R[0][2]) // 2; R = [r for r in R if len(r[2]) == dim * 2]
-                M = np.frombuffer(b''.join(r[2] for r in R), dtype=np.float16).reshape(len(R), dim).astype(np.float32)
-                ids = np.fromiter((r[0] for r in R), dtype=np.int64, count=len(R)); ts = np.fromiter((r[1] for r in R), dtype=np.float32, count=len(R))
-            else: M = np.zeros((0, 1), np.float32); ids = np.zeros(0, np.int64); ts = np.zeros(0, np.float32)
-            self.mx = C = {'ver': self.db.ver, 'M': M, 'ids': ids, 'ts': ts, 'F': F}
+            full = not C or C['full'] != self.db.full
+            M, ids, ts, mx = self._load(0 if full else C['maxid'])
+            if full:
+                F = {i: (p, k, d) for i, p, k, d in self.db.q('SELECT id, path, kind, dur FROM files WHERE state=1')}
+                if M is None: M = np.zeros((0, 1), np.float32)
+            else:
+                F = C['F']; new = sorted({int(x) for x in ids} - set(F))
+                for k in range(0, len(new), 500):
+                    g = new[k:k + 500]
+                    for i, p, kd, d in self.db.q('SELECT id, path, kind, dur FROM files WHERE id IN (%s)' % ','.join('?' * len(g)), g): F[i] = (p, kd, d)
+                if M is not None and len(ids):
+                    if len(C['ids']) and C['M'].shape[1] == M.shape[1]: M = np.concatenate([C['M'], M.astype(C['M'].dtype)]); ids = np.concatenate([C['ids'], ids]); ts = np.concatenate([C['ts'], ts])
+                    elif len(C['ids']): M, ids, ts = C['M'], C['ids'], C['ts']           # 維度不一樣（換過模型）：新的先不收
+                else: M, ids, ts = C['M'], C['ids'], C['ts']
+            self.mx = C = {'ver': self.db.ver, 'full': self.db.full, 'maxid': mx, 'M': M, 'ids': ids, 'ts': ts, 'F': F}
         return C
+
+    @staticmethod
+    def scores(M, qv, chunk=131072):
+        """分塊算分數（float16 → float32 一塊一塊轉，不會一次吃掉兩倍記憶體）."""
+        if M.dtype == np.float32: return M @ qv
+        S = np.empty(len(M), np.float32)
+        for a in range(0, len(M), chunk): S[a:a + chunk] = M[a:a + chunk].astype(np.float32) @ qv
+        return S
 
     def op_search(self, r):
         """r = {q, mdata, model, kind: ''/'p'/'v', roots:[…], lim, z}. 回傳每個檔案：最高分、最好的秒數、片段."""
@@ -344,7 +398,7 @@ class Worker:
         ok_ids = None
         if kind or roots:
             ok_ids = np.fromiter((i for i, (p, k, d) in F.items() if (not kind or k == kind) and (not roots or any(p.startswith(x) for x in roots))), dtype=np.int64)
-        S = M @ qv
+        S = self.scores(M, qv)
         if ok_ids is not None:
             m = np.isin(ids, ok_ids); S = np.where(m, S, -9.0)
         # 每個檔案的最高分（ids 已經照順序排好）

@@ -1286,7 +1286,7 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
       ${pct!=null&&run?`<div style="height:6px;border-radius:3px;background:#8883;margin:8px 0 4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--acc,#ff7eb6)"></div></div>`:''}
       <div class="mu" style="font-size:12.5px;margin-top:4px;word-break:break-all">${esc(e.msg||(on?'準備中…':'沒在建'))}</div>
       ${e.cur&&run?`<div class="mu" style="font-size:12px;margin-top:2px;word-break:break-all">現在：${esc(String(e.cur).split(/[\\/]/).pop())}</div>`:''}
-      ${e.per_hour?`<div class="mu" style="font-size:12px;margin-top:2px">每小時約 ${N(e.per_hour)} 個</div>`:''}
+      ${e.per_hour?`<div class="mu" style="font-size:12px;margin-top:2px">每小時約 ${N(e.per_hour)} 個${e.x&&e.phase==='videos'?`・<b style="color:var(--acc,#ff7eb6)">${e.x}×</b>（1 秒做完 ${e.x} 秒影片）`:''}</div>`:''}
       <div class="mu" style="font-size:12px;margin-top:6px">共 ${N(inf.files)} 個（📷 ${N(inf.photos)}・🎞 ${N(inf.videos)}）・做好 ${N(inf.done)}・待做 ${N(inf.todo)}・壞檔 ${N(inf.bad)}${S.model?'・模型 '+esc(S.model):'・⚠ 還沒有模型（先到「AI 找照片」下載一個）'}</div>
       ${S.err?`<div style="color:var(--orange);font-size:12px;margin-top:4px">${esc(S.err)}</div>`:''}`}
   async function draw(){if(!$('#b2Top'))return clearInterval(T);const S=await api('/api/b2',undefined,{quiet:1}).catch(()=>null);if(!S||!$('#b2Top'))return;

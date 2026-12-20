@@ -251,7 +251,7 @@ def _wait(E, ev, t0):
         _yield(E)
         if G.get('paused') or G.get('yld'): G['ev']['beat'] = {'_t': time.time()}  # 讓路中不算卡住
         elif time.time() - last > DOG: return 'dog'
-        o_ = dict(o); _jev(run=True, phase=ev, msg=o_.get('msg', ''), cur=o_.get('cur', ''), done=o_.get('done', 0), left=o_.get('left', 0), per_hour=o_.get('per_hour', 0))
+        o_ = dict(o); _jev(run=True, phase=ev, msg=o_.get('msg', ''), cur=o_.get('cur', ''), done=o_.get('done', 0), left=o_.get('left', 0), per_hour=o_.get('per_hour', 0), x=o_.get('x', 0))
         time.sleep(1)
 
 
@@ -268,13 +268,13 @@ def _yield(E):
     if w and w.alive(): threading.Thread(target=w.call, args=('pause',), kwargs={'timeout': 10, 'why': eff}, daemon=True).start()
 
 
-def _restart(E, why, cur=''):
+def _restart(E, why, cur='', soft=False):
     w = G.get('w')
     if w:
         try: w.p.kill()
         except Exception: pass
     G['w'] = None; time.sleep(1)
-    if cur: worker(E).call('bump', timeout=60, path=cur, why=why)
+    if cur: worker(E).call('bump', timeout=60, path=cur, why=why, soft=soft)
 
 
 def _job_run(E):
@@ -302,8 +302,8 @@ def _job_run(E):
             if k == 'stop': break
             if k in ('dog', 'dead'):
                 cur = (G['ev'].get(ph) or {}).get('cur', '') if ph != 'scan' else ''
-                _jev(run=True, msg=('10 分鐘沒有進度' if k == 'dog' else 'AI 工人關掉了') + '：重開' + (f'，跳過 {os.path.basename(cur)}' if cur else ''))
-                _restart(E, '卡住超過 10 分鐘' if k == 'dog' else 'AI 工人在做這支時關掉', cur); continue
+                _jev(run=True, msg=('10 分鐘沒有進度' if k == 'dog' else 'AI 工人關掉了') + '：重開' + (f'，跳過 {os.path.basename(cur)}' if cur and k == 'dog' else ''))
+                _restart(E, '卡住超過 10 分鐘' if k == 'dog' else 'AI 工人在做這支時關掉', cur, soft=(k != 'dog')); continue
             fails = 0
             j = job_get(E)
             if not j.get('on'): break
