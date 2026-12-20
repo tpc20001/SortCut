@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.8.70'
+APP_VERSION = '0.8.71'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -8832,6 +8832,9 @@ class Main(QMainWindow):
             def go():
                 try:
                     import vs_dance; vs_dance.kick(ENG)
+                except Exception: pass
+                try:
+                    import vs_brain2; vs_brain2.boot(ENG)                      # V0.8.71 🧠 AI 大腦 2.0：上次沒做完的接著做
                 except Exception: pass
             threading.Thread(target=go, daemon=True).start()
         self.dnk_ = QTimer(self); self.dnk_.timeout.connect(_dn_kick); self.dnk_.start(3 * 60 * 1000)   # V0.7.47 💃 跳舞精華全自動：3 分鐘看一次有沒有新影片

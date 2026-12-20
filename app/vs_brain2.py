@@ -197,3 +197,104 @@ def videos(E, model=None, only=None):
     if not m: return {'ok': False, 'message': '還沒有可用的模型（先到 AI 大腦 1.0 的模型那裡下載一個）'}
     import vs_ai; ff, fp = ffs(E)
     return worker(E).call('videos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, ff=ff, ffprobe=fp, roots=[only] if only else [r['path'] for r in roots(E) if r.get('video')])
+
+
+# ------------------------------------------------------------------ 第 6 步：工作（掃描 → 照片 → 影片），存在 cfg b2_job，關掉再開會接著做
+DOG = 600                                                                        # 10 分鐘沒進度 → 重開工人、跳過那支
+
+
+def job_get(E): return dict(E.cfg.get('b2_job') or {})
+
+
+def job_start(E, only=None, model=None):
+    j = {'on': True, 'only': only or '', 'model': model or '', 't': time.time(), 'phase': 'scan'}
+    E.cfg.set('b2_job', j); G['stop'] = False; boot(E); return {'ok': True, 'job': j}
+
+
+def job_stop(E):
+    j = job_get(E); j['on'] = False; E.cfg.set('b2_job', j); G['stop'] = True
+    w = G.get('w')
+    if w and w.alive():
+        for op in ('scan_stop', 'photos_stop', 'videos_stop'): threading.Thread(target=w.call, args=(op,), kwargs={'timeout': 10}, daemon=True).start()
+    return {'ok': True}
+
+
+def pause(E, why=''):
+    """讓路（例如跳舞要用顯示卡）：why 空＝繼續."""
+    G['paused'] = str(why or '')
+    w = G.get('w')
+    if w and w.alive(): return w.call('pause', timeout=10, why=G['paused'])
+    return {'ok': True}
+
+
+def boot(E):
+    """開程式／每幾分鐘叫一次：job 沒做完、也沒有人在跑 → 接著做（不會重複開）."""
+    if not job_get(E).get('on'): return False
+    t = G.get('jt')
+    if t and t.is_alive(): return False
+    G['stop'] = False; G['jt'] = threading.Thread(target=_job_run, args=(E,), name='B2Job', daemon=True); G['jt'].start(); return True
+
+
+def _jev(**kw):
+    o = dict(G['ev'].get('job') or {}); o.update(kw, ev='job', _t=time.time()); G['ev']['job'] = o; return o
+
+
+def _wait(E, ev, t0):
+    """等某一段做完（事件 run=False 而且是這次開始之後的）；看門狗：10 分鐘沒任何進度 → 回 'dog'."""
+    while True:
+        if G.get('stop'): return 'stop'
+        o = G['ev'].get(ev) or {}; b = G['ev'].get('beat') or {}
+        if o.get('_t', 0) >= t0 and not o.get('run'): return 'done'
+        w = G.get('w')
+        if not (w and w.alive()): return 'dead'
+        last = max(o.get('_t', 0), b.get('_t', 0), t0)
+        if G.get('paused'): G['ev']['beat'] = {'_t': time.time()}                  # 讓路中不算卡住
+        elif time.time() - last > DOG: return 'dog'
+        o_ = dict(o); _jev(run=True, phase=ev, msg=o_.get('msg', ''), cur=o_.get('cur', ''), done=o_.get('done', 0), left=o_.get('left', 0), per_hour=o_.get('per_hour', 0))
+        time.sleep(1)
+
+
+def _restart(E, why, cur=''):
+    w = G.get('w')
+    if w:
+        try: w.p.kill()
+        except Exception: pass
+    G['w'] = None; time.sleep(1)
+    if cur: worker(E).call('bump', timeout=60, path=cur, why=why)
+
+
+def _job_run(E):
+    fails = 0
+    try:
+        while not G.get('stop'):
+            j = job_get(E)
+            if not j.get('on'): break
+            ph = j.get('phase') or 'scan'
+            if ph == 'done': break
+            _jev(run=True, phase=ph, msg={'scan': '看有哪些檔案', 'photos': '做照片', 'videos': '做影片'}.get(ph, ph))
+            t0 = time.time()
+            if ph == 'scan': r = scan(E, j.get('only') or None)
+            elif ph == 'photos': r = photos(E, j.get('model') or None, j.get('only') or None)
+            else: r = videos(E, j.get('model') or None, j.get('only') or None)
+            if G.get("paused"): worker(E).call('pause', timeout=10, why=G['paused'])
+            if not r.get('ok'):
+                if 'already' in str(r) or '已經在' in str(r.get('message', '')): pass        # 已經在跑：等它
+                else:
+                    fails += 1; _jev(run=True, msg=f"{r.get('message')}（等一下再試）")
+                    if fails >= 3: _jev(run=False, msg=f"停了：{r.get('message')}"); return
+                    time.sleep(30); continue
+            k = _wait(E, ph, t0)
+            if k == 'stop': break
+            if k in ('dog', 'dead'):
+                cur = (G['ev'].get(ph) or {}).get('cur', '') if ph != 'scan' else ''
+                _jev(run=True, msg=('10 分鐘沒有進度' if k == 'dog' else 'AI 工人關掉了') + '：重開' + (f'，跳過 {os.path.basename(cur)}' if cur else ''))
+                _restart(E, '卡住超過 10 分鐘' if k == 'dog' else 'AI 工人在做這支時關掉', cur); continue
+            fails = 0
+            j = job_get(E)
+            if not j.get('on'): break
+            j['phase'] = {'scan': 'photos', 'photos': 'videos'}.get(ph, 'done'); E.cfg.set('b2_job', j)
+        j = job_get(E)
+        if j.get('phase') == 'done': j['on'] = False; E.cfg.set('b2_job', j); _jev(run=False, phase='done', msg='全部做完了')
+        else: _jev(run=False, msg='停了')
+    except Exception as ex:
+        _jev(run=False, msg=f'工作出錯：{type(ex).__name__}: {ex}'[:200])

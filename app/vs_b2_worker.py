@@ -98,6 +98,15 @@ class Worker:
 
     def op_ping(self, r): return {'pong': time.time()}
 
+    def beat(self, what=''):
+        """心跳（主程式的看門狗看這個）：最多 5 秒送一次."""
+        if time.time() - getattr(self, '_bt', 0) > 5: self._bt = time.time(); out({'ev': 'beat', 'what': what})
+
+    def op_bump(self, r):
+        """主程式看門狗：這支卡住了 → 試過次數＋1、直接跳過（state -1）."""
+        p = str(r.get('path') or '')
+        self.db.x("UPDATE files SET tries=tries+1, state=-1, err=?, t=? WHERE path=? AND state=0", (str(r.get('why') or '卡住')[:200], time.time(), p)); self.db.commit(); return {}
+
     def op_info(self, r):
         S = dict(self.db.q('SELECT state, COUNT(*) FROM files GROUP BY state'))
         K = dict(self.db.q('SELECT kind, COUNT(*) FROM files GROUP BY kind'))
@@ -214,6 +223,7 @@ class Worker:
                 b_ = buf.find(b'\xff\xd9', a_ + 2)
                 if b_ < 0: buf = buf[a_:]; break
                 jpg = buf[a_:b_ + 2]; buf = buf[b_ + 2:]; ts = round(k * stp, 2); k += 1; box['t'] = time.time()
+                self.beat('抽畫面')
                 sig = self.tiny(jpg)
                 if prev is not None and sig is not None and ts - prev_t < still_gap and self.diff(sig, prev) < still: continue   # 幾乎沒變、又離上一張很近：跳過
                 out_.append((ts, jpg)); prev = sig; prev_t = ts
@@ -269,6 +279,7 @@ class Worker:
             while self.paused and not self.stop_vd: time.sleep(1)
             chunk = [Image.open(io.BytesIO(j)).convert('RGB') for _, j in F[i:i + B]]
             E_.extend(np.asarray(M.embed_images(chunk), dtype=np.float16))
+            self.beat('算畫面')
         cov = F[len(F) // 2][1]; now = time.time()
 
         def wr(c):
@@ -371,6 +382,7 @@ class Worker:
                         c.execute("UPDATE files SET state=-1, tries=tries+1, err=?, t=? WHERE id=?", (er, now, fid))
                 self.db.tx(wr)
                 st['done'] += len(ok); st['bad'] += len(bad); st['cur'] = L[-1][1]
+                self.beat('照片')
                 if time.time() - last > 1:
                     last = time.time(); st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='p' AND state=0")[0][0]
                     sp = st['done'] / max(1e-6, time.time() - t0) * 3600; st['per_hour'] = int(sp)
