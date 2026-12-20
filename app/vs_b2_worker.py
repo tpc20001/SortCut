@@ -167,6 +167,84 @@ class Worker:
 
     def op_scan_stop(self, r): self.stop_scan = True; return {}
 
+    # ---------------------------------------------------------- 第 3 步：照片（向 1.0 借模型和讀圖，資料寫自己的庫）
+    def v1(self):
+        """載入 1.0 的工人模組當工具箱（只借函式，不開它的資料庫）."""
+        V = sys.modules.get('vs_ai_worker')
+        if V is None:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import vs_ai_worker as V
+        if V.np is None:
+            from PIL import ImageOps as IO_
+            V.np = np; V.Image = Image; V.ImageOps = IO_; V.A = A
+            try: import pillow_heif; pillow_heif.register_heif_opener()
+            except Exception: pass
+        return V
+
+    def model(self, mdata, name):
+        V = self.v1()
+        if self.models is None or self.models.data != mdata: self.models = V.Models(mdata)
+        return self.models.get(name)
+
+    def op_photos(self, r):
+        """背景做照片（不等）：r = {mdata: 1.0 的資料夾（模型在裡面）, model, roots:[路徑…]（空＝全部）, batch}."""
+        if np is None: return {'ok': False, 'message': '這台沒有 numpy／PIL'}
+        if getattr(self, 'ph', None) and self.ph.is_alive(): return {'ok': False, 'message': '照片已經在做了'}
+        self.stop_ph = False
+        self.ph = threading.Thread(target=self.photos_run, args=(str(r.get('mdata') or ''), str(r.get('model') or ''), r.get('roots') or [], int(r.get('batch') or 32)), name='B2Photos', daemon=True)
+        self.ph.start(); return {'started': True}
+
+    def op_photos_stop(self, r): self.stop_ph = True; return {}
+
+    def photos_todo(self, roots, lim):
+        w = "kind='p' AND state=0"; a = []
+        if roots:
+            sep = os.sep; c = []
+            for p in roots:
+                p = os.path.normpath(p).rstrip(sep); c.append('(path >= ? AND path < ?)'); a += [p + sep, p + chr(ord(sep) + 1)]
+            w += ' AND (' + ' OR '.join(c) + ')'
+        return self.db.q(f'SELECT id, path FROM files WHERE {w} ORDER BY folder, path LIMIT ?', (*a, lim))
+
+    def photos_run(self, mdata, name, roots, B):
+        st = {'ev': 'photos', 'run': True, 'done': 0, 'bad': 0, 'left': 0, 'cur': '', 'msg': '準備模型'}; out(st)
+        try:
+            V = self.v1(); M = self.model(mdata, name); t0 = time.time(); last = 0
+            pool = ThreadPoolExecutor(4)
+
+            def load(it):
+                fid, fp = it
+                try:
+                    im, w, h = V.load_image(fp, max(getattr(M, 'size', 224) * 2, 384)); return fid, fp, im, V.thumb_bytes(im), ''
+                except Exception as ex: return fid, fp, None, None, f'{type(ex).__name__}: {ex}'[:200]
+
+            while not self.stop_ph:
+                while self.paused and not self.stop_ph: time.sleep(1)
+                L = self.photos_todo(roots, B)
+                if not L: break
+                R = list(pool.map(load, L)); ok = [x for x in R if x[2] is not None]; bad = [x for x in R if x[2] is None]
+                E_ = M.embed_images([x[2] for x in ok]) if ok else []
+                now = time.time()
+
+                def wr(c):
+                    for (fid, fp, im, tb, _), e in zip(ok, E_):
+                        c.execute('DELETE FROM frames WHERE file_id=?', (fid,))
+                        c.execute('INSERT INTO frames(file_id, ts, emb) VALUES(?,0,?)', (fid, np.asarray(e, dtype=np.float16).tobytes()))
+                        c.execute('INSERT OR REPLACE INTO thumbs(file_id, jpg) VALUES(?,?)', (fid, tb))
+                        c.execute("UPDATE files SET state=1, nf=1, err='', t=? WHERE id=?", (now, fid))
+                    for fid, fp, _, _, er in bad:
+                        c.execute("UPDATE files SET state=-1, tries=tries+1, err=?, t=? WHERE id=?", (er, now, fid))
+                self.db.tx(wr)
+                st['done'] += len(ok); st['bad'] += len(bad); st['cur'] = L[-1][1]
+                if time.time() - last > 1:
+                    last = time.time(); st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='p' AND state=0")[0][0]
+                    sp = st['done'] / max(1e-6, time.time() - t0) * 3600; st['per_hour'] = int(sp)
+                    st['msg'] = f"照片：做好 {st['done']:,}，還有 {st['left']:,}（每小時約 {int(sp):,} 張）"; out(st)
+            pool.shutdown(wait=False)
+            st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='p' AND state=0")[0][0]
+            st.update(run=False, msg=('停了' if self.stop_ph else '照片做完了') + f"：做好 {st['done']:,}，讀不開 {st['bad']:,}")
+        except Exception as ex:
+            log(traceback.format_exc()); st.update(run=False, msg=f'照片出錯：{type(ex).__name__}: {ex}'[:200])
+        out(st)
+
 
 def main():
     global A, np, Image

@@ -165,3 +165,18 @@ def scan(E, only=None):
     if not L: return {'ok': False, 'message': '還沒有要做的資料夾'}
     p, v, sk = exts()
     return worker(E).call('scan', timeout=60, roots=L, pext=p, vext=v, skip=sk)
+
+
+# ------------------------------------------------------------------ 第 3 步：照片（模型跟 1.0 共用同一份檔案，不重複下載）
+def model_name(E):
+    try:
+        import vs_ai; L = [m for m in (E.cfg.get('ai_models') or []) if m != vs_ai.FACE[0] and vs_ai.have_model(E, m)]
+        return L[0] if L else ''
+    except Exception: return ''
+
+
+def photos(E, model=None, only=None):
+    m = model or model_name(E)
+    if not m: return {'ok': False, 'message': '還沒有可用的模型（先到 AI 大腦 1.0 的模型那裡下載一個）'}
+    import vs_ai
+    return worker(E).call('photos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, roots=[only] if only else [r['path'] for r in roots(E) if r.get('photo')])
