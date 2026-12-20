@@ -1362,10 +1362,13 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
       <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap" id="b2K"></div>
       <style>#b2Loc a{color:var(--acc,#ff7eb6);text-decoration:none;font-weight:600}</style><div id="b2Loc" class="mu" style="font-size:12px;margin-top:8px;word-break:break-all"></div><div id="b2Dirs" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px;margin-top:6px"></div></div>
     <div id="b2Info" class="mu" style="font-size:12.5px;margin:6px 2px"></div>
-    <div id="b2G" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:4px"></div><div id="b2End" style="height:40px"></div>`;
+    <style>#b2G.lay-rows::after{content:'';flex-grow:999999}</style><div id="b2G" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:4px"></div><div id="b2End" style="height:40px"></div>`;
   $('#b2Q').value=F.q||'';
   const save=()=>LS.set('b2F',F);
-  function kinds(){$('#b2K').innerHTML=[['','全部'],['p','📷 照片'],['v','🎞 影片']].map(([k,n])=>`<button class="pill${F.kind===k?' acc':''}" data-k2="${k}">${n}</button>`).join('')+(F.q?`<button class="pill" data-k2="clr">✕ 清掉「${esc(F.q)}」</button>`:'')}
+  let lay=LS.get('b2Lay','grid');const LAYS=[['grid','⬜ 方格'],['rows','🧱 原比例・一排一排'],['mason','🧩 原比例・瀑布流（直橫交錯）'],['big','🖼 大圖・一排一個']];
+  const applyLay=()=>{const g=$('#b2G');if(!g)return;g.className='lay-'+lay;g.style.cssText=lay==='rows'?'display:flex;flex-wrap:wrap;gap:4px':lay==='mason'?`display:block;column-width:${innerWidth<600?115:170}px;column-gap:4px`:lay==='big'?'display:block':'display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:4px'};
+  function kinds(){$('#b2K').innerHTML=[['','全部'],['p','📷 照片'],['v','🎞 影片']].map(([k,n])=>`<button class="pill${F.kind===k?' acc':''}" data-k2="${k}">${n}</button>`).join('')
+      +`<select id="b2Lay" class="pill" title="結果怎麼排" style="height:30px">${LAYS.map(([k,n])=>`<option value="${k}" ${lay===k?'selected':''}>${n}</option>`).join('')}</select><button class="pill" data-lay title="切換排法">🔀</button>`+(F.q?`<button class="pill" data-k2="clr">✕ 清掉「${esc(F.q)}」</button>`:'')}
   async function loc(){const r=await api('/api/b2',{a:'dirs',folder:F.folder||''},{quiet:1}).catch(()=>null);if(!r||!r.ok){$('#b2Dirs').innerHTML='';return}
     const roots=(window._b2R||[]).map(x=>x.path);const R=roots.find(x=>F.folder&&(F.folder===x||F.folder.startsWith(x.replace(/[\\/]+$/,'')+'/')||F.folder.startsWith(x.replace(/[\\/]+$/,'')+'\\')));
     let crumbs=`<a href="#" data-loc="">🏠 全部資料夾</a>`;
@@ -1378,7 +1381,9 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
     const tag=bad?`<span style="position:absolute;left:3px;top:3px;background:#c33d;color:#fff;font-size:10px;padding:1px 4px;border-radius:4px" title="${esc(x.err||'')}">壞檔</span>`:todo?`<span style="position:absolute;left:3px;top:3px;background:#0009;color:#fff;font-size:10px;padding:1px 4px;border-radius:4px">⏳ 還沒做</span>`:'';
     const tm=v?`<span style="position:absolute;right:3px;bottom:3px;background:#000b;color:#fff;font-size:10.5px;padding:1px 4px;border-radius:4px">${x.ts!=null&&src==='search'?'▶ '+fmtT(x.ts):'🎞 '+(x.dur?fmtT(x.dur):'')}</span>`:'';
     const segs=v&&x.segs&&x.segs.length>1?`<span style="position:absolute;left:3px;bottom:3px;background:#000b;color:#fff;font-size:10px;padding:1px 4px;border-radius:4px">${x.segs.length} 段</span>`:'';
-    return `<div data-i="${x._i}" style="position:relative;aspect-ratio:1;background:#8882;border-radius:6px;overflow:hidden;cursor:pointer">${st===1||src==='search'?`<img loading="lazy" src="${U('/api/b2',{a:'th',id:x.id})}" data-n="${esc(base(x.path))}" onerror="aiBad(this)" style="width:100%;height:100%;object-fit:cover">`:`<div class="mu" style="display:flex;align-items:center;justify-content:center;height:100%;font-size:11px;padding:4px;text-align:center;word-break:break-all">${v?'🎞':'📷'} ${esc(base(x.path))}</div>`}${tag}${tm}${segs}</div>`}
+    const ar=lay==='grid'?1:(+x.ar||1),H=lay==='rows'?Math.max(96,Math.min(170,innerWidth/3.4)):0;   // V0.8.87 排法：方格／原比例一排一排／瀑布流／大圖
+    const box=lay==='rows'?`flex-grow:${ar};flex-basis:${(ar*H).toFixed(1)}px;`:lay==='mason'?`display:inline-block;width:100%;margin:0 0 4px;break-inside:avoid;aspect-ratio:${ar};`:lay==='big'?`aspect-ratio:${ar};max-height:85vh;margin:0 auto 6px;width:min(100%,${(85*ar).toFixed(1)}vh);`:'aspect-ratio:1;';
+    return `<div data-i="${x._i}" style="position:relative;${box}background:#8882;border-radius:6px;overflow:hidden;cursor:pointer">${lay==='rows'?`<i style="display:block;padding-bottom:${(100/ar).toFixed(2)}%"></i>`:''}${st===1||src==='search'?`<img loading="lazy" src="${U('/api/b2',{a:'th',id:x.id})}" data-n="${esc(base(x.path))}" onerror="aiBad(this)" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">`:`<div class="mu" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;padding:4px;text-align:center;word-break:break-all">${v?'🎞':'📷'} ${esc(base(x.path))}</div>`}${tag}${tm}${segs}</div>`}
   function paint(more){const g=$('#b2G');if(!g)return;const L=items.slice(more?shown:0,(more?shown:0)+60);if(!more){g.innerHTML='';shown=0}g.insertAdjacentHTML('beforeend',L.map(cell).join(''));shown+=L.length}
   async function load(reset){if(busy&&!reset)return;const my=reset?++gen:gen;busy=true;
     try{if(reset){items=[];shown=0;end=false;$('#b2G').innerHTML='';$('#b2Info').textContent='讀取中…'}
@@ -1393,9 +1398,11 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
       $('#b2Info').textContent=total?`共 ${N(total)} 個（沒打字＝全部列出，包括還沒做的）`:'這裡還沒有檔案：上面加資料夾、按 ▶ 建索引';
       const g=$('#b2G');g.insertAdjacentHTML('beforeend',L.map(cell).join(''));shown=items.length}
     finally{if(my===gen)busy=false}}
-  function reload(){save();kinds();loc();load(true)}
+  function reload(){save();kinds();applyLay();loc();load(true)}
+  const setLay=k=>{lay=k;LS.set('b2Lay',lay);applyLay();const L=items.slice(0,Math.max(shown,60));$('#b2G').innerHTML=L.map(cell).join('');shown=L.length;const se=$('#b2Lay');if(se)se.value=lay};
+  $('#b2Low').addEventListener('change',e=>{if(e.target.id==='b2Lay')setLay(e.target.value)});
   $('#b2F').onsubmit=e=>{e.preventDefault();F.q=$('#b2Q').value.trim();$('#b2Q').blur();reload()};
-  $('#b2Low').onclick=e=>{const k=e.target.closest('[data-k2]');if(k){if(k.dataset.k2==='clr'){F.q='';$('#b2Q').value=''}else F.kind=k.dataset.k2;return reload()}
+  $('#b2Low').onclick=e=>{if(e.target.closest('[data-lay]')){const i_=LAYS.findIndex(x=>x[0]===lay);return setLay(LAYS[(i_+1)%LAYS.length][0])}const k=e.target.closest('[data-k2]');if(k){if(k.dataset.k2==='clr'){F.q='';$('#b2Q').value=''}else F.kind=k.dataset.k2;return reload()}
     const l=e.target.closest('[data-loc]');if(l){e.preventDefault();F.folder=l.dataset.loc;return reload()}
     const c=e.target.closest('[data-i]');if(c){const x=items[+c.dataset.i];if(x)b2Open(x,items,src)}};
   function b2Open(x){   // V0.8.78 跟主播清單一模一樣的連播播放器：清單＝現在的結果；影片從符合的那一秒開始，照片顯示大圖

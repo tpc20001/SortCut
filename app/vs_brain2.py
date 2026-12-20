@@ -557,3 +557,37 @@ def pthumb(E, p):
         try: f.write_bytes(b)
         except Exception: pass
         return b
+
+
+# ------------------------------------------------------------------ V0.8.87 結果格子照原比例排：從縮圖的 JPEG 檔頭讀寬高（不用解圖）
+def jpeg_wh(b):
+    i = 2; n = len(b)
+    while i + 9 < n:
+        if b[i] != 0xFF: i += 1; continue
+        m = b[i + 1]
+        if m in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            return (b[i + 7] << 8) | b[i + 8], (b[i + 5] << 8) | b[i + 6]
+        if m in (0xD8, 0x01) or 0xD0 <= m <= 0xD7: i += 2; continue
+        i += 2 + ((b[i + 2] << 8) | b[i + 3])
+    return None
+
+
+def add_ar(E, r):
+    """搜尋／列表的結果每個加 ar（寬÷高）；還沒做好的不加（畫面當正方形）."""
+    try:
+        It = (r or {}).get('items') or []; ids = [int(x['id']) for x in It if x.get('id') is not None]
+        if not ids: return r
+        c = _ro(E)
+        if c is None: return r
+        A = {}
+        with G.setdefault('rlock', threading.Lock()):
+            for k in range(0, len(ids), 500):
+                g = ids[k:k + 500]
+                for fid, b in c.execute('SELECT file_id, substr(jpg, 1, 8192) FROM thumbs WHERE file_id IN (%s)' % ','.join('?' * len(g)), g).fetchall():
+                    wh = jpeg_wh(bytes(b or b''))
+                    if wh and wh[0] and wh[1]: A[fid] = round(wh[0] / wh[1], 3)
+        for x in It:
+            a = A.get(x.get('id'))
+            if a: x['ar'] = max(0.2, min(5.0, a))
+    except Exception: G['ro'] = None
+    return r

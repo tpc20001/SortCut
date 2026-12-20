@@ -831,8 +831,8 @@ class WebServer:
         if a == 'start': return jresp(B2.job_start(E, d.get('folder') or None, d.get('model') or None))
         if a == 'stop': return jresp(B2.job_stop(E))
         if a == 'pause': return jresp(B2.pause(E, d.get('why') or ''))
-        if a == 'search': return jresp(B2.search(E, d.get('q', ''), d.get('kind') or '', d.get('folder') or None, int(d.get('lim') or 200)))
-        if a == 'list': return jresp(B2.listing(E, d.get('folder') or '', d.get('kind') or '', int(d.get('off') or 0), int(d.get('lim') or 100), bool(d.get('direct')), d.get('sort') or 'new'))
+        if a == 'search': return jresp(B2.add_ar(E, B2.search(E, d.get('q', ''), d.get('kind') or '', d.get('folder') or None, int(d.get('lim') or 200))))
+        if a == 'list': return jresp(B2.add_ar(E, B2.listing(E, d.get('folder') or '', d.get('kind') or '', int(d.get('off') or 0), int(d.get('lim') or 100), bool(d.get('direct')), d.get('sort') or 'new')))
         if a == 'dirs': return jresp(B2.dirs(E, d.get('folder') or ''))
         return jresp({'ok': False, 'message': f'沒有這個功能：{a}'}, 400)
 
