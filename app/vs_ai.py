@@ -306,6 +306,9 @@ def _kill_old_worker(E):
     except Exception: pass
 
 
+_SLOCK = threading.RLock()
+
+
 class Worker:
     def __init__(self, E):
         self.E = E; self.p = None; self.n = 0; self.wait = {}; self.lock = threading.Lock(); self.ready = threading.Event(); self.info = {}; self.err = ''
@@ -314,11 +317,17 @@ class Worker:
 
     def start(self):
         if self.alive(): return True
+        with _SLOCK:                                                            # V0.8.91 好幾個地方同時叫（手機頁每 2 秒問狀態＋工作）→ 以前會一次開好幾個工人，多的變孤兒一直留著吃記憶體
+            if self.alive(): return True
+            return self._start()
+
+    def _start(self):
         E = self.E; py = py_exe(E)
         if not py: self.err = '還沒安裝 AI 元件'; return False
         src = Path(__file__).with_name('vs_ai_worker.py')
         cmd = [py, '-I', str(src), '--data', str(adir(E))] + (['--cpu'] if E.cfg.get('ai_cpu') else [])
         env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1'); env.pop('PYTHONPATH', None); env.pop('PYTHONHOME', None)
+        env['VS_PPID'] = str(os.getpid())                                     # V0.8.91 工人看到主程式不在了會自己關
         self.ready.clear(); self.err = ''
         logf = open(adir(E) / 'worker.log', 'a', encoding='utf-8', errors='replace')
         _kill_old_worker(E)                                                     # V0.8.26 上次沒關乾淨的 AI 工人（程式被強制關掉時會留著繼續寫資料庫）→ 先關掉，不然「database is locked」

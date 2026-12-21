@@ -993,6 +993,31 @@ class Worker:
         o['id'] = r.get('id'); out(o)
 
 
+
+def _parent_watch():
+    """V0.8.91 主程式不在了（當掉、被強制關、熱更新換掉沒收好）就自己關，不要留在背景吃記憶體."""
+    try: pid = int(os.environ.get('VS_PPID') or 0)
+    except ValueError: pid = 0
+    if not pid: return
+
+    def gone():
+        if os.name == 'nt':
+            import ctypes; k = ctypes.windll.kernel32; h = k.OpenProcess(0x00100000, False, pid)   # SYNCHRONIZE
+            if not h: return True
+            try: return k.WaitForSingleObject(h, 0) == 0
+            finally: k.CloseHandle(h)
+        try: os.kill(pid, 0); return False
+        except OSError: return True
+
+    def run():
+        while True:
+            time.sleep(10)
+            try:
+                if gone(): os._exit(0)
+            except Exception: pass
+    threading.Thread(target=run, name='ParentWatch', daemon=True).start()
+
+
 def main():
     global A, np, Image, ImageOps
     ap = argparse.ArgumentParser(); ap.add_argument('--data', required=True); ap.add_argument('--cpu', action='store_true'); A = ap.parse_args()
@@ -1022,6 +1047,7 @@ def main():
             if not (W.idx and W.idx.is_alive()) and not (getattr(W, 'fj', None) and W.fj.is_alive()): W.models.unload_idle(300)
     threading.Thread(target=idle, daemon=True).start()
     pool = ThreadPoolExecutor(2)                                                 # 建索引時也能同時回答搜尋
+    _parent_watch()
     for line in sys.stdin:
         line = line.strip()
         if not line: continue
@@ -1030,7 +1056,9 @@ def main():
         if r.get('op') == 'quit': break
         pool.submit(W.handle, r)
     if W.idx and W.idx.is_alive(): W.idx.stop = True; W.idx.join(20)
-    return 0
+    try: sys.stdout.flush()
+    except Exception: pass
+    os._exit(0)                                                                  # V0.8.91 真的關掉，不要留在背景
 
 
 if __name__ == '__main__': sys.exit(main())

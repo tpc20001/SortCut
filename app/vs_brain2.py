@@ -27,6 +27,9 @@ def py_exe(E):
     except Exception: return None
 
 
+_SLOCK = threading.RLock()
+
+
 class Worker:
     def __init__(self, E, py=None, extra=()):
         self.E = E; self.p = None; self.n = 0; self.wait = {}; self.lock = threading.Lock(); self.ready = threading.Event()
@@ -36,13 +39,19 @@ class Worker:
 
     def start(self):
         if self.alive(): return True
+        with _SLOCK:                                                            # V0.8.91 好幾個地方同時叫（手機頁每 2 秒問狀態＋工作）→ 以前會一次開好幾個工人，多的變孤兒一直留著吃記憶體
+            if self.alive(): return True
+            return self._start()
+
+    def _start(self):
         E = self.E; py = self.py or py_exe(E)
         if not py: self.err = '還沒安裝 AI 元件（在 AI 大腦 1.0 先裝一次）'; return False
         d = ddir(E); self._kill_old(d)
         src = Path(__file__).with_name('vs_b2_worker.py')
         cmd = [py, '-I', str(src), '--data', str(d)] + self.extra + (['--cpu'] if getattr(E, 'cfg', None) and E.cfg.get('ai_cpu') else [])
         env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1'); env.pop('PYTHONPATH', None); env.pop('PYTHONHOME', None)
-        env['VS_APPDIR'] = str(Path(__file__).parent)                           # 工人要 import vs_ai_worker（借模型）
+        env['VS_APPDIR'] = str(Path(__file__).parent)
+        env['VS_PPID'] = str(os.getpid())                                     # V0.8.91 工人看到主程式不在了會自己關                           # 工人要 import vs_ai_worker（借模型）
         self.ready.clear(); self.err = ''; self.t0 = time.time()
         logf = open(d / 'worker.log', 'a', encoding='utf-8', errors='replace')
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=logf, text=True, encoding='utf-8', errors='replace', env=env, creationflags=NO_WINDOW | LOWPRI, bufsize=1)
@@ -237,6 +246,8 @@ def pause(E, why=''):
 
 def boot(E):
     """開程式／每幾分鐘叫一次：job 沒做完、也沒有人在跑 → 接著做（不會重複開）."""
+    try: threading.Thread(target=reap, args=(E,), daemon=True).start()       # V0.8.91 順便清掉留在背景的舊工人
+    except Exception: pass
     if not job_get(E).get('on'): return False
     t = G.get('jt')
     if t and t.is_alive(): return False
@@ -609,3 +620,51 @@ def add_ar(E, r):
             if a: x['ar'] = max(0.2, min(5.0, a))
     except Exception: G['ro'] = None
     return r
+
+
+# ------------------------------------------------------------------ V0.8.91 清掉留在背景的 AI 工人（以前同時開好幾個、熱更新換掉沒收好 → 一直留著吃記憶體）
+def reap(E, force=False):
+    """找出所有 vs_b2_worker.py／vs_ai_worker.py 的 Python，不是現在在用的就關掉。10 分鐘最多查一次（用 PowerShell 查，大約 1 秒）."""
+    if os.name != 'nt' or (not force and time.time() - G.get('reap_t', 0) < 600): return 0
+    G['reap_t'] = time.time(); keep = set()
+    try:
+        w = G.get('w')
+        if w and w.alive(): keep.add(w.p.pid)
+        import vs_ai; w1 = vs_ai._G(E).get('w')
+        if w1 is not None and getattr(w1, 'p', None) is not None and w1.p.poll() is None: keep.add(w1.p.pid)
+    except Exception: pass
+    ps = "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | Where-Object { $_.CommandLine -match 'vs_b2_worker\\.py|vs_ai_worker\\.py' } | ForEach-Object { \"$($_.ProcessId) $([int]($_.WorkingSetSize/1MB))\" }"
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps], capture_output=True, timeout=40, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+        L = [x.split() for x in r.stdout.decode('utf-8', 'ignore').splitlines() if x.strip()]
+    except Exception: return 0
+    n = mb = 0; km = 0
+    for it in L:
+        try: pid = int(it[0]); m = int(it[1]) if len(it) > 1 else 0
+        except ValueError: continue
+        if pid in keep or pid == os.getpid(): km += m; continue
+        try: subprocess.run(['taskkill', '/F', '/PID', str(pid)], capture_output=True, timeout=15, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL); n += 1; mb += m
+        except Exception: pass
+    G['mem'] = {'t': time.time(), 'ai_n': len(keep), 'ai_mb': km, 'main_mb': main_mb()}
+    if n:
+        G['reaped'] = G.get('reaped', 0) + n
+        try: E.log.w(f'🧹 關掉留在背景的 AI 工人 {n} 個（大約 {mb:,} MB）')
+        except Exception: pass
+    return n
+
+
+def main_mb():
+    """主程式自己用了多少記憶體（MB）."""
+    if os.name != 'nt': return 0
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PMC(ctypes.Structure):
+            _fields_ = [('cb', wintypes.DWORD), ('PageFaultCount', wintypes.DWORD), ('PeakWorkingSetSize', ctypes.c_size_t), ('WorkingSetSize', ctypes.c_size_t),
+                        ('QuotaPeakPagedPoolUsage', ctypes.c_size_t), ('QuotaPagedPoolUsage', ctypes.c_size_t), ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t),
+                        ('QuotaNonPagedPoolUsage', ctypes.c_size_t), ('PagefileUsage', ctypes.c_size_t), ('PeakPagefileUsage', ctypes.c_size_t)]
+        c = PMC(); c.cb = ctypes.sizeof(PMC)
+        ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(), ctypes.byref(c), c.cb)
+        return int(c.WorkingSetSize / 2 ** 20)
+    except Exception: return 0

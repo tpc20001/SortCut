@@ -489,6 +489,11 @@ def gpu_work(E):
         W.append({'c': 'dance', 'k': '💃 跳舞精華 AI', 'on': 'GPU', 'pct': round(J.get('pct') or 0), 'left': left, 'share': ai_cap(E), 'state': '⏳ 等 AI 大腦' if TURN.get('wait') else ('⏸ 喘口氣' if J.get('paused') else '算中')})
     if HS.get('run'):
         W.append({'c': 'helper', 'k': '🤝 幫主電腦算跳舞', 'on': 'GPU', 'pct': (HS.get('sc') or {}).get('pct', 0), 'n': (HS.get('sc') or {}).get('n', 0), 'left': HS.get('wait', 0), 'share': ai_cap(E), 'state': '算中' if (HS.get('sc') or {}).get('on') else '等影片'})
+    try:                                                                         # V0.8.91 記憶體：主程式＋AI 工人（10 分鐘查一次）；也寫清掉幾個留在背景的
+        G2 = getattr(sys, '_vs_b2G', None) or {}; m_ = G2.get('mem')
+        if m_ and (m_.get('main_mb') or m_.get('ai_mb')):
+            W.append({'c': '', 'k': '🧮 記憶體', 'on': 'RAM', 'state': f"主程式 {m_['main_mb'] / 1024:.1f} GB・AI 工人 {m_['ai_n']} 個 {m_['ai_mb'] / 1024:.1f} GB" + (f"・已清掉背景多餘的 {G2.get('reaped')} 個" if G2.get('reaped') else '')})
+    except Exception: pass
     try:                                                                         # V0.8.85 幫手（4080）有在幫忙：寫它現在幾倍（只寫效率，不列 CPU／GPU）
         for k_, v_ in sorted(HL.items()):
             if time.time() - v_.get('seen', 0) >= 90: continue
