@@ -93,6 +93,10 @@ class DancePage(QWidget):
             sp_ = QDoubleSpinBox(); sp_.setRange(0, 1000); sp_.setDecimals(1); sp_.setSpecialValueText(f'{ic} 不限'); sp_.setPrefix(f'{ic} '); sp_.setSuffix(' MB/s'); sp_.setValue(float(c.get(k) or 0)); sp_.setToolTip(tip)
             sp_.editingFinished.connect(lambda s_=sp_, k_=k: DN.setup(self.E, **{k_: s_.value()})); r.addWidget(sp_)
         r.addStretch(1); gv.addLayout(r)
+        r = QHBoxLayout(); self.b_bulk = QPushButton(''); self.b_bulk.clicked.connect(self._bulk); r.addWidget(self.b_bulk)   # V0.8.92 🚚 大量傳輸（跟手機一樣）
+        r.addWidget(QLabel('存到')); self.s_bgb = QSpinBox(); self.s_bgb.setRange(5, 4000); self.s_bgb.setSuffix(' GB'); self.s_bgb.setValue(int(c['bulk'].get('gb') or 180)); self.s_bgb.editingFinished.connect(lambda: DN.bulk_set(self.E, gb=self.s_bgb.value())); r.addWidget(self.s_bgb)
+        r.addWidget(QLabel('Wi-Fi')); self.e_ss = QLineEdit(str(c['bulk'].get('ssid') or '')); self.e_ss.setMaximumWidth(140); self.e_ss.editingFinished.connect(lambda: DN.bulk_set(self.E, ssid=self.e_ss.text())); r.addWidget(self.e_ss)
+        r.addStretch(1); gv.addLayout(r); self._bulk_ui()
         self.l_hl = QLabel(''); self.l_hl.setWordWrap(True); gv.addWidget(self.l_hl)
         hc = DN._hcfg(eng); r = QHBoxLayout(); self.c_hon = QCheckBox('這台當幫手'); self.c_hon.setChecked(bool(hc['on'])); r.addWidget(self.c_hon)
         self.e_m = QLineEdit(hc['master']); self.e_m.setPlaceholderText('主電腦網址（https://…ts.net:9461）'); r.addWidget(self.e_m, 2)
@@ -107,6 +111,16 @@ class DancePage(QWidget):
         self.tb.cellDoubleClicked.connect(self._open); self.tb.setToolTip('雙擊：有精華就播精華，沒有就播原片'); v.addWidget(self.tb, 1)
         self._inflight = False; self.got.connect(self._apply)
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(2000); self.refresh(True)
+
+    def _bulk_ui(self):
+        on = bool(DN._cfg(self.E)['bulk'].get('on'))
+        self.b_bulk.setText('🚚 大量傳輸中：按這裡取消' if on else '🚚 開始大量傳輸')
+        self.b_bulk.setStyleSheet('QPushButton{background:#ff9f43;color:#111;font-weight:700}' if on else '')
+        self.b_bulk.setToolTip('上班時用：3060 一直轉 480p 給幫手，幫手存到設定的 GB 才停，上傳下載不限速（幫手要連著指定的 Wi-Fi）。取消＝回到平常：幫手存 50 支、上傳下載照限速。')
+
+    def _bulk(self):
+        on = not bool(DN._cfg(self.E)['bulk'].get('on'))
+        DN.bulk_set(self.E, on=on, gb=self.s_bgb.value(), ssid=self.e_ss.text()); self._bulk_ui()
 
     def _hsave(self):
         DN.helper_setup(self.E, on=self.c_hon.isChecked(), master=self.e_m.text().strip(), key=self.e_k.text().strip() or None, name=self.e_n.text().strip(), lite=self.c_lite.isChecked()); self.e_k.clear(); self.win.msg('✔ 幫手設定存好了')
@@ -129,6 +143,8 @@ class DancePage(QWidget):
     def refresh(self, force=False):
         """V0.7.51 讀狀態在背景做（影片很多時要掃資料夾，不卡畫面）."""
         if (not self.isVisible() and not force) or self._inflight: return
+        try: self._bulk_ui()                                                     # 手機那邊按了也跟著變
+        except Exception: pass
         self._inflight = True
         def job():
             try: S = DN.state(self.E)

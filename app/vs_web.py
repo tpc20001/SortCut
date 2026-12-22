@@ -670,7 +670,8 @@ class WebServer:
             if m: a_ = min(int(m.group(1)), total)
             if a_ >= total: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
             r_ = Resp(206 if m else 200, b'', 'application/octet-stream', {}, file=(p, a_, total - 1, total))
-            r_.rate = float(DN._cfg(E).get('upmb') or 0) * 1048576; r_.onsend = lambda n_, p_=req.q('p', ''), w_=who, a0=a_, t_=total: DN.dl_prog(w_, p_, a0 + n_, t_); return r_
+            r_.rate = DN.up_rate(E, who);                                     # V0.8.92 大量傳輸不限速；平常照上傳限速（預設 1 MB/s）
+            r_.onsend = lambda n_, p_=req.q('p', ''), w_=who, a0=a_, t_=total: DN.dl_prog(w_, p_, a0 + n_, t_); return r_
         d = req.json() or {}
         return jresp(DN.helper_api(E, d, who, d.get('a')))
 
@@ -717,6 +718,7 @@ class WebServer:
         if a == 'mode_add': return jresp(DN.modes_api(E, 'add', m=d.get('m'), t=d.get('t'), note=d.get('note'), e=d.get('e'), pc=d.get('pc')))
         if a == 'mode_upd': return jresp(DN.modes_api(E, 'upd', old=d.get('old'), m=d.get('m'), t=d.get('t'), note=d.get('note'), e=d.get('e'), pc=d.get('pc')))
         if a == 'mode_del': return jresp(DN.modes_api(E, 'del', t=d.get('t')))
+        if a == 'bulk': return jresp(DN.bulk_set(E, d.get('on'), d.get('gb'), d.get('ssid')))   # V0.8.92 🚚 大量傳輸
         if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), pxcap=d.get('pxcap'), upmb=d.get('upmb'), dlmb=d.get('dlmb'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto'), amax=d.get('amax'), lpar=d.get('lpar')))
         if a == 'install': return jresp(DN.install(E))
         if a == 'start': return jresp(DN.start(E))

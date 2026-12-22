@@ -29,7 +29,9 @@ S = sys.__dict__.setdefault('_sortcut_dance', {'inst': {'run': False, 'msg': '',
 def _cfg(E):
     c = dict(E.cfg.get('dance') or {})
     c.setdefault('src', ''); c.setdefault('out', ''); c.setdefault('cap', 90); c.setdefault('sens', 1.0); c.setdefault('min', 6); c.setdefault('auto', True); c.setdefault('local', True); c.setdefault('helpers', True)
-    c.setdefault('pxcap', 40); c.setdefault('upmb', 0); c.setdefault('dlmb', 4)   # V0.7.77 限速（MB/s，0＝不限）：上傳＝主電腦傳給幫手、下載＝幫手從主電腦拿                                                   # V0.7.74 總效能裡先給「轉 480p 給幫手」用幾 %，剩下的給本機 AI
+    c.setdefault('pxcap', 40); c.setdefault('upmb', 0); c.setdefault('dlmb', 4)
+    if not c.get('lim92'): c['upmb'] = 1.0; c['dlmb'] = 1.0; c['lim92'] = 1          # V0.8.92 平常（沒開大量傳輸）上傳、下載都限 1 MB/s（使用者要的）
+    c.setdefault('bulk', {}); b_ = c['bulk']; b_.setdefault('on', False); b_.setdefault('gb', 180); b_.setdefault('ssid', '3GS_Golden')   # V0.7.77 限速（MB/s，0＝不限）：上傳＝主電腦傳給幫手、下載＝幫手從主電腦拿                                                   # V0.7.74 總效能裡先給「轉 480p 給幫手」用幾 %，剩下的給本機 AI
     return c
 
 
@@ -1271,6 +1273,29 @@ def key(E):
     return c['key']
 
 
+def bulk_set(E, on=None, gb=None, ssid=None):
+    """V0.8.92 🚚 大量傳輸（上班時開）：3060 一直轉 480p 給幫手、幫手一直存到 gb GB 才停、上傳下載都不限速；
+    關掉＝回到平常：幫手最多存 50 支、上傳下載各 1 MB/s。只有幫手連著指定的 Wi-Fi（例如 3GS_Golden）才會真的大量傳."""
+    c = _cfg(E); b = dict(c['bulk'])
+    if on is not None: b['on'] = bool(on); b['t'] = time.time()
+    if gb is not None: b['gb'] = max(5, min(4000, int(gb)))
+    if ssid is not None: b['ssid'] = str(ssid).strip()[:64]
+    c['bulk'] = b; E.cfg.set('dance', c)
+    if on is not None: mark_add(E, f"🚚 大量傳輸{'開了（幫手存到 ' + str(b['gb']) + ' GB、不限速）' if b['on'] else '關了（回到平常：幫手存 50 支、上傳下載各 1 MB/s）'}")
+    return {'ok': True, 'bulk': b}
+
+
+def bulk_ok(E, who):
+    """這個幫手現在真的在大量傳輸嗎（主電腦開了＋幫手說它在對的 Wi-Fi）."""
+    b = _cfg(E)['bulk']; h = HL.get(who) or {}
+    return bool(b.get('on') and h.get('bulk_ok') and time.time() - h.get('seen', 0) < 120)
+
+
+def up_rate(E, who):
+    """主電腦傳給幫手的速度上限（bytes/秒，0＝不限）."""
+    return 0 if bulk_ok(E, who) else float(_cfg(E).get('upmb') or 0) * 1048576
+
+
 def helper_api(E, req_json, who, a):
     now = time.time(); h = HL.setdefault(who, {'done': 0})
     h['seen'] = now
@@ -1278,6 +1303,7 @@ def helper_api(E, req_json, who, a):
         for k in ('cap', 'dev', 'ver', 'msg', 'spd', 'sys', 'diag', 'smart'): h[k] = req_json.get(k, h.get(k))
         hsy_add(E, who, req_json.get('sys'))
         h['qn'] = req_json.get('qn', h.get('qn'))
+        for k in ('bulk_ok', 'bulk_msg', 'held_gb', 'held_n', 'ssid', 'free_gb'): h[k] = req_json.get(k, h.get(k))   # V0.8.92 大量傳輸：幫手在哪個 Wi-Fi、存了多少
         if req_json.get('net') is not None: h['net'] = req_json['net']; h['net_t'] = now; h['rtt'] = req_json.get('rtt')   # V0.8.34 幫手量到的網路速度（區網／外網自己判斷）
         if req_json.get('par') is not None: h['par'] = req_json['par']
         h['tune'] = req_json.get('tune') or ''                                   # V0.8.55 幫手智能找甜蜜點到哪
@@ -1292,7 +1318,7 @@ def helper_api(E, req_json, who, a):
             q_ = Q.get(p_)
             if q_ and q_['who'] == who: q_['t'] = now
             elif not q_ and isinstance(p_, str) and os.path.exists(p_) and not _has_res(E, p_): Q[p_] = {'who': who, 't': now}   # V0.8.82 主電腦重開過（排隊紀錄不見了）：幫手手上已經有的照樣算它的，不要再發給別人、不要重傳
-        return {'ok': True, 'spd': spd_view(), 'px': px_brief(), 'left': left_brief(E), 'amax': int(_cfg(E).get('amax') or 60), 'setpar': (_cfg(E).get('hpars') or {}).get(who)}         # V0.8.05 還剩幾支（幫手推算要幾天）；順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
+        return {'ok': True, 'spd': spd_view(), 'px': px_brief(), 'left': left_brief(E), 'amax': int(_cfg(E).get('amax') or 60), 'setpar': (_cfg(E).get('hpars') or {}).get(who), 'bulk': _cfg(E)['bulk']}         # V0.8.05 還剩幾支（幫手推算要幾天）；順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
     if a == 'take':
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
         if int(_cfg(E).get('pxcap') or 0) > 0:                                  # V0.7.73 先在主電腦轉成 480p 再給幫手（傳得快）；還沒轉好就等一下
@@ -1520,7 +1546,7 @@ def _px_bg(E):
 def helpers_view():
     now = time.time()
     return [{'name': k, 'lab': lab(k), 'tune': v.get('tune') or '', 'smart': bool(v.get('smart')), 'net': v.get('net'), 'direct': bool(v.get('net') is not None and now - float(v.get('net_t') or 0) < 1800 and (float(v.get('net') or 0) >= NET_FAST or (v.get('rtt') is not None and float(v['rtt']) <= 6))), 'rtt': v.get('rtt'), 'on': now - v.get('seen', 0) < 90, 'ago': round(now - v.get('seen', 0)), 'cur': v.get('cur', ''), 'pct': v.get('pct', 0), 'done': v.get('done', 0), 'cap': v.get('cap'), 'dev': v.get('dev', ''),
-             'ver': v.get('ver', ''), 'msg': v.get('msg', ''), 'spd': v.get('spd'), 'sys': v.get('sys'), 'diag': v.get('diag'), 'net': v.get('net')} for k, v in sorted(HL.items())]
+             'ver': v.get('ver', ''), 'msg': v.get('msg', ''), 'bulk_ok': v.get('bulk_ok'), 'bulk_msg': v.get('bulk_msg'), 'held_gb': v.get('held_gb'), 'held_n': v.get('held_n'), 'ssid': v.get('ssid'), 'free_gb': v.get('free_gb'), 'spd': v.get('spd'), 'sys': v.get('sys'), 'diag': v.get('diag'), 'net': v.get('net')} for k, v in sorted(HL.items())]
 
 
 # ---------------------------------------------------------------- 幫手電腦這邊（例如 4080）：去主電腦拿影片 → 自己算 → 只把結果文字傳回去 → 刪掉暫存
@@ -1702,18 +1728,61 @@ def diag(E):
     return {'who': 'AI', 'why': f"顯示卡 {round(g or 0)}%、CPU {round(c or 0)}%，都沒跑滿：AI 本身就是這個速度"}
 
 
+def wifi_ssid():
+    """這台現在連的 Wi-Fi 名稱；沒有無線網卡（插網路線）回 None；查不到回 ''."""
+    if os.name != 'nt': return None
+    c = S.setdefault('wifi', {})
+    if time.time() - c.get('t', 0) < 30: return c.get('v')
+    v = ''
+    try:
+        r = subprocess.run(['netsh', 'wlan', 'show', 'interfaces'], capture_output=True, timeout=15, creationflags=NOWIN, stdin=subprocess.DEVNULL)
+        o = r.stdout.decode('mbcs', 'ignore')
+        if not o.strip() or 'There is no wireless interface' in o or '沒有無線介面' in o or r.returncode != 0: v = None
+        else:
+            for ln in o.splitlines():
+                k_, _, val = ln.partition(':')
+                if k_.strip().upper() == 'SSID': v = val.strip(); break
+    except Exception: v = ''
+    c.update(t=time.time(), v=v); return v
+
+
+def bulk_here(E, b):
+    """幫手這邊：(現在可以大量傳嗎, 說明)。主電腦開了 → 看 Wi-Fi 對不對；不對就試著連過去（5 分鐘最多一次）."""
+    if not (b or {}).get('on'): return False, ''
+    want = str(b.get('ssid') or '').strip(); cur = wifi_ssid()
+    if not want or cur is None: return True, '🚚 大量傳輸中' + ('（插網路線）' if cur is None and want else '')
+    if cur == want: return True, f'🚚 大量傳輸中（Wi-Fi {want}）'
+    c = S.setdefault('wifi', {})
+    if time.time() - c.get('try', 0) > 300:
+        c['try'] = time.time()
+        try: subprocess.run(['netsh', 'wlan', 'connect', f'name={want}'], capture_output=True, timeout=20, creationflags=NOWIN, stdin=subprocess.DEVNULL); c['t'] = 0
+        except Exception: pass
+    return False, f'⚠ 大量傳輸先暫停：這台連的是「{cur or "（沒連 Wi-Fi）"}」，不是「{want}」（正在試著連過去）'
+
+
+def held_bytes(d):
+    n = z = 0
+    try:
+        for x in d.iterdir():
+            if x.name.startswith('sc_') and not x.name.endswith('.json'):
+                try: z += x.stat().st_size; n += 1
+                except OSError: pass
+    except OSError: pass
+    return n, z
+
+
 def _helper_bg(E):
     """V0.7.51 邊傳邊算：一條線負責下載（最多先載好 1 支），一條線負責算；等著算的那支也會一直跟主電腦說「我還在」，不會被收回."""
     import queue
     d = htmp(E)
-    QQ = queue.Queue(maxsize=max(1, int(_hcfg(E).get('pre') or 50))); held = {}   # V0.7.76 幫手先傳好最多 50 支排著（使用者要的）                                      # held：拿到、還沒算完的 {p: t}
+    QQ = queue.Queue(maxsize=100000); held = {}   # V0.8.92 支數上限改在下面判斷（平常 50 支；大量傳輸看 GB）   # V0.7.76 幫手先傳好最多 50 支排著（使用者要的）                                      # held：拿到、還沒算完的 {p: t}
     keep = set(); pend = []
     for j in sorted(d.glob('sc_*.json')):                                       # V0.8.35 重開／熱更新：上次傳好、還沒算的直接接著算（以前全部刪掉、排隊的 18 支一下子不見又要重傳）
         try:
             t = json.loads(j.read_text(encoding='utf-8')); f = Path(str(j)[:-5])
             if t.get('part'):                                                    # V0.8.82 下載到一半（更新、重開打斷）：留著，等一下從斷掉的地方接著傳
                 pend.append(t); held[t['p']] = time.time(); keep |= {f.name, j.name}
-            elif f.exists() and f.stat().st_size == t.get('z') and QQ.qsize() < QQ.maxsize:
+            elif f.exists() and f.stat().st_size == t.get('z'):
                 t['_t0'] = t['_t1'] = time.time(); QQ.put_nowait((t, t['p'], f)); held[t['p']] = time.time(); keep |= {f.name, j.name}
         except Exception: pass
     for x in list(d.iterdir()):                                                  # 上次沒刪乾淨的暫存
@@ -1747,10 +1816,21 @@ def _helper_bg(E):
                 if time.time() - HS.get('net_t', 0) > (600 if float(HS.get('net') or 0) >= NET_FAST else 1800):   # V0.8.34 量跟主電腦的網路速度（區網 10 分鐘一次、外網 30 分鐘一次）
                     _probe(E, 4)
                     if float(HS.get('net') or 0) >= 8: _probe(E, 24)               # 看起來快：再抓大一點量準一點（外網只花 4 MB）
-                hr = _hcall(E, 'hello', {'net': HS.get('net'), 'rtt': HS.get('rtt'), 'par': hpar(E), 'smart': _hcfg(E).get('par') == 0, 'tune': ATH.get('msg') if _hcfg(E).get('par') == 0 else '', 'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['amax'] = hr.get('amax') or HS.get('amax')
+                b_ = HS.get('bulk') or {}; bok, bmsg = bulk_here(E, b_); HS['bulk_on'] = bok
+                hn, hz = held_bytes(d); HS['held'] = (hn, hz)
+                try: import shutil; fg = shutil.disk_usage(str(d)).free / 1e9
+                except Exception: fg = 999
+                hr = _hcall(E, 'hello', {'bulk_ok': bok, 'bulk_msg': bmsg, 'held_gb': round(hz / 1e9, 1), 'held_n': hn, 'ssid': wifi_ssid(), 'free_gb': round(fg, 1), 'net': HS.get('net'), 'rtt': HS.get('rtt'), 'par': hpar(E), 'smart': _hcfg(E).get('par') == 0, 'tune': ATH.get('msg') if _hcfg(E).get('par') == 0 else '', 'cap': _cfg(E).get('cap'), 'ver': ver, 'msg': HS['msg'], 'spd': spd_view(), 'sys': sys_now(E), 'diag': diag(E), 'qn': QQ.qsize(), 'hold': list(held)[:300]}); HS['mspd'] = hr.get('spd'); HS['mpx'] = hr.get('px'); HS['amax'] = hr.get('amax') or HS.get('amax')
                 sp_ = hr.get('setpar')                                          # V0.8.61 在主電腦（手機）調了這台同時算幾支 → 這台照做
                 if sp_ and sp_[1] != _hcfg(E).get('setpar_t'): h_ = _hcfg(E); h_['setpar_t'] = sp_[1]; c_ = _cfg(E); c_['helper'] = h_; E.cfg.set('dance', c_); helper_setup(E, par=sp_[0])
                 HS['mleft'] = hr.get('left') or HS.get('mleft')
+                if hr.get('bulk') is not None: HS['bulk'] = hr['bulk']
+                if not pend:                                                    # V0.8.92 存夠了就先不拿：平常 50 支；大量傳輸存到設定的 GB（硬碟剩不到 20 GB 也停）
+                    lim_n = max(1, int(_hcfg(E).get('pre') or 50)); gb_ = float((HS.get('bulk') or {}).get('gb') or 180)
+                    full = (hz >= gb_ * 1e9 or fg < 20) if bok else (QQ.qsize() >= lim_n)
+                    if full:
+                        HS['msg'] = (f'🚚 已經存了 {hz / 1e9:.0f} GB（{hn} 支），到 {gb_:.0f} GB 先停，邊算邊消化' if bok and hz >= gb_ * 1e9 else f'硬碟只剩 {fg:.0f} GB：先不傳' if bok else f'先存好 {QQ.qsize()} 支在排隊，算掉一些再拿') + ('' if bok or not bmsg else '・' + bmsg)
+                        time.sleep(15); continue
                 t = dict(pend.pop(0), ok=True) if pend else _hcall(E, 'take')      # V0.8.82 上次傳到一半的先接著傳（不用跟主電腦再要）
             except Exception as ex:
                 HS['msg'] = f'連不到主電腦：{ex}'[:160]; time.sleep(30); continue
@@ -1775,7 +1855,7 @@ def _helper_bg(E):
                                 b = r.read(1 << 18)
                                 if not b: break
                                 o.write(b); got += len(b); HS['dl']['got'] = got; HS['bytes'] += len(b); gq += len(b)
-                                mb = 0 if t.get('orig') and float(HS.get('net') or 0) >= NET_FAST else float(_cfg(E).get('dlmb') or 0)   # V0.7.77 下載限速 MB/s（0＝不限）；V0.8.34 區網傳原檔不限速
+                                mb = 0 if HS.get('bulk_on') else float(_cfg(E).get('dlmb') or 0)   # V0.8.92 大量傳輸不限速；平常照設定（預設 1 MB/s，區網原檔也一樣）   # V0.7.77 下載限速 MB/s（0＝不限）；V0.8.34 區網傳原檔不限速
                                 if mb > 0:
                                     w = gq / (mb * 1048576) - (time.time() - tq)
                                     if w > 0: time.sleep(min(w, 5))
