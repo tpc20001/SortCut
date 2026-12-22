@@ -1750,14 +1750,16 @@ def bulk_here(E, b):
     """幫手這邊：(現在可以大量傳嗎, 說明)。主電腦開了 → 看 Wi-Fi 對不對；不對就試著連過去（5 分鐘最多一次）."""
     if not (b or {}).get('on'): return False, ''
     want = str(b.get('ssid') or '').strip(); cur = wifi_ssid()
-    if not want or cur is None: return True, '🚚 大量傳輸中' + ('（插網路線）' if cur is None and want else '')
+    if not want: return True, '🚚 大量傳輸中'
+    if cur is None and os.name != 'nt': return True, '🚚 大量傳輸中'                     # 不是 Windows（測試用）：查不到 Wi-Fi
+    # V0.8.93 使用者說：只有 3GS_Golden（吃到飽、很快）才大量傳；公司網路（其他 Wi-Fi、插網路線）一律照平常 1 MB/s
     if cur == want: return True, f'🚚 大量傳輸中（Wi-Fi {want}）'
     c = S.setdefault('wifi', {})
     if time.time() - c.get('try', 0) > 300:
         c['try'] = time.time()
         try: subprocess.run(['netsh', 'wlan', 'connect', f'name={want}'], capture_output=True, timeout=20, creationflags=NOWIN, stdin=subprocess.DEVNULL); c['t'] = 0
         except Exception: pass
-    return False, f'⚠ 大量傳輸先暫停：這台連的是「{cur or "（沒連 Wi-Fi）"}」，不是「{want}」（正在試著連過去）'
+    return False, f'⚠ 大量傳輸先暫停（照平常 1 MB/s）：這台連的是「{cur or "（沒連 Wi-Fi／插網路線）"}」，不是「{want}」（正在試著連過去）'
 
 
 def held_bytes(d):
