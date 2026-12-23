@@ -633,13 +633,20 @@ def _amax(E):
     return max(10, min(600, int(v or _cfg(E).get('amax') or 60)))
 
 
+def _who(kind, pid):
+    """V0.8.97 📟 誰在用 CPU／GPU：記下這個外面的程式是哪一件事開的（那一頁照這個分組量）."""
+    try:
+        import vs_who; vs_who.reg(kind, pid)
+    except Exception: pass
+
+
 def _scan(E, p, J):
     """叫 tlm_ai 看一支；效能上限＝跑一段、停一段（例如 50%：跑 6 秒停 6 秒）."""
     d = jdir(E); k = os.urandom(5).hex(); out = d / f'_{k}.json'; ctl = d / f'_{k}.ctl'; prog = d / f'_{k}.prog'
     cmd = [str(exe(E)), 'scan', '--ff', str(E.ff), '--src', p, '--out', str(out), '--ctl', str(ctl), '--prog', str(prog), '--auto-win', '--auto-max', str(_amax(E))]
     kw = {'creationflags': NOWIN | (0x00004000 if os.name == 'nt' else 0)}     # BELOW_NORMAL：比平常用的程式低一點
     erf = d / f'_{k}.err'; eh = open(erf, 'wb')                                # V0.7.69 錯誤訊息寫檔：以前用管子沒人讀，AI 寫多了就塞住、卡在 90% 一整晚
-    pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=eh, **kw)
+    pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=eh, **kw); _who('dance', pr.pid)
     t0 = time.time(); per = 12.0; last = (None, time.time()); J['_pz'] = 0; J['_bt'] = 0
     try:
         while pr.poll() is None:
@@ -1453,7 +1460,7 @@ def _px_make(E, p, dst, st=None):
         try:
             pr = subprocess.Popen(base + v + ['-progress', pf, '-nostats'] + tail, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   creationflags=NOWIN | (0x00004000 if os.name == 'nt' else 0))
-            t0 = time.time(); last = (0.0, time.time())
+            _who('px', pr.pid); t0 = time.time(); last = (0.0, time.time())
             while pr.poll() is None:                                            # V0.7.74 轉到幾 %（幫手小視窗也看得到）
                 time.sleep(1)
                 try:
@@ -2235,11 +2242,12 @@ def _smooth_file(E, src):
     tmp = src + '.sm.mp4'
     base = [E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-map', '0:v:0', '-map', '0:a?']
     tail = ['-g', '12', '-keyint_min', '12', '-bf', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', tmp]
-    kw = {'capture_output': True, 'timeout': 3600, 'creationflags': NOWIN | (0x00004000 if os.name == 'nt' else 0)}
     for vc in (['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', '0'], ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21']):
         try:
-            r = subprocess.run(base + vc + tail, **kw)
-            if r.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 10000: os.replace(tmp, src); return True
+            pr = subprocess.Popen(base + vc + tail, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN | (0x00004000 if os.name == 'nt' else 0)); _who('smooth', pr.pid)   # V0.8.97 改成拿得到程式編號的開法（📟 誰在用 CPU／GPU 要分得出來）
+            try: rc = pr.wait(3600)
+            except subprocess.TimeoutExpired: pr.kill(); pr.wait(30); rc = -9
+            if rc == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 10000: os.replace(tmp, src); return True
         except Exception: pass
         try: os.remove(tmp)
         except OSError: pass

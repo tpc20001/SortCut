@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.8.96'
+APP_VERSION = '0.8.97'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -4712,7 +4712,9 @@ class BgPage(QWidget):
         self.b_scan = QPushButton('🔄 掃描影片庫'); self.b_th = QPushButton('⏸ 暫停預覽圖'); self.b_th.setCheckable(True); self.b_retry = QPushButton('↻ 失敗的預覽圖重做')
         self.b_pack = QPushButton('💾 現在寫到各硬碟（要拔硬碟前按）'); self.b_pack.setToolTip('把每顆硬碟的紀錄、分級、預覽圖位置寫到它自己身上（X:\\VideoSIFT\\.vsdata）；之後拔走接到別台電腦，打開 SortCut 就直接接上')
         self.b_pack.clicked.connect(lambda: (self.b_pack.setEnabled(False), bg(lambda: ENG.pack_export_due(force=True, why='（你按的）'), lambda r_: (self.b_pack.setEnabled(True), self.win.msg('💾 已寫到：' + ('、'.join(x + ':' for x in r_) if r_ else '都是最新的，不用再寫') + self._pack_note())))))
-        for w in (self.b_scan, self.b_th, self.b_retry, self.b_pack): r.addWidget(w)
+        self.b_who = QPushButton('📟 誰在用 CPU／GPU'); self.b_who.clicked.connect(self._who)                                           # V0.8.97
+        self.b_who.setToolTip('AI 大腦、跳舞、轉 480p、轉檔、預覽圖…每一件一張卡：現在用了整台電腦幾 % 的 CPU、顯示卡幾 %，沒在用就是 0（用瀏覽器開，跟手機同一頁）')
+        for w in (self.b_scan, self.b_th, self.b_retry, self.b_pack, self.b_who): r.addWidget(w)
         r.addStretch(1)
         g = QGroupBox('⏯ 總控制：每一項可以暫停／繼續／立刻停、調先後順序（電腦太忙時從最下面的先讓路）'); gv = QVBoxLayout(g); v.addWidget(g)
         self.ct = _table(['順序', '項目', '狀態', '總進度', '停在／最近在做', '', '', '', ''], (50, 150, 110, 200, 330, 80, 80, 36, 36)); self.ct.setSelectionMode(QAbstractItemView.NoSelection)
@@ -4839,6 +4841,11 @@ class BgPage(QWidget):
             d, left = ENG.pack_left()
             return f'　（預覽圖還有 {left:,} 部在這台電腦、正在搬到各硬碟；搬完再拔）' if left else '　✔ 預覽圖都在各硬碟上了，可以關掉程式、拔硬碟'
         except Exception: return ''
+
+    def _who(self):
+        """V0.8.97 📟 誰在用 CPU／GPU：用瀏覽器開手機那一頁（同一份畫面）."""
+        if not ENG.cfg.get('web_on'): self.win.msg('要先在「設定 → 手機網頁」打開「開啟手機網頁」，這一頁在那裡。', 8000); return
+        QDesktopServices.openUrl(QUrl(f"http://127.0.0.1:{int(ENG.cfg.get('web_port') or 8461)}/#tool/who"))
 
     def _pause(self, on):
         ENG.th_paused = bool(on); self.b_th.setText('▶ 繼續預覽圖' if on else '⏸ 暫停預覽圖')

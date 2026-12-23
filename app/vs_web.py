@@ -844,6 +844,11 @@ class WebServer:
         if a == 'dirs': return jresp(B2.dirs(E, d.get('folder') or ''))
         return jresp({'ok': False, 'message': f'沒有這個功能：{a}'}, 400)
 
+    def api_who(self, req):
+        """V0.8.97 📟 誰在用 CPU／GPU：每一件大工作現在用了幾 %（有人看才量）."""
+        import vs_who
+        return jresp(vs_who.view(self.E()))
+
     def api_ai(self, req):
         """V0.7.18 🧠 AI 找照片：GET 看狀態／縮圖／原圖；POST {a: install|dl|rm|sel|folders|cpu|index|stop|search|bench|classify}."""
         import vs_ai as AI
