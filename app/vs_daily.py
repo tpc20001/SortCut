@@ -49,6 +49,10 @@ def tick(E):
     if time.time() - S.setdefault('t0', time.time()) > 1500 and time.time() - S.get('mc', 0) > 12 * 3600: S['mc'] = time.time(); census(E)
     new = S.get('d') not in (None, d) or (S.get('d') is None and len(D) > 1 and D.get(sorted(D)[-2], {}).get('said') is None)
     S['d'] = d
+    if time.time() - S.get('pth', 0) > 6 * 3600:                                # V0.9.06 小縮圖太多就清最舊的
+        S['pth'] = time.time()
+        try: import vs_brain2; vs_brain2.pth_trim(E)
+        except Exception: pass
     if new: say(E, D, d)
     D = {k: D[k] for k in sorted(D)[-60:]}; f = _f(E); t = f.with_suffix('.tmp'); t.write_text(json.dumps(D), encoding='utf-8'); os.replace(str(t), str(f))
 

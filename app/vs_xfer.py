@@ -406,18 +406,21 @@ def watch_set(E, a, src='', dst='', mode='copy', junk=False, i=-1):
     return {'ok': False, 'message': '不認得'}
 
 
+GEN = object()
+
+
 def _watch_kick(E):
     G = _G(E)
     with G['lock']:
         t = G.get('watch_t')
-        if t is None or not t.is_alive():
-            G['watch_t'] = threading.Thread(target=_watch_loop, args=(E,), name='VsXferWatch', daemon=True); G['watch_t'].start()
+        if t is None or not t.is_alive() or G.get('wgen') is not GEN:
+            G['wgen'] = GEN; G['watch_t'] = threading.Thread(target=_watch_loop, args=(E,), name='VsXferWatch', daemon=True); G['watch_t'].start()
 
 
 def _watch_loop(E):
     """每分鐘看一次；新的東西 2 分鐘內沒再變（下載完了）才排."""
     G = _G(E); pend = {}
-    while True:
+    while G.get('wgen') is GEN:                                                  # V0.9.06 熱更新後舊的這條自己結束
         try:
             W = watches(E); on = [w for w in W if w.get('on')]
             if not on: return

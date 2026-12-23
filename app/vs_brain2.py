@@ -101,11 +101,15 @@ class Worker:
                 except Exception: pass
 
 
+def src_mt():
+    """V0.9.06 工人用到的三個檔，最新的那個時間（改到哪個都要換新的工人）."""
+    try: return max(Path(__file__).with_name(x).stat().st_mtime for x in ('vs_b2_worker.py', 'vs_ai_worker.py', 'vs_b2_vec.py'))
+    except OSError: return 0
+
+
 def worker(E):
     """拿現在的工人；沒有就開一個（第一次會等它準備好）。工人程式改過（熱更新）而且沒在忙 → 換新的."""
-    src = Path(__file__).with_name('vs_b2_worker.py')
-    try: mt = src.stat().st_mtime
-    except OSError: mt = 0
+    mt = src_mt()
     with G['lock']:
         w = G['w']
         busy = any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos', 'lab'))   # V0.8.89 以前看「整個工作」在不在跑 → 一直在跑就永遠換不到新的工人（熱更新的修正用不到）；改成只看工人手上有沒有在做
@@ -113,6 +117,14 @@ def worker(E):
             old = w; G['w'] = None; threading.Thread(target=old.stop, daemon=True).start(); w = None
         if not w: w = G['w'] = Worker(E); G['mt'] = mt
     return w
+
+
+def shutdown():
+    """關程式：工人請它停，2 秒沒停就關掉（做好的都已經存了，下次打開接著做）."""
+    G['stop'] = True; w = G.get('w'); p = getattr(w, 'p', None)
+    if p is None or p.poll() is not None: return
+    t = threading.Thread(target=w.stop, daemon=True); t.start(); t.join(2)
+    if p.poll() is None: p.kill()
 
 
 def stop_all():
@@ -460,8 +472,8 @@ def _rejob(E):
 
 def _swap_stale(E):
     """工人程式改過（熱更新）、它手上還有一段在跑舊程式 → 請它停下手上這支（做好的不會重做），接下來 worker() 就會換成新的."""
-    try: mt = Path(__file__).with_name('vs_b2_worker.py').stat().st_mtime
-    except OSError: return
+    mt = src_mt()
+    if not mt: return
     w = G.get('w'); busy = lambda: any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos'))
     if not (w and w.alive()) or not G.get('mt') or G['mt'] == mt or not busy(): return
     for op in ('scan_stop', 'photos_stop', 'videos_stop'):
@@ -919,6 +931,21 @@ def ls(E, folder, lim=5000):
                 except OSError: continue
     except OSError as ex: return {'ok': False, 'message': f'讀不到：{ex}'}
     return {'ok': True, 'files': F, 'p': np_, 'v': nv, 'z': nz, 'more': (np_ + nv) > len(F)}
+
+
+def pth_trim(E, mx=300 << 20):
+    """V0.9.06 小縮圖最多留 300 MB：超過就從最舊的刪到剩八成（下次要看會再切一張）."""
+    L = []
+    try:
+        for x in os.scandir(ddir(E) / 'pth'): s = x.stat(); L.append((s.st_mtime, s.st_size, x.path))
+    except OSError: return 0
+    z = sum(x[1] for x in L); n = 0
+    if z <= mx: return 0
+    for _t, s, p in sorted(L):
+        if z <= mx * 0.8: break
+        try: os.remove(p); z -= s; n += 1
+        except OSError: pass
+    E.log.w(f'🧠 小縮圖太多：刪掉最舊的 {n} 張'); return n
 
 
 def pthumb(E, p, t=None):

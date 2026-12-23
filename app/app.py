@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.05'
+APP_VERSION = '0.9.06'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -8836,12 +8836,15 @@ class Main(QMainWindow):
         if not ENG.cfg.get('cloud_auto_746'): ENG.cfg.set('cloud_auto_746', True); ENG.cfg.set('cloud_auto', True)   # V0.7.46 使用者要的：從這版起自動熱更新預設打開（可以在更新頁關掉）
         def _dn_kick():                                                        # V0.7.53 在背景做（要掃影片資料夾，不卡畫面）
             def go():
+                tk_ = time.time()
                 try:
                     import vs_dance; vs_dance.kick(ENG)
                 except Exception: pass
                 try:
                     import vs_brain2; vs_brain2.boot(ENG)                      # V0.8.71 🧠 AI 大腦 2.0：上次沒做完的接著做
                 except Exception: pass
+                dt_ = time.time() - tk_
+                if dt_ > 20: ENG.log.w(f'🐢 每 3 分鐘的檢查花了 {dt_:.0f} 秒（在背景做，不會卡畫面）')   # V0.9.06
                 try:
                     import vs_daily; vs_daily.tick(ENG)                        # V0.9.04 每天比一次速度、記憶體；FFmpeg 換版本提醒
                 except Exception: pass

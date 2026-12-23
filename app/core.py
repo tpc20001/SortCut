@@ -226,7 +226,10 @@ class Log:
 # ---------------------------------------------------------------- 設定
 class Settings:
     def __init__(self, path):
-        self.path = Path(path); self.lock = threading.Lock(); self.d = dict(DEFAULTS)
+        try:                                                                    # V0.9.06 熱更新：舊的那份還沒存的先存好，再讀
+            o = getattr(sys, '_vs_cfg', {}).get(str(path)); o is not None and o.flush()
+        except Exception: pass
+        self.path = Path(path); self.lock = threading.Lock(); self.d = dict(DEFAULTS); sys.__dict__.setdefault('_vs_cfg', {})[str(path)] = self
         try:
             j = json.loads(self.path.read_text(encoding='utf-8'))
             if isinstance(j, dict): self.d.update(j)
@@ -250,6 +253,15 @@ class Settings:
              'copy_q', 'cloud_upd', 'mvq', 'web_tok_meta', 'log_scrub_v66'}
     SECRET = ('pin', 'tok', 'salt', 'pass', 'secret')                         # V0.6.65 密碼、登入碼不寫進 LOG（只寫「改了」）
 
+    @staticmethod
+    def _brief(a, b):
+        """V0.9.06 整包的設定（好幾十個值）只寫有變的那幾個，不要每次都把整包寫進 LOG."""
+        if isinstance(a, dict) and isinstance(b, dict) and len(a) + len(b) > 6:
+            ks = [x for x in list(b) + [y for y in a if y not in b] if a.get(x) != b.get(x)]
+            return {x: a.get(x) for x in ks[:6]}, {x: b.get(x) for x in ks[:6]}
+        if isinstance(a, list) and isinstance(b, list) and len(a) + len(b) > 12: return f'{len(a)} 筆', f'{len(b)} 筆'
+        return a, b
+
     def set(self, k, v):
         old = self.d.get(k, DEFAULTS.get(k))
         if old == v: return
@@ -257,10 +269,31 @@ class Settings:
         if lg and k not in self.QUIET:
             sv = lambda x: (json.dumps(x, ensure_ascii=False) if not isinstance(x, str) else repr(x))[:300]
             if any(x in k.lower() for x in self.SECRET): lg.w(f'設定：{k}　（已更改，內容不記）')
-            else: lg.w(f'設定：{k}　{sv(old)} → {sv(v)}')
+            else: o_, n_ = self._brief(old, v); lg.w(f'設定：{k}　{sv(o_)} → {sv(n_)}')
         with self.lock:
-            self.d[k] = v; self.path.parent.mkdir(parents=True, exist_ok=True); tmp = self.path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(self.d, ensure_ascii=False, indent=1), encoding='utf-8'); os.replace(str(tmp), str(self.path))
+            self.d[k] = v
+            if k not in self.QUIET: self._save(); return                         # 重要的：馬上存
+            if getattr(self, '_tm', None) is None:                               # V0.9.06 畫面位置、計數這類常改的：1 秒內的合成一次存（以前每改一個值就整份重寫）
+                self._tm = threading.Timer(1.0, self.flush); self._tm.daemon = True; self._tm.start()
+
+    def _save(self):
+        t, self._tm = getattr(self, '_tm', None), None
+        if t is not None: t.cancel()
+        self.path.parent.mkdir(parents=True, exist_ok=True); tmp = self.path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(self.d, ensure_ascii=False, indent=1), encoding='utf-8'); os.replace(str(tmp), str(self.path))
+
+    def drop(self, ks):
+        """V0.9.06 沒有人用的舊設定拿掉，回傳拿掉的內容."""
+        with self.lock:
+            o = {k: self.d.pop(k) for k in ks if k in self.d}
+            if o: self._save()
+        return o
+
+    def flush(self):
+        with self.lock:
+            if getattr(self, '_tm', None) is None: return
+            try: self._save()
+            except Exception: pass
 
 
 # ---------------------------------------------------------------- 資料庫
@@ -1348,7 +1381,10 @@ class Engine:
         if msg: t['msg'] = msg
 
     def shutdown(self):
-        self.stop_all = True
+        self.stop_all = True; self.cfg.flush()
+        for m_ in ('vs_brain2', 'vs_dance'):                                    # V0.9.06 AI 大腦 2.0 的工人、跳舞的 AI 和轉檔：關程式時一起收掉
+            try: sys.modules[m_] and sys.modules[m_].shutdown()
+            except Exception: pass
         try:
             import vs_yield; y_ = vs_yield.get()
             if y_ is not None and y_.E is self: y_.close()

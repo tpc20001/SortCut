@@ -733,7 +733,7 @@ def _scan1(E, p, J, fast=None):
     kw = {'creationflags': NOWIN | (0x00004000 if os.name == 'nt' else 0)}     # BELOW_NORMAL：比平常用的程式低一點
     if fast: kw['env'] = dict(os.environ, TLM_AI_HOME=str(exe(E).parent), TLM_AI_ARGS=json.dumps(cmd[1:])); cmd = [str(fast[0]), 'test', str(fast[1])]
     erf = d / f'_{k}.err'; eh = open(erf, 'wb')                                # V0.7.69 錯誤訊息寫檔：以前用管子沒人讀，AI 寫多了就塞住、卡在 90% 一整晚
-    pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=eh, **kw); _who('dance', pr.pid)
+    pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=eh, **kw); _who('dance', pr.pid); _own(pr)
     t0 = time.time(); per = 12.0; last = (None, time.time()); J['_pz'] = 0; J['_bt'] = 0
     try:
         while pr.poll() is None:
@@ -1524,6 +1524,22 @@ def _px_take(who):
         Q[p] = {'who': who, 't': now}; RECENT.append(_who_key(p)); del RECENT[:-30]; jr(p, **{'give!': round(now, 1), 'to!': who}); return p
 
 
+PROCS = S.setdefault('procs', [])                                               # 這裡開的外面程式（關程式時收掉用）
+
+
+def _own(pr):
+    PROCS[:] = [x for x in PROCS if x.poll() is None] + [pr]
+
+
+def shutdown():
+    """V0.9.06 關程式：這裡開的 AI、轉 480p 都收掉（沒做完的下次重做；排隊的、傳好的都留著）."""
+    HS['stop'] = True; S['job']['stop'] = True; SMQ['stop'] = True; S['gen'] = None
+    for pr in list(PROCS):
+        try:
+            if pr.poll() is None: pr.kill()
+        except Exception: pass
+
+
 def _px_start(E):
     if PXS['run']: return
     PXS['run'] = True; threading.Thread(target=_px_bg, args=(E,), daemon=True).start()
@@ -1549,7 +1565,7 @@ def _px_make(E, p, dst, st=None):
         try:
             pr = subprocess.Popen(base + v + ['-progress', pf, '-nostats'] + tail, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   creationflags=NOWIN | (0x00004000 if os.name == 'nt' else 0))
-            _who('px', pr.pid); t0 = time.time(); last = (0.0, time.time())
+            _who('px', pr.pid); _own(pr); t0 = time.time(); last = (0.0, time.time())
             while pr.poll() is None:                                            # V0.7.74 轉到幾 %（幫手小視窗也看得到）
                 time.sleep(1)
                 try:
@@ -2424,7 +2440,7 @@ def _smooth_bg(E):
     """一支一支轉（只用一條，不跟 AI 搶太多）；轉完在結果檔記 _sm；新剪好的也會排進來."""
     SMQ.update(run=True, msg='開始轉')
     try:
-        while _cfg(E).get('smooth') and not SMQ.get('stop'):
+        while _cfg(E).get('smooth') and not SMQ.get('stop') and S.get('gen') is GEN:   # V0.9.06 熱更新：做完手上這支就換新的一份接手
             L = smooth_left(E)
             if not L: SMQ.update(cur='', msg=f"都轉好了（這次 {SMQ['done']} 支）"); break
             if gw_ratio(E, 'smooth') <= 0: SMQ['msg'] = '⏸ 顯示卡分數 0：先停'; time.sleep(20); continue

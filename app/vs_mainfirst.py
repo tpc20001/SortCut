@@ -185,9 +185,12 @@ def _apply_prio():
 
 
 # ---------------------------------------------------------------- 看門狗
+GEN = object()
+
+
 def _loop():
     R = _reg(); t_prio = 0.0; was = False
-    while True:
+    while R.get('gen') is GEN:                                                   # V0.9.06 熱更新後舊的這條自己結束
         try:
             time.sleep(0.1); now = time.time()
             lag = now - float(R.get('beat') or now); lim = max(0.15, float(_cfg('mf_lag_ms', 400) or 400) / 1000.0)
@@ -204,8 +207,8 @@ def _loop():
 
 def _start():
     R = _reg(); th = R.get('th')
-    if th is not None and th.is_alive(): return
-    th = threading.Thread(target=_loop, name='MainFirst', daemon=True); R['th'] = th; th.start()
+    if th is not None and th.is_alive() and R.get('gen') is GEN: return
+    R['gen'] = GEN; th = threading.Thread(target=_loop, name='MainFirst', daemon=True); R['th'] = th; th.start()
 
 
 def view():

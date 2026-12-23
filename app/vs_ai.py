@@ -13,7 +13,7 @@ from pathlib import Path
 PY_VER = '3.11.9'
 PY_URL = f'https://www.python.org/ftp/python/{PY_VER}/python-{PY_VER}-embed-amd64.zip'
 GETPIP = 'https://bootstrap.pypa.io/get-pip.py'
-PKGS = ['numpy<2.3', 'pillow', 'onnxruntime-directml', 'tokenizers', 'pillow-heif', 'onnx']
+PKGS = ['numpy<2.3', 'pillow', 'onnxruntime-directml', 'tokenizers<1', 'pillow-heif', 'onnx']
 HF = ['https://huggingface.co', 'https://hf-mirror.com']
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 LOWPRI = 0x00004000 if os.name == 'nt' else 0                                     # BELOW_NORMAL：建索引時電腦不卡
@@ -300,6 +300,10 @@ def retire(E):
     G['retired'] = True
     try:
         if E.cfg.get('ai_auto'): E.cfg.set('ai_auto', False)                    # 熱更新前開的那條「每天自動建索引」線看到這個就不會再做
+    except Exception: pass
+    try:                                                                         # V0.9.06 1.0 留下來沒人用的設定：另外存一份在 Data\\ai 再拿掉
+        o = E.cfg.drop(('ai_auto', 'ai_auto_face', 'ai_auto_h', 'ai_auto_last', 'ai_folders', 'ai_hist', 'ai_idx', 'ai_minsim', 'ai_mix', 'ai_rate_s', 'ai_vstep', 'ai_yield'))
+        if o: (adir(E) / 'settings_1.0.json').write_text(json.dumps(o, ensure_ascii=False, indent=1), encoding='utf-8'); E.log.w(f'🧠 AI 大腦 1.0 沒用到的設定收掉 {len(o)} 個（另存 Data\\ai\\settings_1.0.json）')
     except Exception: pass
     G['vstop'] = True                                                            # 還在一批一批做的影片索引看到這個會停
     w = G.get('w'); G['w'] = None
