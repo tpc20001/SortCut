@@ -701,32 +701,72 @@ class Worker:
         for a in range(0, len(M), chunk): S[a:a + chunk] = M[a:a + chunk].astype(np.float32) @ qv
         return S
 
+    @staticmethod
+    def terms(q):
+        """V0.9.02 一次找好幾樣：「牛仔褲 短髮」「海邊、狗狗」→ 分開找、都要像。空白只在兩邊都是中文時才分（英文 red car 是一句話）."""
+        import re
+        cjk = lambda s: bool(re.search(r'[\u3040-\u30ff\u4e00-\u9fff]', s)); out_ = []
+        for p in re.split(r'[、，,＋+]', q):
+            W = p.split()
+            if len(W) > 1 and all(cjk(w) for w in W): out_ += W
+            elif p.strip(): out_.append(p.strip())
+        return list(dict.fromkeys(out_))[:6]
+
+    def like_vec(self, r, C, Mo):
+        """以圖找圖的特徵：索引裡的某個檔（影片＝那一秒的畫面），或傳上來的一張圖（base64）."""
+        if r.get('img'):
+            import base64
+            im = Image.open(io.BytesIO(base64.b64decode(r['img']))).convert('RGB'); return np.asarray(Mo().embed_images([im])[0], np.float32).reshape(-1)
+        j = np.flatnonzero(C['ids'] == int(r['like']))
+        if not len(j): return None
+        return C['M'][j[int(np.argmin(np.abs(C['ts'][j] - float(r.get('t') or 0))))]].astype(np.float32)
+
+    def op_gone_clear(self, r):
+        """把「不見了」的從索引清掉（硬碟上本來就沒有了；只清索引裡的紀錄和縮圖）."""
+        n = self.db.q('SELECT COUNT(*) FROM files WHERE state=2')[0][0]
+
+        def wr(c):
+            for t in ('frames', 'thumbs'): c.execute(f'DELETE FROM {t} WHERE file_id IN (SELECT id FROM files WHERE state=2)')
+            c.execute('DELETE FROM files WHERE state=2')
+        self.db.tx(wr); self.db.full += 1; return {'n': n}
+
     def op_search(self, r):
         """r = {q, mdata, model, kind: ''/'p'/'v', roots:[…], lim, z}. 回傳每個檔案：最高分、最好的秒數、片段."""
         if np is None: return {'ok': False, 'message': '這台沒有 numpy'}
         t0 = time.time(); q = str(r.get('q') or '').strip()
-        if not q: return {'ok': False, 'message': '請打字'}
+        img = bool(r.get('img') or r.get('like'))
+        if not q and not img: return {'ok': False, 'message': '請打字'}
         C = self.matrix(); M, ids, ts, F = C['M'], C['ids'], C['ts'], C['F']
         if not len(ids): return {'ok': True, 'items': [], 'n_frames': 0, 'ms': 0}
-        qv = np.asarray(self.model(str(r.get('mdata') or ''), str(r.get('model') or '')).embed_text(q), dtype=np.float32).reshape(-1)
-        if qv.shape[0] != M.shape[1]: return {'ok': False, 'message': '模型跟建索引時用的不一樣（要重做或換回原本的模型）'}
+        Mo = lambda: self.model(str(r.get('mdata') or ''), str(r.get('model') or '')); T = [] if img else self.terms(q)
+        QV = [self.like_vec(r, C, Mo)] if img else [np.asarray(Mo().embed_text(x), dtype=np.float32).reshape(-1) for x in ([q] if len(T) < 2 else T)]
+        if QV[0] is None: return {'ok': False, 'message': '這個檔還沒做好，不能拿來找'}
+        if QV[0].shape[0] != M.shape[1]: return {'ok': False, 'message': '模型跟建索引時用的不一樣（要重做或換回原本的模型）'}
         kind = str(r.get('kind') or ''); roots = [os.path.normpath(x).rstrip(os.sep) + os.sep for x in (r.get('roots') or []) if x]
         ok_ids = None
-        if kind or roots:
+        t0_, t1_ = float(r.get('t0') or 0), float(r.get('t1') or 0)                # V0.9.02 日期（檔案的時間）
+        if t0_ or t1_:
+            ok_ids = np.fromiter((x[0] for x in self.db.q('SELECT id FROM files WHERE state=1 AND mtime>=? AND mtime<?', (t0_, t1_ or 9e18)) if x[0] in F and (not kind or F[x[0]][1] == kind) and (not roots or any(F[x[0]][0].startswith(y) for y in roots))), dtype=np.int64)
+        elif kind or roots:
             ok_ids = np.fromiter((i for i, (p, k, d) in F.items() if (not kind or k == kind) and (not roots or any(p.startswith(x) for x in roots))), dtype=np.int64)
-        S = self.scores(M, qv)
+        S = self.scores(M, QV[0])
+        if len(QV) > 1:                                                          # 好幾樣：每一樣先換成「比平均高多少」才能比，再看最弱的那一樣（都要有）和平均
+            Z_ = lambda s: (s - s.mean()) / (float(s.std()) or 1e-6)
+            S = Z_(S); lo = S.copy(); su = S
+            for v in QV[1:]: z_ = Z_(self.scores(M, v)); np.minimum(lo, z_, out=lo); su = su + z_
+            S = (0.6 * lo + 0.4 * su / len(QV)).astype(np.float32)
         if ok_ids is not None:
-            m = np.isin(ids, ok_ids); S = np.where(m, S, -9.0)
+            m = np.isin(ids, ok_ids); S = np.where(m, S, -99.0)
         # 每個檔案的最高分（ids 已經照順序排好）
         st = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1]]); best = np.maximum.reduceat(S, st)
-        keep = best > -8.0; st, best = st[keep], best[keep]
+        keep = best > -98.0; st, best = st[keep], best[keep]
         if not len(st): return {'ok': True, 'items': [], 'n_frames': int(len(ids)), 'ms': int((time.time() - t0) * 1000)}
         mu, sd = float(best.mean()), float(best.std()) or 1e-6; z = (best - mu) / sd
         zmin = float(r.get('z') or 2.5); lim = int(r.get('lim') or 200)
         order = np.argsort(-best); sel = [i for i in order if z[i] >= zmin]
         if len(sel) < 5: sel = list(order[:5])
         sel = sel[:lim]
-        Sv = S[S > -8.0]; fthr = float(Sv.mean() + zmin * (Sv.std() or 1e-6))
+        Sv = S[S > -98.0]; fthr = float(Sv.mean() + zmin * (Sv.std() or 1e-6))
         allst = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1]]); allend = np.r_[allst[1:], len(ids)]; endof = dict(zip(allst.tolist(), allend.tolist()))
         out_ = []
         for i in sel:
@@ -742,7 +782,7 @@ class Worker:
                     else: segs.append([t_, t_, sc])
                 segs = sorted(segs, key=lambda x: -x[2])[:10]; segs.sort()
             out_.append({'id': fid, 'path': p, 'kind': k, 'dur': d or 0, 'score': round(float(best[i]), 4), 'z': round(float(z[i]), 2), 'ts': float(tt[j]), 'segs': [[round(a, 1), round(b, 1), round(c, 4)] for a, b, c in segs]})
-        return {'ok': True, 'items': out_, 'n_frames': int(len(ids)), 'n_files': int(len(st)), 'ms': int((time.time() - t0) * 1000)}
+        return {'ok': True, 'items': out_, 'n_frames': int(len(ids)), 'n_files': int(len(st)), 'terms': T if len(T) > 1 else [], 'ms': int((time.time() - t0) * 1000)}
 
     # ---------------------------------------------------------- 第 8 步：列表（沒打字也列得出全部，包括還沒做的）
     @staticmethod
@@ -751,7 +791,9 @@ class Worker:
 
     def op_list(self, r):
         """r = {folder, kind, off, lim, direct, sort: 'new'/'name'/'size'}. state 2（不見了）不列."""
-        w = ['state != 2']; a = []
+        st_ = r.get('st'); w = [f'state = {int(st_)}' if st_ in (-1, 2, 0) and st_ is not None else 'state != 2']; a = []   # V0.9.02 st＝只看壞檔（-1）、不見了（2）、還沒做（0）
+        if r.get('t0'): w.append('mtime >= ?'); a.append(float(r['t0']))
+        if r.get('t1'): w.append('mtime < ?'); a.append(float(r['t1']))
         folder = str(r.get('folder') or '')
         if folder:
             lo, hi, f = self.rng(folder)

@@ -824,7 +824,7 @@ class WebServer:
                 return Resp(code, b'', CT.get(Path(p).suffix.lower(), 'application/octet-stream'), {'Cache-Control': 'no-store'}, file=(p, a_, b_, total))
             return jresp(B2.status(E))
         d = req.json() or {}; a = d.get('a')
-        if a in ('search', 'list', 'dirs', 'ls', 'count', 'counts', 'retry_bad', 'start'):                 # V0.8.96 這幾個本來就可能要好幾秒：不要讓「🛟 主程式優先」以為程式卡住（會把這邊的 FFmpeg 壓到 5%、背景全部先停）
+        if a in ('search', 'list', 'dirs', 'ls', 'count', 'counts', 'retry_bad', 'start', 'gone_clear'):                 # V0.8.96 這幾個本來就可能要好幾秒：不要讓「🛟 主程式優先」以為程式卡住（會把這邊的 FFmpeg 壓到 5%、背景全部先停）
             try: import vs_mainfirst as MF_; MF_._reg()['web'].pop(threading.get_ident(), None)
             except Exception: pass
         if a == 'roots': return jresp({'ok': True, 'roots': B2.roots(E)})
@@ -839,8 +839,10 @@ class WebServer:
         if a == 'start': return jresp(B2.job_start(E, d.get('folder') or None, d.get('model') or None))
         if a == 'stop': return jresp(B2.job_stop(E))
         if a == 'pause': return jresp(B2.pause(E, d.get('why') or ''))
-        if a == 'search': return jresp(B2.add_ar(E, B2.search(E, d.get('q', ''), d.get('kind') or '', d.get('folder') or None, int(d.get('lim') or 200))))
-        if a == 'list': return jresp(B2.add_ar(E, B2.listing(E, d.get('folder') or '', d.get('kind') or '', int(d.get('off') or 0), int(d.get('lim') or 100), bool(d.get('direct')), d.get('sort') or 'new')))
+        if a == 'search': return jresp(B2.add_ar(E, B2.search(E, d.get('q', ''), d.get('kind') or '', d.get('folder') or None, int(d.get('lim') or 200), t0=d.get('t0'), t1=d.get('t1'), like=d.get('like'), t=d.get('t'), img=d.get('img'))))
+        if a == 'list': return jresp(B2.add_ar(E, B2.listing(E, d.get('folder') or '', d.get('kind') or '', int(d.get('off') or 0), int(d.get('lim') or 100), bool(d.get('direct')), d.get('sort') or 'new', d.get('st'), d.get('t0') or 0, d.get('t1') or 0)))
+        if a == 'gone_clear': return jresp(B2.gone_clear(E))
+        if a == 'auto': E.cfg.set('b2_auto', bool(d.get('v'))); return jresp({'ok': True, 'message': '每天早上 4 點以後會自己看一次有沒有新檔' if d.get('v') else '不自動看了'})
         if a == 'dirs': return jresp(B2.dirs(E, d.get('folder') or ''))
         return jresp({'ok': False, 'message': f'沒有這個功能：{a}'}, 400)
 

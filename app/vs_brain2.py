@@ -341,6 +341,7 @@ def boot(E):
         import vs_ai; vs_ai.retire(E)                                         # V0.8.98 AI 大腦 1.0 拿掉了：它還在背景跑的（每天自動建索引、它的工人）停掉；做過就不再做
     except Exception: pass
     _fix896(E)
+    if auto_due(E): j_ = job_get(E); j_.update(on=True, phase='scan', only='', t=time.time(), auto='day'); E.cfg.set('b2_job', j_)
     if not job_get(E).get('on'): return False
     t = G.get('jt')
     if t and t.is_alive():
@@ -535,16 +536,33 @@ def _job_run(E):
 
 
 # ------------------------------------------------------------------ 第 7 步：搜尋
-def search(E, q, kind='', folder=None, lim=200, model=None):
+def search(E, q, kind='', folder=None, lim=200, model=None, **kw):
     m = model or model_name(E)
     if not m: return {'ok': False, 'message': '還沒有可用的模型'}
     import vs_ai
-    return worker(E).call('search', timeout=180, q=str(q), kind=kind if kind in ('p', 'v') else '', roots=[folder] if folder else [], lim=int(lim), mdata=str(vs_ai.adir(E)), model=m)
+    return worker(E).call('search', timeout=180, q=str(q), kind=kind if kind in ('p', 'v') else '', roots=[folder] if folder else [], lim=int(lim), mdata=str(vs_ai.adir(E)), model=m, **{k: v for k, v in kw.items() if v})
 
 
 # ------------------------------------------------------------------ 第 8 步：列表、子資料夾
-def listing(E, folder='', kind='', off=0, lim=100, direct=False, sort='new'):
-    return worker(E).call('list', timeout=60, folder=str(folder or ''), kind=kind, off=int(off), lim=int(lim), direct=bool(direct), sort=sort)
+def listing(E, folder='', kind='', off=0, lim=100, direct=False, sort='new', st=None, t0=0, t1=0):
+    r = worker(E).call('list', timeout=60, folder=str(folder or ''), kind=kind, off=int(off), lim=int(lim), direct=bool(direct), sort=sort, st=st, t0=t0, t1=t1)
+    for x in r.get('items') or []:
+        if x.get('state') == -1: x['why'] = _why(x.get('err'))
+    return r
+
+
+def gone_clear(E):
+    """「不見了」的從索引清掉（使用者按了才清）."""
+    r = worker(E).call('gone_clear', timeout=600)
+    G.pop('cdb', None); G.pop('tst', None); return dict(r, message=f"從索引清掉 {r.get('n', 0):,} 個") if r.get('ok') else r
+
+
+def auto_due(E):
+    """V0.9.02 每天自動看有沒有新檔（預設關）：每天早上 4 點以後一次；上次是你自己按停的就不碰."""
+    if not E.cfg.get('b2_auto') or not roots(E): return False
+    j = job_get(E); d = time.strftime('%Y%m%d')
+    if j.get('on') or j.get('phase') != 'done' or time.localtime().tm_hour < 4 or E.cfg.get('b2_auto_d') == d: return False
+    E.cfg.set('b2_auto_d', d); return True
 
 
 def dirs(E, folder=''):
@@ -744,7 +762,7 @@ def diag(E, st):
 
 def status(E):
     """V0.8.96 不再每次都去問工人（工人在忙時這裡會卡好幾秒，還會害「🛟 主程式優先」以為程式卡住、把 FFmpeg 壓到 5%）：數字直接唯讀看資料庫."""
-    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['model'] = model_name(E); st['imodel'] = index_model(E)
+    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['model'] = model_name(E); st['imodel'] = index_model(E); st['auto'] = bool(E.cfg.get('b2_auto'))
     n = todo_stat(E)
     if n is not None:
         st['n'] = n; st['info'] = dict(st.get('info') or {}, **{k: n[k] for k in ('files', 'done', 'todo', 'bad', 'gone', 'photos', 'videos')})

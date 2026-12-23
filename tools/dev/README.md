@@ -12,6 +12,7 @@
 | `tm.py` | 索引認定一個模型、換模型、1.0 收掉、1.0 舊資料刪除 |
 | `tl.py`／`pwl.py` | 🧪 AI 大腦分析整套跑一次／分析頁截圖 |
 | `tv.py` | 抽畫面的幾種做法（關鍵畫面、顯示卡解碼、間隔、縮小）和自己退回 |
+| `tq.py`／`pwq.py` | 2.0 搜尋（好幾樣、以圖找圖、日期、壞檔清單）／畫面 |
 | `tw.py`／`tw2.py` | 「誰在用 CPU／GPU」的分組和算法 |
 | `jscheck.py` | 手機頁的 JavaScript 語法（node --check） |
 | `pw.py`／`pwh.py`／`mkst.py` | 用 Playwright 開手機頁、給假資料、截圖 |
