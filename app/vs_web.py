@@ -733,6 +733,7 @@ class WebServer:
         if a == 'open_who': return jresp(DN.open_who(E, d.get('who') or ''))     # 點開主播＝清單上的數字歸零
         if a == 'trash': return jresp(DN.trash(E, d.get('p'), d.get('what') or 'hl'))
         if a == 'local': return jresp(DN.setup(E, local=d.get('on')))
+        if a == 'dash': return jresp(DN.dash(E))                                       # V0.8.95 📊 儀表板
         if a == 'pxall': return jresp(DN.setup(E, pxall=d.get('on')))                     # V0.8.94 3060 全部先轉好 480p
         if a == 'helpers': return jresp(DN.setup(E, helpers=d.get('on')))
         if a == 'hsetup': return jresp(DN.helper_setup(E, on=d.get('on'), master=d.get('master'), key=d.get('key'), name=d.get('name'), lite=d.get('lite'), tmp=d.get('tmp'), par=d.get('par')))

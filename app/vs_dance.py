@@ -543,7 +543,11 @@ def left_brief(E):
     if time.time() - _LB['t'] < 60: return _LB['v']
     try:
         L = [p for p in _list_cached(E) if not _has_res(E, p)] if _cfg(E).get('src') else []
-        v = {'n': len(L), 'z': sum(os.path.getsize(p) for p in L if os.path.exists(p))}
+        Z = {}
+        for p in L:
+            try: Z[p] = os.path.getsize(p)
+            except OSError: pass
+        v = {'n': len(L), 'z': sum(Z.values())}; _LB['L'] = Z                     # V0.8.95 儀表板要用：還沒看完的每一支多大
     except Exception: v = None
     _LB.update(t=time.time(), v=v); return v
 
@@ -1491,6 +1495,7 @@ def _px_one(E, p):
             try: jr(p, **{'pz!': os.path.getsize(dst)})
             except Exception: pass
             PX[p] = str(dst); Q[p] = {'who': RSV, 't': time.time()}; PXS['done'] = PXS.get('done', 0) + 1; PXS['dirty'] = True
+            R_ = S.setdefault('pxr', []); R_.append((time.time(), st.get('z') or 0, time.time() - st['t'])); del R_[:-500]   # V0.8.95 轉 480p 的速度
             if ok == 'part': PXP[p] = st.get('part')                            # 只有前面好的一段：結果會註明
         else: finish(E, p, {'_err': '轉 480p 失敗（可能是壞檔）', '_bad': True})  # 轉不了：多半是壞檔，記下來（之後修），不給幫手
     except Exception as ex:
@@ -2075,7 +2080,60 @@ DLP = S.setdefault('dlp', {})                                                   
 
 
 def dl_prog(who, p, got, z):
-    DLP[who] = {'n': os.path.basename(p), 'got': got, 'z': z, 't': time.time()}
+    o = DLP.get(who) or {}; now = time.time()
+    if o.get('n') == os.path.basename(p) and got >= o.get('got', 0): dd = got - o.get('got', 0)
+    else: dd = 0
+    R_ = S.setdefault('dlr', {}).setdefault(who, []); R_.append((now, dd)); del R_[:-4000]   # V0.8.95 傳輸速度（最近 60 秒）
+    DLP[who] = {'n': os.path.basename(p), 'got': got, 'z': z, 't': now}
+
+
+def dash(E):
+    """V0.8.95 📊 跳舞精華儀表板：還沒轉 480p／轉中／轉好等著傳／傳輸中／已在 4080 排隊／AI 在看，各多少、多快、預計多久（看完的不算）."""
+    now = time.time(); left_brief(E); Z = dict(_LB.get('L') or {}); me = lab('')
+    gb = lambda z: round(z / 1e9, 2)
+    with S['lock']:
+        PXc = dict(PX); Qc = dict(Q); J_ = dict(PXJ)
+    PXc = {p: x for p, x in PXc.items() if p in Z}                              # 看完的不算
+    ready = [p for p in PXc if (Qc.get(p) or {}).get('who') == RSV]
+    given = [p for p in Z if (Qc.get(p) or {}).get('who') not in (None, RSV, '本機') and now - (Qc.get(p) or {}).get('t', 0) < LEASE and (Qc.get(p) or {}).get('who') in HL]
+    conv = [p for p in J_ if p in Z]
+    loc = [w for w in list((S.get('jw') or {}).values()) if isinstance(w, dict) and w.get('cur')]
+    rest = [p for p in Z if p not in PXc and p not in J_ and p not in given]
+    pxz = lambda p: (os.path.getsize(PXc[p]) if p in PXc and os.path.exists(PXc[p]) else 0)
+    R_ = [x for x in S.get('pxr', []) if now - x[0] < 1800]                    # 轉 480p 速度：最近 30 分鐘
+    if len(R_) < 3: R_ = [x for x in S.get('pxr', []) if now - x[0] < 3600]
+    if R_:
+        t0 = min(x[0] - x[2] for x in R_); el = max(60.0, now - t0); pbps = sum(x[1] for x in R_) / el; pph = len(R_) / el * 3600
+    else: pbps = pph = 0
+    px_on = int(_cfg(E).get('pxcap') or 0) > 0 and not all_direct(E)
+    rz = sum(Z[p] for p in rest)
+    H = []; ai_bps = 0.0; xs = 0.0
+    for k, h in sorted(HL.items()):
+        if now - h.get('seen', 0) > 300: continue
+        d_ = DLP.get(k) or {}; dr = [x for x in S.get('dlr', {}).get(k, []) if now - x[0] < 60]
+        sp = sum(x[1] for x in dr) / 60 if dr else 0
+        scans = [n for n, v in (h.get('scans') or {}).items() if now - v[1] < 150]
+        hs = h.get('spd') or {}; ai_bps += float(hs.get('mb') or 0) * 1e6; xs += float(hs.get('x') or 0)
+        H.append({'name': lab(k), 'on': now - h.get('seen', 0) < 90, 'held_n': h.get('held_n'), 'held_gb': h.get('held_gb'), 'free_gb': h.get('free_gb'), 'ssid': h.get('ssid'),
+                  'bulk_ok': h.get('bulk_ok'), 'bulk_msg': h.get('bulk_msg') or '', 'scan_n': len(scans), 'par': h.get('par'), 'smart': bool(h.get('smart')),
+                  'x': hs.get('x'), 'mb': hs.get('mb'), 'win': hs.get('win'),
+                  'dl': {'n': d_.get('n'), 'got': d_.get('got'), 'z': d_.get('z'), 'bps': round(sp), 'on': bool(d_ and now - d_.get('t', 0) < 15)},
+                  'given': sum(1 for p in given if (Qc.get(p) or {}).get('who') == k), 'up_lim': up_rate(E, k)})
+    ls = spd_view() if loc else None
+    if ls: ai_bps += float(ls.get('mb') or 0) * 1e6; xs += float(ls.get('x') or 0)
+    tz = sum(Z.values())
+    sp_ = [x for x in SPD if x[0] > 0 and x[1] > 0]                             # 還剩幾小時的片：用這台看過的原片「每 byte 幾秒」推（沒有就先當 3 Mbps）
+    spb = (sum(x[0] for x in sp_) / sum(x[1] for x in sp_)) if len(sp_) >= 3 else 8 / 3e6; est = len(sp_) < 3
+    lsec = tz * spb
+    return {'ok': True, 't': now, 'me': me, 'bulk': _cfg(E)['bulk'], 'pxall': _cfg(E).get('pxall', True), 'px_on': px_on,
+            'left': {'n': len(Z), 'gb': gb(tz)},
+            'rest': {'n': len(rest), 'gb': gb(rz), 'eta': int(rz / pbps) if pbps > 0 and px_on else 0},
+            'conv': {'n': len(conv), 'pct': round(sum(J_[p].get('pct', 0) for p in conv) / len(conv)) if conv else 0, 'mbps': round(pbps / 1e6, 2), 'per_h': round(pph, 1), 'free': PXS.get('free'), 'msg': PXS.get('msg') or ''},
+            'ready': {'n': len(ready), 'gb': gb(sum(pxz(p) for p in ready)), 'src_gb': gb(sum(Z[p] for p in ready))},
+            'given': {'n': len(given)},
+            'helpers': H,
+            'local': {'n': len(loc), 'x': (ls or {}).get('x'), 'mb': (ls or {}).get('mb'), 'on': _cfg(E).get('local', True) is not False},
+            'ai': {'x': round(xs, 2), 'mbps': round(ai_bps / 1e6, 2), 'left_h': round(lsec / 3600, 1), 'est': est, 'eta': int(lsec / xs) if xs > 0 else 0}}
 
 
 def active_view():

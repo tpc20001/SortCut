@@ -83,7 +83,8 @@ class DancePage(QWidget):
         r = QHBoxLayout(); self.c_auto = QCheckBox('全自動：AI 沒裝就自己裝（失敗會重試），有新影片就自己看、自己剪'); self.c_auto.setChecked(bool(c['auto'])); self.c_auto.toggled.connect(lambda x: DN.setup(self.E, auto=x)); r.addWidget(self.c_auto, 1)
         self.b_ins = QPushButton('⬇ 安裝 AI（約 400 MB）'); self.b_ins.clicked.connect(lambda: self._say(DN.install(self.E))); r.addWidget(self.b_ins)
         b = QPushButton('▶ 開始看'); b.clicked.connect(lambda: self._say(DN.start(self.E))); r.addWidget(b)
-        b = QPushButton('⏹ 停'); b.clicked.connect(lambda: DN.stop(self.E)); r.addWidget(b); v.addLayout(r)
+        b = QPushButton('⏹ 停'); b.clicked.connect(lambda: DN.stop(self.E)); r.addWidget(b)
+        b = QPushButton('📊 儀表板'); b.setToolTip('轉 480p／傳給 4080／AI 在看：各多少、多快、預計多久（用瀏覽器開，跟手機同一頁）'); b.clicked.connect(self._dash); r.addWidget(b); v.addLayout(r)   # V0.8.95
         g = QGroupBox('🤝 幫手電腦（4080、第三台…一起算；有空就來拿下一支，快的自然拿得多）'); gv = QVBoxLayout(g)
         self.l_key = QLabel(''); self.l_key.setTextInteractionFlags(Qt.TextSelectableByMouse); self.l_key.setWordWrap(True); gv.addWidget(self.l_key)
         r = QHBoxLayout(); self.c_loc = QCheckBox('這台自己也算'); self.c_loc.setChecked(c.get('local', True) is not False); self.c_loc.toggled.connect(lambda x: DN.setup(self.E, local=x)); r.addWidget(self.c_loc)
@@ -112,6 +113,12 @@ class DancePage(QWidget):
         self.tb.cellDoubleClicked.connect(self._open); self.tb.setToolTip('雙擊：有精華就播精華，沒有就播原片'); v.addWidget(self.tb, 1)
         self._inflight = False; self.got.connect(self._apply)
         self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(2000); self.refresh(True)
+
+    def _dash(self):
+        try:
+            if not self.E.cfg.get('web_on'): self._say({'message': '要先在「設定 → 手機網頁」打開「開啟手機網頁」，儀表板在那裡。'}); return
+            QDesktopServices.openUrl(QUrl(f"http://127.0.0.1:{int(self.E.cfg.get('web_port') or 8461)}/#tool/ddash"))
+        except Exception as ex: self._say({'message': f'打不開：{ex}'})
 
     def _bulk_ui(self):
         on = bool(DN._cfg(self.E)['bulk'].get('on'))
