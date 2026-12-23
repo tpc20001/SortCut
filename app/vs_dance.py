@@ -55,7 +55,7 @@ def setup(E, **kw):
     if kw.get('sens') is not None: c['sens'] = max(0.3, min(3.0, float(kw['sens'])))
     if kw.get('min') is not None: c['min'] = max(2, min(120, int(kw['min'])))
     if kw.get('auto') is not None: c['auto'] = bool(kw['auto'])
-    for k in ('local', 'helpers'):
+    for k in ('local', 'helpers', 'pxall'):
         if kw.get(k) is not None: c[k] = bool(kw[k])
     E.cfg.set('dance', c)
     return {'ok': True}
@@ -1394,6 +1394,24 @@ def _px_drop(p):
     if x:
         try: os.remove(x)
         except Exception: pass
+        PXS['dirty'] = True
+
+
+def px_save(E, force=False):
+    """V0.8.94 轉好的 480p 記在 proxy\\index.json：程式重開也認得（以前重開會把轉好的全部刪掉重轉；現在可能一次轉好幾千支）."""
+    if not PXS.get('dirty') or (not force and time.time() - PXS.get('save_t', 0) < 30): return
+    try:
+        f = pxdir(E) / 'index.json'; t = f.with_suffix('.tmp'); t.write_text(json.dumps(dict(PX), ensure_ascii=False), encoding='utf-8'); os.replace(t, f)
+        PXS['dirty'] = False; PXS['save_t'] = time.time()
+    except Exception: pass
+
+
+def px_load(E):
+    try:
+        D = json.loads((pxdir(E) / 'index.json').read_text(encoding='utf-8'))
+        for p, x in D.items():
+            if p not in PX and os.path.isfile(x) and os.path.exists(p) and not _has_res(E, p): PX[p] = x
+    except Exception: pass
 
 
 def _px_take(who):
@@ -1472,7 +1490,7 @@ def _px_one(E, p):
         if ok:
             try: jr(p, **{'pz!': os.path.getsize(dst)})
             except Exception: pass
-            PX[p] = str(dst); Q[p] = {'who': RSV, 't': time.time()}; PXS['done'] = PXS.get('done', 0) + 1
+            PX[p] = str(dst); Q[p] = {'who': RSV, 't': time.time()}; PXS['done'] = PXS.get('done', 0) + 1; PXS['dirty'] = True
             if ok == 'part': PXP[p] = st.get('part')                            # 只有前面好的一段：結果會註明
         else: finish(E, p, {'_err': '轉 480p 失敗（可能是壞檔）', '_bad': True})  # 轉不了：多半是壞檔，記下來（之後修），不給幫手
     except Exception as ex:
@@ -1500,7 +1518,9 @@ def all_direct(E):
 def _px_bg(E):
     """幫手最近有來（10 分鐘內）就先轉好 2 支等著；幫手都不在就停."""
     try:
+        px_load(E)                                                              # V0.8.94 上次轉好的接著用
         for f in pxdir(E).glob('*'):                                            # 上次留下的
+            if f.name in ('index.json', 'index.tmp'): continue
             if '.part.' in f.name or '.best.' in f.name or str(f) not in PX.values():
                 try: f.unlink()
                 except Exception: pass
@@ -1524,7 +1544,14 @@ def _px_bg(E):
                     if not q or (q['who'] == RSV) or now - q['t'] >= LEASE: Q[p] = {'who': RSV, 't': now}
                 for p in list(PXJ): Q[p] = {'who': RSV, 't': now}                 # 轉到一半的也保留著
                 ready = sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV)
-            hi = int(_cfg(E).get('pxbuf') or 50); lo = int(_cfg(E).get('pxlow') or 35)   # V0.7.76 先轉好 50 支；掉到 35 支以下才再開始轉（中間這段 AI 全速）
+            px_save(E)
+            hi = int(_cfg(E).get('pxbuf') or 50); lo = int(_cfg(E).get('pxlow') or 35)
+            if _cfg(E).get('pxall', True):                                      # V0.8.94 使用者要的：硬碟夠就全部先轉好，等幫手來拿（硬碟剩不到 30 GB 才停）
+                try: import shutil; fg = shutil.disk_usage(str(pxdir(E))).free / 1e9
+                except Exception: fg = 999
+                PXS['free'] = round(fg)
+                if fg < 30: PXS['fill'] = False; PXS['ready'] = ready; PXS['msg'] = f'💽 硬碟只剩 {fg:.0f} GB：先不轉（已轉好 {ready} 支等著）'; time.sleep(60); continue
+                hi = lo = 10 ** 9   # V0.7.76 先轉好 50 支；掉到 35 支以下才再開始轉（中間這段 AI 全速）
             if ready >= hi: PXS['fill'] = False
             elif ready <= lo: PXS['fill'] = True
             PXS['ready'] = ready
