@@ -165,10 +165,15 @@ class Sess:
 
     def run(self, *a, **k):
         if not self.gpu: return self.s.run(*a, **k)
-        try:
-            with GPU_LOCK: return self.s.run(*a, **k)
-        except BaseException as ex:
-            if isinstance(ex, (KeyboardInterrupt, SystemExit)): raise
+        for n in range(4):                                                       # V0.9.03 顯示卡記憶體不夠（別的程式剛好佔著）：等 5、15、30 秒再試，不要馬上退到很慢的 CPU
+            try:
+                with GPU_LOCK: return self.s.run(*a, **k)
+            except BaseException as e_:
+                if isinstance(e_, (KeyboardInterrupt, SystemExit)): raise
+                ex = e_; t_ = str(e_).lower()
+                if n == 3 or not any(x in t_ for x in ('memory', 'alloc', '8007000e', '887a')): break
+                log(f'顯示卡現在不夠用（{str(e_)[:120]}）：等 {(5, 15, 30)[n]} 秒再試'); time.sleep((5, 15, 30)[n])
+        if True:
             log(f'顯示卡跑 {os.path.basename(self.path)} 出錯（{type(ex).__name__}）：改用 CPU')
             import onnxruntime as ort
             so = ort.SessionOptions(); so.log_severity_level = 3
@@ -233,7 +238,10 @@ class Clip:
         return o.reshape(X.shape[0], -1)
 
     def embed_images(self, ims):
-        X = np.stack([self._prep(im) for im in ims])
+        if len(ims) > 3:                                                         # V0.9.03 縮圖那一步幾條線一起做（以前一張一張，顯示卡在旁邊等）
+            if not hasattr(self, '_pp'): self._pp = ThreadPoolExecutor(max(2, min(6, (os.cpu_count() or 4) // 2)))
+            X = np.stack(list(self._pp.map(self._prep, ims)))
+        else: X = np.stack([self._prep(im) for im in ims])
         if self.v_batch and len(ims) > 1:
             try: return l2(self._run_vis(X))
             except Exception as ex: log(f'{self.name} 一次多張不行（{str(ex)[:120]}）→ 改一張一張'); self.v_batch = False

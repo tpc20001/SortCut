@@ -56,7 +56,7 @@ class DB:
     """一個連線＋一把鎖；寫入遇到「database is locked」會等一下再試（最多 3 分鐘）."""
     def __init__(self, path):
         self.c = sqlite3.connect(path, timeout=30, check_same_thread=False)
-        self.c.execute('PRAGMA journal_mode=WAL'); self.c.execute('PRAGMA synchronous=NORMAL')
+        self.c.execute('PRAGMA journal_mode=WAL'); self.c.execute('PRAGMA synchronous=NORMAL'); self.c.execute('PRAGMA journal_size_limit=67108864')
         self.lock = threading.RLock(); self.ver = 0; self.full = 0                # full：有「好了」的檔案被改回待做／不見了 → 搜尋快取要整個重讀
                                      # ver：每次寫入＋1（搜尋快取看這個作廢）
         self._try(lambda: self.c.executescript(DDL))
@@ -76,6 +76,12 @@ class DB:
     def many(self, sql, rows): return self._try(lambda: self.c.executemany(sql, rows))
     def commit(self): self.ver += 1; return self._try(lambda: self.c.commit())
 
+    def tidy(self):
+        """V0.9.03 一段做完：暫存檔（-wal）的內容收進資料庫、縮回去，不會越長越大."""
+        try:
+            with self.lock: self.c.commit(); self.c.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchall()
+        except Exception as ex: log(f'收暫存檔：{ex}')
+
     def tx(self, fn):
         """一整筆交易（例如一支影片的全部畫面＋state=1）：中途出錯就整筆不算."""
         def go():
@@ -89,12 +95,47 @@ class DB:
 
 
 # ------------------------------------------------------------------ 工人
+class Rate:
+    """V0.9.03 最近 10 分鐘的速度（不是從頭平均；讓路等的時間不算），順便記進 Data/ai2/speed.json：每天做了幾個、花幾秒（之後能比）."""
+    def __init__(self, data, kind): self.f = os.path.join(data, 'speed.json'); self.k = kind; self.L = []; self.t = self.t0 = time.time(); self.acc = [0, 0.0, 0.0]; self.ts = time.time(); self.drv = {}
+
+    def held(self, sec):
+        if sec > 0: self.L = [(t + sec, a) for t, a in self.L]; self.t += sec; self.t0 += sec
+
+    def add(self, n, amt, path='', sec=0.0):
+        now = time.time(); self.acc[0] += n; self.acc[1] += amt; self.acc[2] += now - self.t; self.t = now; self.L.append((now, amt)); self.L = [x for x in self.L if now - x[0] <= 600] or self.L[-1:]
+        if path and sec > 0: d = self.drv.setdefault(os.path.splitdrive(path)[0] or '/', [0.0, 0.0]); d[0] += sec; d[1] += amt
+        if now - self.ts > 60: self.save()
+
+    def rate(self):
+        now = time.time(); a = max(self.t0, now - 600); return sum(x[1] for x in self.L) / max(1.0, now - a)
+
+    def slow(self):
+        """最慢的那一顆硬碟（至少兩顆都有做過、差兩成以上才說）."""
+        D = {k: a / s for k, (s, a) in self.drv.items() if s > 5 and a > 0}
+        if len(D) < 2: return ''
+        k = min(D, key=D.get); return k if D[k] < 0.8 * max(D.values()) else ''
+
+    def save(self):
+        self.ts = time.time()
+        if not self.acc[0]: return
+        try:
+            try: o = json.load(open(self.f, encoding='utf-8'))
+            except Exception: o = {}
+            x = o.setdefault(time.strftime('%Y%m%d'), {}).setdefault(self.k, [0, 0.0, 0.0])
+            for i in range(3): x[i] = round(x[i] + self.acc[i], 1)
+            self.acc = [0, 0.0, 0.0]; o = {k: o[k] for k in sorted(o)[-90:]}
+            with open(self.f + '.tmp', 'w', encoding='utf-8') as h: json.dump(o, h)
+            os.replace(self.f + '.tmp', self.f)
+        except Exception as ex: log(f'記速度：{ex}')
+
+
 class Worker:
     def __init__(self, data):
         self.data = data; os.makedirs(data, exist_ok=True)
         self.db = DB(os.path.join(data, 'brain2.sqlite3'))
         self.models = None                                                       # 第 3 步才用：向 1.0 借模型
-        self.paused = ''
+        self.paused = ''; self.vx = None; self.vlock = threading.Lock()
         self.cap = None                                                          # V0.8.96 主程式說：這邊的 FFmpeg 現在被壓到幾 %（讓路／主程式優先／控溫）；None＝沒被壓
 
     def handle(self, r):
@@ -126,7 +167,7 @@ class Worker:
         S = dict(self.db.q('SELECT state, COUNT(*) FROM files GROUP BY state'))
         K = dict(self.db.q('SELECT kind, COUNT(*) FROM files GROUP BY kind'))
         o = {'api': API, 'schema': SCHEMA, 'files': sum(S.values()), 'done': S.get(1, 0), 'todo': S.get(0, 0), 'bad': S.get(-1, 0), 'gone': S.get(2, 0),
-             'photos': K.get('p', 0), 'videos': K.get('v', 0), 'frames': self.db.q('SELECT COUNT(*) FROM frames')[0][0], 'np': np is not None}
+             'photos': K.get('p', 0), 'videos': K.get('v', 0), 'frames': self.db.q('SELECT COALESCE(SUM(nf),0) FROM files WHERE state=1')[0][0], 'np': np is not None}
         return o
 
     def op_retry_bad(self, r):
@@ -142,11 +183,12 @@ class Worker:
 
     def hold(self, stop):
         """正式的建索引在這裡等：讓路（跳舞）或分析正在跑."""
-        if not (self.paused or self.lab_on): return
-        self.held = True
+        if not (self.paused or self.lab_on): return 0
+        self.held = True; t = time.time()
         try:
             while (self.paused or self.lab_on) and not stop(): time.sleep(0.5)
         finally: self.held = False
+        return time.time() - t
 
     def index_busy(self):
         return any(getattr(self, k, None) is not None and getattr(self, k).is_alive() for k in ('ph', 'vd')) and not getattr(self, 'held', False)
@@ -181,7 +223,7 @@ class Worker:
             c.execute('CREATE TABLE frames(id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, ts REAL DEFAULT 0, emb BLOB NOT NULL)'); c.execute('CREATE INDEX IF NOT EXISTS frames_file ON frames(file_id)')
             c.execute("UPDATE files SET state=0, tries=0, nf=0, err='' WHERE state IN (1,-1)")
             c.execute("INSERT OR REPLACE INTO meta VALUES('model',?)", (name,))
-        self.db.tx(wr); self.db.full += 1; self.mx = None
+        self.db.tx(wr); self.db.full += 1
         if self.models is not None:
             try: self.models.unload()
             except Exception: pass
@@ -574,6 +616,8 @@ class Worker:
     def veta(self, st):
         """V0.8.86 影片總長和預計時間（估的，越做越準）：還沒做的片長＝還沒做的檔案大小 ×（做好的片「每 MB 幾秒」）；預計＝還沒做的片長 ÷ 倍速."""
         try:
+            if time.time() - getattr(self, '_vt', 0) < 10: return                # 整張表加一次：10 秒最多一次
+            self._vt = time.time()
             d_, z_ = self.db.q("SELECT COALESCE(SUM(dur),0), COALESCE(SUM(size),0) FROM files WHERE kind='v' AND state=1 AND dur>0")[0]
             tz, tn = self.db.q("SELECT COALESCE(SUM(size),0), COUNT(*) FROM files WHERE kind='v' AND state=0")[0]
             r = (d_ / z_) if z_ > 0 and d_ > 0 else 8 / 5e6                         # 還沒做過：先當 5 Mbps 估
@@ -588,14 +632,14 @@ class Worker:
         連續 3 支都等不到畫面／模型都算不動＝不是檔案的錯（硬碟太忙、被限速、顯示卡出錯）→ 不記壞檔，這一段先停（end='error'），主程式等一下自己再試。
         strict＝主程式已經試了好幾次都卡在同一個地方：這次不管，失敗就算檔案的（一定會往下做）."""
         st = {'ev': 'videos', 'run': True, 'done': 0, 'bad': 0, 'left': 0, 'frames': 0, 'cur': '', 'msg': '準備模型', 'x': 0, 'end': '', 'dev': '', 'off': []}; out(st)
-        ex_ = ThreadPoolExecutor(7); vsec = 0.0; end = 'done'; why = ''; R = roots or None
+        t00 = time.time(); rt = None; ex_ = ThreadPoolExecutor(7); vsec = 0.0; end = 'done'; why = ''; R = roots or None
         try:
             live, off = self.live_roots(roots) if roots else (None, [])
             st['off'] = off[:5]
             if roots and not live: raise SysErr('要做的資料夾現在都找不到（硬碟沒接上？）：' + '、'.join(off[:3]))
             R = live if roots else None
             self.pin_model(name); M = self.model(mdata, name); t0 = time.time(); run0 = time.time()
-            self.veta(st); st['dev'] = self.dev_of(M); st['left'] = self.left_n('v', R); out(st)
+            self._vt = 0; rt = Rate(self.data, 'v'); st['t0'] = t0; self.veta(st); st['dev'] = self.dev_of(M); st['left'] = self.left_n('v', R); out(st)
             retry = False; tried = set(); seq = []; lt = time.time()               # seq：連續失敗的 [(fid, 原本 tries, 原本 err, 種類)]
             while not self.stop_vd:
                 L = [x for x in self.todo('v', R, 50, 'size, path', before=None if retry else run0, retry=retry) if x[0] not in tried]
@@ -610,16 +654,16 @@ class Worker:
                 for k, row in enumerate(L):
                     fid, fp = row[0], row[1]
                     if self.stop_vd: break
-                    self.hold(lambda: self.stop_vd)
+                    rt.held(self.hold(lambda: self.stop_vd))
                     if retry: tried.add(fid)
                     M = self.gpu_back(mdata, name, M); st['dev'] = self.dev_of(M)
                     ahead(k)
                     if time.time() - lt > 60: lt = time.time(); st['left'] = self.left_n('v', R)
                     st['cur'] = fp
                     st['msg'] = f"影片：做好 {st['done']:,}，還有 {st['left']:,}" + ('（回頭再試上次失敗的）' if retry else '') + f"（現在：{os.path.basename(fp)[:60]}）"; out(st)
-                    kind = ''
+                    kind = ''; ts_ = time.time()
                     try:
-                        n, du = self.one_video(fid, fp, M, ff, ffprobe, B, fut.pop(fid, None)); st['done'] += 1; st['frames'] += n; vsec += du; seq = []
+                        n, du = self.one_video(fid, fp, M, ff, ffprobe, B, fut.pop(fid, None)); st['done'] += 1; st['frames'] += n; vsec += du; seq = []; rt.add(1, du, fp, time.time() - ts_)
                     except InterruptedError: break
                     except SysErr: raise
                     except FileNotFoundError:
@@ -634,7 +678,7 @@ class Worker:
                             self.unfail([x[:3] for x in seq[-3:]]); st['bad'] -= 3
                             raise SysErr('連續 3 支影片都等不到畫面（硬碟太忙、或 FFmpeg 被限速？）' if kind == 'tmo' else '連續 3 支影片模型都算不動（顯示卡出錯？）：' + er[:80])
                     st['left'] = max(0, st['left'] - 1)
-                    el = max(1e-6, time.time() - t0); st['per_hour'] = int(st['done'] / el * 3600); st['x'] = round(vsec / el, 1)   # 倍速＝影片秒數／花的秒數
+                    el = max(1e-6, time.time() - t0); st['per_hour'] = int(st['done'] / el * 3600); st['x'] = round(rt.rate(), 1); st['slow'] = rt.slow()   # 倍速＝最近 10 分鐘看了多長的影片／花的秒數
                     self.veta(st)
                 for f_ in fut.values(): f_.cancel()
             if self.stop_vd: end = 'stopped'
@@ -643,63 +687,18 @@ class Worker:
             log(traceback.format_exc()); end = 'error'; why = f'{type(ex).__name__}: {ex}'[:200]
         try: st['left'] = self.left_n('v', R)
         except Exception: pass
-        tail = f"做好 {st['done']:,}（{st['frames']:,} 張畫面），失敗 {st['bad']:,}" + (f"，平均 {st['x']}×" if st['x'] else '')
+        tail = f"做好 {st['done']:,}（{st['frames']:,} 張畫面），失敗 {st['bad']:,}" + (f"，平均 {vsec / max(1, time.time() - t00):.1f}×" if vsec else '')
         st.update(run=False, end=end, why=why, msg={'done': '影片做完了：', 'stopped': '停了：', 'error': f'影片出錯：{why}；'}[end] + tail)
-        ex_.shutdown(wait=False, cancel_futures=True); out(st)
+        ex_.shutdown(wait=False, cancel_futures=True); rt and rt.save(); self.db.tidy(); out(st)
 
     # ---------------------------------------------------------- 第 7 步：搜尋
-    F32MAX = 1200 * 2 ** 20                                                       # 向量總大小 ≤ 1.2 GB（float32）就用 float32（搜尋快 3～4 倍）；再大才用 float16 省記憶體
+    closing = False
 
-    def _load(self, lo):
-        """從資料庫一塊一塊讀畫面向量（不會先把全部 blob 放在記憶體裡）→ (M, ids, ts, maxid)."""
-        n = self.db.q('SELECT COUNT(*) FROM frames f JOIN files x ON x.id=f.file_id WHERE x.state=1 AND f.id > ?', (lo,))[0][0]
-        if not n: return None, np.zeros(0, np.int64), np.zeros(0, np.float32), lo
-        one = self.db.q('SELECT length(f.emb) FROM frames f JOIN files x ON x.id=f.file_id WHERE x.state=1 AND f.id > ? LIMIT 1', (lo,))[0][0]
-        dim = one // 2; dt = np.float32 if n * dim * 4 <= self.F32MAX else np.float16
-        M = np.empty((n, dim), dt); ids = np.empty(n, np.int64); ts = np.empty(n, np.float32); k = 0; mx = lo
-        cur = self.db.c.execute('SELECT f.id, f.file_id, f.ts, f.emb FROM frames f JOIN files x ON x.id=f.file_id WHERE x.state=1 AND f.id > ? ORDER BY f.id', (lo,))
-        while True:
-            R = cur.fetchmany(20000)
-            if not R: break
-            R = [r for r in R if len(r[3]) == dim * 2]
-            if not R: continue
-            m = len(R)
-            if k + m > n: m = n - k; R = R[:m]
-            M[k:k + m] = np.frombuffer(b''.join(r[3] for r in R), dtype=np.float16).reshape(m, dim)
-            ids[k:k + m] = [r[1] for r in R]; ts[k:k + m] = [r[2] for r in R]; k += m; mx = R[-1][0]
-            if k >= n: break
-        return M[:k], ids[:k], ts[:k], mx
-
-    def matrix(self):
-        """V0.8.80 全部「好了」的畫面向量放記憶體。只有新寫入 → 只補新的（照 frames.id 往後接）；
-        有「好了」的檔案被改回待做／不見了 → 才整個重讀。讀的時候一塊一塊讀，不會一次吃兩倍記憶體."""
-        C = getattr(self, 'mx', None)
-        if C and C['ver'] == self.db.ver: return C
-        with self.db.lock:
-            full = not C or C['full'] != self.db.full
-            M, ids, ts, mx = self._load(0 if full else C['maxid'])
-            if full:
-                F = {i: (p, k, d) for i, p, k, d in self.db.q('SELECT id, path, kind, dur FROM files WHERE state=1')}
-                if M is None: M = np.zeros((0, 1), np.float32)
-            else:
-                F = C['F']; new = sorted({int(x) for x in ids} - set(F))
-                for k in range(0, len(new), 500):
-                    g = new[k:k + 500]
-                    for i, p, kd, d in self.db.q('SELECT id, path, kind, dur FROM files WHERE id IN (%s)' % ','.join('?' * len(g)), g): F[i] = (p, kd, d)
-                if M is not None and len(ids):
-                    if len(C['ids']) and C['M'].shape[1] == M.shape[1]: M = np.concatenate([C['M'], M.astype(C['M'].dtype)]); ids = np.concatenate([C['ids'], ids]); ts = np.concatenate([C['ts'], ts])
-                    elif len(C['ids']): M, ids, ts = C['M'], C['ids'], C['ts']           # 維度不一樣（換過模型）：新的先不收
-                else: M, ids, ts = C['M'], C['ids'], C['ts']
-            self.mx = C = {'ver': self.db.ver, 'full': self.db.full, 'maxid': mx, 'M': M, 'ids': ids, 'ts': ts, 'F': F}
-        return C
-
-    @staticmethod
-    def scores(M, qv, chunk=131072):
-        """分塊算分數（float16 → float32 一塊一塊轉，不會一次吃掉兩倍記憶體）."""
-        if M.dtype == np.float32: return M @ qv
-        S = np.empty(len(M), np.float32)
-        for a in range(0, len(M), chunk): S[a:a + chunk] = M[a:a + chunk].astype(np.float32) @ qv
-        return S
+    def vec(self, model):
+        """V0.9.03 搜尋資料（vs_b2_vec.py）：存在 Data/ai2/vec，重開不用重讀."""
+        with self.vlock:
+            if self.vx is None: self.v1(); import vs_b2_vec; self.vx = vs_b2_vec.Vec(self, sys.modules[type(self).__module__])
+        return self.vx.sync(model)
 
     @staticmethod
     def terms(q):
@@ -714,12 +713,9 @@ class Worker:
 
     def like_vec(self, r, C, Mo):
         """以圖找圖的特徵：索引裡的某個檔（影片＝那一秒的畫面），或傳上來的一張圖（base64）."""
-        if r.get('img'):
-            import base64
-            im = Image.open(io.BytesIO(base64.b64decode(r['img']))).convert('RGB'); return np.asarray(Mo().embed_images([im])[0], np.float32).reshape(-1)
-        j = np.flatnonzero(C['ids'] == int(r['like']))
-        if not len(j): return None
-        return C['M'][j[int(np.argmin(np.abs(C['ts'][j] - float(r.get('t') or 0))))]].astype(np.float32)
+        if not r.get('img'): return C.row(int(r['like']), float(r.get('t') or 0))
+        import base64
+        im = Image.open(io.BytesIO(base64.b64decode(r['img']))).convert('RGB'); return np.asarray(Mo().embed_images([im])[0], np.float32).reshape(-1)
 
     def op_gone_clear(self, r):
         """把「不見了」的從索引清掉（硬碟上本來就沒有了；只清索引裡的紀錄和縮圖）."""
@@ -736,43 +732,37 @@ class Worker:
         t0 = time.time(); q = str(r.get('q') or '').strip()
         img = bool(r.get('img') or r.get('like'))
         if not q and not img: return {'ok': False, 'message': '請打字'}
-        C = self.matrix(); M, ids, ts, F = C['M'], C['ids'], C['ts'], C['F']
-        if not len(ids): return {'ok': True, 'items': [], 'n_frames': 0, 'ms': 0}
-        Mo = lambda: self.model(str(r.get('mdata') or ''), str(r.get('model') or '')); T = [] if img else self.terms(q)
-        QV = [self.like_vec(r, C, Mo)] if img else [np.asarray(Mo().embed_text(x), dtype=np.float32).reshape(-1) for x in ([q] if len(T) < 2 else T)]
-        if QV[0] is None: return {'ok': False, 'message': '這個檔還沒做好，不能拿來找'}
-        if QV[0].shape[0] != M.shape[1]: return {'ok': False, 'message': '模型跟建索引時用的不一樣（要重做或換回原本的模型）'}
-        kind = str(r.get('kind') or ''); roots = [os.path.normpath(x).rstrip(os.sep) + os.sep for x in (r.get('roots') or []) if x]
-        ok_ids = None
-        t0_, t1_ = float(r.get('t0') or 0), float(r.get('t1') or 0)                # V0.9.02 日期（檔案的時間）
-        if t0_ or t1_:
-            ok_ids = np.fromiter((x[0] for x in self.db.q('SELECT id FROM files WHERE state=1 AND mtime>=? AND mtime<?', (t0_, t1_ or 9e18)) if x[0] in F and (not kind or F[x[0]][1] == kind) and (not roots or any(F[x[0]][0].startswith(y) for y in roots))), dtype=np.int64)
-        elif kind or roots:
-            ok_ids = np.fromiter((i for i, (p, k, d) in F.items() if (not kind or k == kind) and (not roots or any(p.startswith(x) for x in roots))), dtype=np.int64)
-        S = self.scores(M, QV[0])
-        if len(QV) > 1:                                                          # 好幾樣：每一樣先換成「比平均高多少」才能比，再看最弱的那一樣（都要有）和平均
-            Z_ = lambda s: (s - s.mean()) / (float(s.std()) or 1e-6)
-            S = Z_(S); lo = S.copy(); su = S
-            for v in QV[1:]: z_ = Z_(self.scores(M, v)); np.minimum(lo, z_, out=lo); su = su + z_
-            S = (0.6 * lo + 0.4 * su / len(QV)).astype(np.float32)
-        if ok_ids is not None:
-            m = np.isin(ids, ok_ids); S = np.where(m, S, -99.0)
-        # 每個檔案的最高分（ids 已經照順序排好）
-        st = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1]]); best = np.maximum.reduceat(S, st)
-        keep = best > -98.0; st, best = st[keep], best[keep]
-        if not len(st): return {'ok': True, 'items': [], 'n_frames': int(len(ids)), 'ms': int((time.time() - t0) * 1000)}
+        if self.vx is not None and self.vx.prog and not self.vx.lock.acquire(blocking=False): return {'ok': False, 'message': self.vx.prog}
+        elif self.vx is not None and self.vx.prog: self.vx.lock.release()
+        C = self.vec(str(r.get('model') or ''))
+        with C.lock:
+            if not C.n: return {'ok': True, 'items': [], 'n_frames': 0, 'ms': 0}
+            Mo = lambda: self.model(str(r.get('mdata') or ''), str(r.get('model') or '')); T = [] if img else self.terms(q)
+            QV = [self.like_vec(r, C, Mo)] if img else [np.asarray(Mo().embed_text(x), dtype=np.float32).reshape(-1) for x in ([q] if len(T) < 2 else T)]
+            if QV[0] is None: return {'ok': False, 'message': '這個檔還沒做好，不能拿來找'}
+            if QV[0].shape[0] != C.dim: return {'ok': False, 'message': '模型跟建索引時用的不一樣（要重做或換回原本的模型）'}
+            S = C.scores(QV[0]); E, ts, F, live = C.E, C.T, C.F, C.live
+            if len(QV) > 1:                                                      # 好幾樣：每一樣先換成「比平均高多少」才能比，再看最弱的那一樣（都要有）和平均
+                Z_ = lambda s: (s - s.mean()) / (float(s.std()) or 1e-6)
+                S = Z_(S); lo = S.copy(); su = S
+                for v in QV[1:]: z_ = Z_(C.scores(v)); np.minimum(lo, z_, out=lo); su = su + z_
+                S = (0.6 * lo + 0.4 * su / len(QV)).astype(np.float32)
+        kind = str(r.get('kind') or ''); roots = [os.path.normpath(x).rstrip(os.sep) + os.sep for x in (r.get('roots') or []) if x]; t0_ = float(r.get('t0') or 0); t1_ = float(r.get('t1') or 0) or 9e18
+        use = live
+        if kind or roots or t0_ or t1_ < 9e18:                                   # 照片／影片、資料夾、日期（檔案的時間）
+            ok = {i for i, (p, k, d, m) in F.items() if (not kind or k == kind) and (not roots or any(p.startswith(x) for x in roots)) and t0_ <= (m or 0) < t1_}
+            use = live & np.fromiter((f in ok for f in E['fid'].tolist()), bool, len(E))
+        has = E['n'] > 0; best = np.full(len(E), -99.0, np.float32); best[has] = np.maximum.reduceat(S, E['a'][has])
+        J = np.flatnonzero(use); best = best[J]; nf = int(E['n'][J].sum())
+        if not len(J): return {'ok': True, 'items': [], 'n_frames': nf, 'ms': int((time.time() - t0) * 1000)}
         mu, sd = float(best.mean()), float(best.std()) or 1e-6; z = (best - mu) / sd
         zmin = float(r.get('z') or 2.5); lim = int(r.get('lim') or 200)
-        order = np.argsort(-best); sel = [i for i in order if z[i] >= zmin]
+        order = np.argsort(-best); sel = [i for i in order[:max(lim, 5)] if z[i] >= zmin]
         if len(sel) < 5: sel = list(order[:5])
-        sel = sel[:lim]
-        Sv = S[S > -98.0]; fthr = float(Sv.mean() + zmin * (Sv.std() or 1e-6))
-        allst = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1]]); allend = np.r_[allst[1:], len(ids)]; endof = dict(zip(allst.tolist(), allend.tolist()))
-        out_ = []
+        sel = sel[:lim]; Sv = S if nf == len(S) else S[np.repeat(use, E['n'])]; fthr = float(Sv.mean() + zmin * (Sv.std() or 1e-6)); out_ = []
         for i in sel:
-            a_ = int(st[i]); b_ = endof[a_]; fid = int(ids[a_]); p, k, d = F.get(fid, ('', '', 0))
-            ss = S[a_:b_]; tt = ts[a_:b_]; j = int(np.argmax(ss))
-            segs = []
+            e = E[J[i]]; a_ = int(e['a']); b_ = a_ + int(e['n']); fid = int(e['fid']); p, k, d, _m = F.get(fid, ('', '', 0, 0))
+            ss = S[a_:b_]; tt = ts[a_:b_]; j = int(np.argmax(ss)); segs = []
             if k == 'v':
                 hi = np.flatnonzero(ss >= fthr)
                 if not len(hi): hi = [j]                                         # 沒有特別高分的畫面：只給最好的那一秒
@@ -782,7 +772,7 @@ class Worker:
                     else: segs.append([t_, t_, sc])
                 segs = sorted(segs, key=lambda x: -x[2])[:10]; segs.sort()
             out_.append({'id': fid, 'path': p, 'kind': k, 'dur': d or 0, 'score': round(float(best[i]), 4), 'z': round(float(z[i]), 2), 'ts': float(tt[j]), 'segs': [[round(a, 1), round(b, 1), round(c, 4)] for a, b, c in segs]})
-        return {'ok': True, 'items': out_, 'n_frames': int(len(ids)), 'n_files': int(len(st)), 'terms': T if len(T) > 1 else [], 'ms': int((time.time() - t0) * 1000)}
+        return {'ok': True, 'items': out_, 'n_frames': nf, 'n_files': len(J), 'terms': T if len(T) > 1 else [], 'ms': int((time.time() - t0) * 1000)}
 
     # ---------------------------------------------------------- 第 8 步：列表（沒打字也列得出全部，包括還沒做的）
     @staticmethod
@@ -853,14 +843,14 @@ class Worker:
     def photos_run(self, mdata, name, roots, B, strict=False):
         """V0.8.96：硬碟不見了不會把照片記成壞檔；模型算不動先一張一張找出是哪一張；結束時說清楚是做完、停了、還是出錯（end）."""
         st = {'ev': 'photos', 'run': True, 'done': 0, 'bad': 0, 'left': 0, 'cur': '', 'msg': '準備模型', 'end': '', 'dev': '', 'off': []}; out(st)
-        end = 'done'; why = ''; R = roots or None; pool = None
+        end = 'done'; why = ''; R = roots or None; pool = None; rt = None
         try:
             live, off = self.live_roots(roots) if roots else (None, [])
             st['off'] = off[:5]
             if roots and not live: raise SysErr('要做的資料夾現在都找不到（硬碟沒接上？）：' + '、'.join(off[:3]))
             R = live if roots else None
-            self.pin_model(name); V = self.v1(); M = self.model(mdata, name); t0 = time.time(); last = 0; lt = time.time(); run0 = time.time()
-            pool = ThreadPoolExecutor(4); st['dev'] = self.dev_of(M); st['left'] = self.left_n('p', R); out(st)
+            self.pin_model(name); V = self.v1(); M = self.model(mdata, name); t0 = time.time(); last = 0; lt = time.time(); run0 = time.time(); rt = Rate(self.data, 'p'); st['t0'] = t0
+            nr = max(4, min(8, (os.cpu_count() or 4) // 2)); pool = ThreadPoolExecutor(nr); nxt = None; st['dev'] = self.dev_of(M); st['left'] = self.left_n('p', R); out(st)
 
             def load(it):
                 fid, fp = it[0], it[1]
@@ -872,11 +862,15 @@ class Worker:
                     return fid, fp, None, None, (f'{type(ex).__name__}: {ex}'[:200] if there else 'gone')
 
             while not self.stop_ph:
-                self.hold(lambda: self.stop_ph)
+                rt.held(self.hold(lambda: self.stop_ph))
                 M = self.gpu_back(mdata, name, M); st['dev'] = self.dev_of(M)
-                L = self.todo('p', R, B, 'folder, path', before=run0)
-                if not L: break
-                R_ = list(pool.map(load, L)); ok = [x for x in R_ if x[2] is not None]; gone = [x for x in R_ if x[2] is None and x[4] == 'gone']; bad = [x for x in R_ if x[2] is None and x[4] != 'gone']
+                if nxt is None:
+                    LL = self.todo('p', R, B, 'folder, path', before=run0)
+                    if not LL: break
+                    nxt = (LL, [pool.submit(load, x) for x in LL])
+                L, FU = nxt; seen = {x[0] for x in L}                            # V0.9.03 這批在算的時候，下一批已經在讀了
+                LL = [x for x in self.todo('p', R, B * 2, 'folder, path', before=run0) if x[0] not in seen][:B]; nxt = (LL, [pool.submit(load, x) for x in LL]) if LL else None
+                R_ = [f.result() for f in FU]; ok = [x for x in R_ if x[2] is not None]; gone = [x for x in R_ if x[2] is None and x[4] == 'gone']; bad = [x for x in R_ if x[2] is None and x[4] != 'gone']
                 for x in gone: self.file_gone(x[0], x[1], R or [])               # 整顆硬碟不見 → SysErr（這一段先停，資料不動）
                 E_ = []
                 if ok:
@@ -900,21 +894,21 @@ class Worker:
                         c.execute("UPDATE files SET state=-1, tries=tries+1, err=?, t=? WHERE id=?", (er, now, fid))
                 self.db.tx(wr)
                 st['done'] += len(ok); st['bad'] += len(bad); st['cur'] = L[-1][1]; st['left'] = max(0, st['left'] - len(L))
-                self.beat('照片')
+                rt.add(len(ok), len(ok)); self.beat('照片')
                 if time.time() - lt > 60: lt = time.time(); st['left'] = self.left_n('p', R)
                 if time.time() - last > 1:
                     last = time.time()
-                    sp = st['done'] / max(1e-6, time.time() - t0) * 3600; st['per_hour'] = int(sp); st['eta'] = int(st['left'] / sp * 3600) if sp > 0 else 0   # V0.8.86 照片預計還要多久
+                    sp = rt.rate() * 3600; st['per_hour'] = int(sp); st['eta'] = int(st['left'] / sp * 3600) if sp > 0 else 0   # V0.8.86 照片預計還要多久
                     st['msg'] = f"照片：做好 {st['done']:,}，還有 {st['left']:,}（每小時約 {int(sp):,} 張）"; out(st)
             if self.stop_ph: end = 'stopped'
         except SysErr as ex: end = 'error'; why = str(ex)[:200]; log(f'照片先停：{why}')
         except Exception as ex:
             log(traceback.format_exc()); end = 'error'; why = f'{type(ex).__name__}: {ex}'[:200]
-        if pool is not None: pool.shutdown(wait=False)
+        if pool is not None: pool.shutdown(wait=False, cancel_futures=True)
         try: st['left'] = self.left_n('p', R)
         except Exception: pass
         st.update(run=False, end=end, why=why, msg={'done': '照片做完了：', 'stopped': '停了：', 'error': f'照片出錯：{why}；'}[end] + f"做好 {st['done']:,}，讀不開 {st['bad']:,}")
-        out(st)
+        rt and rt.save(); self.db.tidy(); out(st)
 
 
 def _parent_watch():

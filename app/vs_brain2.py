@@ -400,7 +400,7 @@ def _wait(E, ev, t0):
         _yield(E); _cap(E)
         if G.get('paused') or G.get('yld') or lab_run(): G['ev']['beat'] = {'_t': time.time()}  # 讓路中不算卡住
         elif time.time() - last > max(DOG, 270 * _dogx(G.get('cap'))): return 'dog'
-        o_ = dict(o); _jev(run=True, phase=ev, state='run', msg=o_.get('msg', ''), cur=o_.get('cur', ''), done=o_.get('done', 0), left=o_.get('left', 0), per_hour=o_.get('per_hour', 0), x=o_.get('x', 0), eta=o_.get('eta', 0), rem_sec=o_.get('rem_sec', 0), done_sec=o_.get('done_sec', 0), est_n=o_.get('est_n', 0), dev=o_.get('dev', ''), off=o_.get('off') or [])
+        o_ = dict(o); _jev(run=True, phase=ev, state='run', msg=o_.get('msg', ''), cur=o_.get('cur', ''), done=o_.get('done', 0), left=o_.get('left', 0), per_hour=o_.get('per_hour', 0), x=o_.get('x', 0), eta=o_.get('eta', 0), rem_sec=o_.get('rem_sec', 0), done_sec=o_.get('done_sec', 0), est_n=o_.get('est_n', 0), dev=o_.get('dev', ''), t0=o_.get('t0', 0), slow=o_.get('slow', ''), off=o_.get('off') or [])
         time.sleep(1)
 
 
@@ -633,6 +633,17 @@ def _qall(E, sql, a=()):
         except Exception: G['ro'] = None; return None
 
 
+def speed(E):
+    """最近 7 天每天的速度：[[日期, 照片數, 每小時幾張, 影片數, 倍速]]（工人記在 ai2/speed.json）."""
+    try: o = json.loads((ddir(E) / 'speed.json').read_text(encoding='utf-8'))
+    except Exception: return []
+    out = []
+    for d in sorted(o)[-7:]:
+        p, v = o[d].get('p') or [0, 0, 0], o[d].get('v') or [0, 0, 0]
+        out.append([f'{d[4:6]}/{d[6:]}', p[0], int(p[0] / p[2] * 3600) if p[2] > 0 else 0, v[0], round(v[1] / v[2], 1) if v[2] > 0 else 0])
+    return out
+
+
 def counts_db(E):
     """V0.8.96 直接唯讀看資料庫（不用問工人 → 工人在忙也馬上有數字，手機頁不會等）：照片／影片各有幾個、做好、待做、壞檔。5 秒內不重查."""
     C = G.get('cdb')
@@ -745,6 +756,7 @@ def diag(E, st):
     else: state, head = 'empty', '還沒建過索引：先選資料夾，再按「▶ 建索引」'
     dev = str(ev.get('dev') or '')
     if state == 'run' and ph in ('photos', 'videos') and dev: L.append(['warn' if dev.startswith('CPU（') else 'info', ('⚠ ' if dev.startswith('CPU（') else '') + '現在用 ' + dev + '在算'])
+    if state in ('run', 'yield') and ph in ('photos', 'videos') and ev.get('t0'): L.append(['info', f"⏱ 這一輪已經跑了 {_dur(time.time() - ev['t0'])}" + (f"・最慢的是 {ev['slow']}（硬碟忙，或那邊的影片比較難解）" if ev.get('slow') else '')])
     if wf_get(E).get('wf') and ph == 'videos' and state in ('run', 'yield'): L.append(['info', f"影片用「{wf_get(E).get('name')}」的抽法（🧪 AI 大腦分析選的）"])
     if cap is not None and cap < 60 and state in ('run', 'yield', 'retry') and ph == 'videos':
         mf = False
@@ -762,7 +774,7 @@ def diag(E, st):
 
 def status(E):
     """V0.8.96 不再每次都去問工人（工人在忙時這裡會卡好幾秒，還會害「🛟 主程式優先」以為程式卡住、把 FFmpeg 壓到 5%）：數字直接唯讀看資料庫."""
-    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['model'] = model_name(E); st['imodel'] = index_model(E); st['auto'] = bool(E.cfg.get('b2_auto'))
+    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['model'] = model_name(E); st['imodel'] = index_model(E); st['auto'] = bool(E.cfg.get('b2_auto')); st['speed'] = speed(E)
     n = todo_stat(E)
     if n is not None:
         st['n'] = n; st['info'] = dict(st.get('info') or {}, **{k: n[k] for k in ('files', 'done', 'todo', 'bad', 'gone', 'photos', 'videos')})
