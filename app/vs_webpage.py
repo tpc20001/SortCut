@@ -1314,19 +1314,25 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
       <button class="pill" data-b2="del" title="不再做這個資料夾（做好的資料留著）">✕</button></div>`).join('')}
   const hm=t=>{t=Math.max(0,Math.round(+t||0));const d_=Math.floor(t/86400),h=Math.floor(t%86400/3600),m=Math.floor(t%3600/60);return d_?`${d_} 天 ${h} 小時`:h?`${h} 小時 ${m} 分`:m?`${m} 分`:`${t} 秒`};   // V0.8.86
   const fin=t=>{const x=new Date(Date.now()+t*1000),n=new Date();const same=x.toDateString()===n.toDateString();return (same?'今天 ':`${x.getMonth()+1}/${x.getDate()} `)+String(x.getHours()).padStart(2,'0')+':'+String(x.getMinutes()).padStart(2,'0')};
-  function stHtml(S){const j=S.job||{},e=(S.ev||{}).job||{},on=!!j.on,run=!!e.run,ph={scan:'看有哪些檔案',photos:'做照片',videos:'做影片',done:'做完了'}[e.phase||j.phase]||'';
+  function stHtml(S){const j=S.job||{},e=(S.ev||{}).job||{},on=!!j.on,run=!!e.run,D=S.diag||{},n=S.n||{},ph=on||run?({scan:'看有哪些檔案',photos:'做照片',videos:'做影片',done:'做完了'}[e.phase||j.phase]||''):'';
     const inf=S.info||{},pct=e.left!=null&&(e.done||e.left)?Math.round((e.done||0)*100/Math.max(1,(e.done||0)+(e.left||0))):null;
+    /* V0.8.96 白話寫清楚：現在在做什麼、待做的為什麼沒在做（讓路、出錯等一下再試、沒在跑、硬碟沒接上、不在勾的資料夾裡…） */
+    const col={run:'#3ddc84',done:'#3ddc84',yield:'#ffc94d',boot:'#ffc94d',retry:'#ff9f43',idle:'#ff9f43',nomodel:'#ff9f43'}[D.state]||'#8886';
+    const dg=D.head?`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;border:1px solid ${col};font-size:13px;line-height:1.5;overflow-wrap:anywhere"><b>${esc(D.head)}</b>${D.state==='yield'?`<div style="margin-top:6px"><button class="pill acc" data-bc="brain_first" data-k="30" data-c="brain2">⏫ 大腦先做 30 分鐘（插隊）</button></div>`:''}
+      ${(D.lines||[]).map(x=>`<div style="margin-top:4px;font-size:12.5px;${x[0]==='warn'?'color:var(--orange,#ff9f43)':'opacity:.85'}">${esc(x[1])}</div>`).join('')}
+      ${n.bad?`<div style="margin-top:6px"><button class="pill" data-b2="retry">🔁 壞檔再試一次（${N(n.bad)} 個）</button></div>`:''}</div>`:'';
     return `<div class="row" style="gap:6px;align-items:center"><b class="grow">🧠 建索引${ph?'：'+ph:''}</b>${on||run?`<button class="pill" data-b2="stop">⏸ 停</button>`:`<button class="pill acc" data-b2="start" ${S.roots&&S.roots.length?'':'disabled'}>▶ 建索引</button>`}</div>
+      ${dg}
       ${pct!=null&&run?`<div style="height:6px;border-radius:3px;background:#8883;margin:8px 0 4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--acc,#ff7eb6)"></div></div>`:''}
-      <div class="mu" style="font-size:12.5px;margin-top:4px;word-break:break-all">${esc(e.msg||(on?'準備中…':'沒在建'))}</div>
+      ${on||run?`<div class="mu" style="font-size:12.5px;margin-top:4px;word-break:break-all">${esc(e.msg||'準備中…')}</div>`:(e.msg&&D.state!=='idle'&&D.state!=='empty'?`<div class="mu" style="font-size:12.5px;margin-top:4px;word-break:break-all">上次：${esc(e.msg)}</div>`:'')}
       ${e.cur&&run?`<div class="mu" style="font-size:12px;margin-top:2px;word-break:break-all">現在：${esc(String(e.cur).split(/[\\/]/).pop())}</div>`:''}
       ${e.per_hour?`<div class="mu" style="font-size:12px;margin-top:2px">每小時約 ${N(e.per_hour)} 個${e.x&&e.phase==='videos'?`・<b style="color:var(--acc,#ff7eb6)">${e.x}×</b>（1 秒做完 ${e.x} 秒影片）`:''}</div>`:''}
       ${run&&e.phase==='videos'&&(e.rem_sec||e.done_sec)?`<div class="mu" style="font-size:12px;margin-top:2px">🎞 影片還剩約 <b>${hm(e.rem_sec)}</b> 的片（估${e.est_n?`，照做好的 ${N(e.est_n)} 支推算`:'，先用一般畫質估'}，越做越準）・做好 ${hm(e.done_sec)}${e.eta?`・⏱ 預計再 <b>${hm(e.eta)}</b>（${fin(e.eta)} 左右）做完`:''}</div>`:''}
       ${run&&e.phase==='photos'&&e.eta?`<div class="mu" style="font-size:12px;margin-top:2px">⏱ 照片預計再 <b>${hm(e.eta)}</b>（${fin(e.eta)} 左右）做完，接著做影片</div>`:''}
-      <div class="mu" style="font-size:12px;margin-top:6px">共 ${N(inf.files)} 個（📷 ${N(inf.photos)}・🎞 ${N(inf.videos)}）・做好 ${N(inf.done)}・待做 ${N(inf.todo)}・壞檔 ${N(inf.bad)}${S.model?'・模型 '+esc(S.model):'・⚠ 還沒有模型（先到「AI 找照片」下載一個）'}</div>
+      <div class="mu" style="font-size:12px;margin-top:6px">共 ${N(inf.files)} 個（📷 ${N(inf.photos)}・🎞 ${N(inf.videos)}）・做好 ${N(inf.done)}・待做 <b>${N(inf.todo)}</b>${n.todo_p!=null&&inf.todo?`（📷 ${N(n.todo_p)}・🎞 ${N(n.todo_v)}）`:''}・壞檔 ${N(inf.bad)}${S.model?'・模型 '+esc(S.model):'・⚠ 還沒有模型'}</div>
       ${S.err?`<div style="color:var(--orange);font-size:12px;margin-top:4px">${esc(S.err)}</div>`:''}`}
   async function draw(){if(!$('#b2Top'))return clearInterval(T);const S=await api('/api/b2',undefined,{quiet:1}).catch(()=>null);if(!S||!$('#b2Top'))return;
-    window._b2R=S.roots||[];const h=JSON.stringify([S.roots,S.job,(S.ev||{}).job,S.info,S.model,S.err]);if(h===sig)return;sig=h;$('#b2Roots').innerHTML=rootsHtml(S.roots||[]);$('#b2St').innerHTML=stHtml(S)}
+    window._b2R=S.roots||[];const h=JSON.stringify([S.roots,S.job,(S.ev||{}).job,S.info,S.model,S.err,S.diag,S.n]);if(h===sig)return;sig=h;$('#b2Roots').innerHTML=rootsHtml(S.roots||[]);$('#b2St').innerHTML=stHtml(S)}
   async function pick(){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:9000;background:#0009;display:flex;align-items:flex-end;justify-content:center';
     d.innerHTML=`<div style="background:var(--panel,#1b1f27);border:1px solid var(--line,#3a414d);border-radius:16px 16px 0 0;width:min(900px,100%);max-height:92vh;display:flex;flex-direction:column;padding:10px">
       <div class="row" style="gap:6px"><b class="grow">📁 加哪些資料夾／檔案</b><button class="pill" data-x>✕</button></div><div id="bpP" class="mu" style="font-size:12px;margin:6px 0;word-break:break-all"></div>
@@ -1384,6 +1390,7 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
     if(k==='del'){if(!confirm('不再做這個資料夾？\n'+p+'\n（已經做好的資料留著，之後加回來不用重做）'))return;await post({a:'root_del',path:p},1)}
     if(k==='start')await post({a:'start'});
     if(k==='stop')await post({a:'stop'});
+    if(k==='retry'){if(!confirm('壞檔再試一次？\n以前因為硬碟太忙、被限速、顯示卡出錯而失敗的，可以救回來；真的壞掉的試完還是會回到壞檔。'))return;await post({a:'retry_bad'})}
     sig='';draw()};
   // ---- V0.8.77 下半：搜尋、篩選、位置＋子資料夾、結果格子（捲到底載入更多；沒打字就列全部）
   let F=LS.get('b2F',null)||{kind:'',folder:'',q:''},items=[],total=0,busy=false,end=false,src='list',shown=0,gen=0;

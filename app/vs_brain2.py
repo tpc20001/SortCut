@@ -12,6 +12,7 @@ LOWPRI = 0x00004000 if os.name == 'nt' else 0
 G = getattr(sys, '_vs_b2G', None)
 if G is None:
     G = {'w': None, 'lock': threading.Lock(), 'ev': {}}; sys._vs_b2G = G        # 熱更新後還是同一份（工人不重開）
+GEN = object(); G['gen'] = GEN                                                   # V0.8.96 這一份程式的記號：熱更新後會有新的一份 → 還在跑舊程式的那條「建索引」線要讓位，不然修好的東西用不到
 
 
 def ddir(E):
@@ -187,11 +188,11 @@ def model_name(E):
     except Exception: return ''
 
 
-def photos(E, model=None, only=None):
+def photos(E, model=None, only=None, strict=False):
     m = model or model_name(E)
-    if not m: return {'ok': False, 'message': '還沒有可用的模型（先到 AI 大腦 1.0 的模型那裡下載一個）'}
+    if not m: return {'ok': False, 'message': '還沒有可用的模型（在 AI 大腦 2.0 下面的「⚙ AI 元件和模型」下載一個）'}
     import vs_ai
-    return worker(E).call('photos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, roots=[only] if only else [r['path'] for r in roots(E) if r.get('photo')])
+    return worker(E).call('photos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, strict=bool(strict), roots=[only] if only else [r['path'] for r in roots(E) if r.get('photo')])
 
 
 # ------------------------------------------------------------------ 第 4 步：影片抽畫面（ffmpeg 用主程式找到的那一份）
@@ -204,15 +205,17 @@ def vtest(E, path):
 
 
 # ------------------------------------------------------------------ 第 5 步：影片
-def videos(E, model=None, only=None):
+def videos(E, model=None, only=None, strict=False):
     m = model or model_name(E)
-    if not m: return {'ok': False, 'message': '還沒有可用的模型（先到 AI 大腦 1.0 的模型那裡下載一個）'}
+    if not m: return {'ok': False, 'message': '還沒有可用的模型（在 AI 大腦 2.0 下面的「⚙ AI 元件和模型」下載一個）'}
     import vs_ai; ff, fp = ffs(E)
-    return worker(E).call('videos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, ff=ff, ffprobe=fp, roots=[only] if only else [r['path'] for r in roots(E) if r.get('video')])
+    return worker(E).call('videos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, ff=ff, ffprobe=fp, strict=bool(strict), roots=[only] if only else [r['path'] for r in roots(E) if r.get('video')])
 
 
 # ------------------------------------------------------------------ 第 6 步：工作（掃描 → 照片 → 影片），存在 cfg b2_job，關掉再開會接著做
-DOG = 600                                                                        # 10 分鐘沒進度 → 重開工人、跳過那支
+DOG = 600                                                                        # 10 分鐘沒進度 → 重開工人、那支先記一次失敗
+BACK = (60, 120, 300, 600, 900)                                                  # V0.8.96 一段出錯：等 1、2、5、10、15 分鐘再試（不會再當成「做完了」）
+YMAX = 900                                                                       # 讓路給跳舞最多連續等 15 分鐘；還沒換回來就換大腦做 15 分鐘（不會一直等下去）
 
 
 def job_get(E): return dict(E.cfg.get('b2_job') or {})
@@ -222,14 +225,16 @@ def job_start(E, only=None, model=None):
     j = {'on': True, 'only': only or '', 'model': model or '', 't': time.time(), 'phase': 'scan'}
     E.cfg.set('b2_job', j); G['stop'] = False
     t = G.get('jt')
-    if t and t.is_alive():                                                       # V0.8.88 正在做的時候又按建索引（例如剛加了 F 槽）：停下手上這段，從「看有哪些檔案」重新開始（做好的不會重做）
-        G['rejob'] = True; _jev(run=True, phase='scan', msg='有新加的資料夾：先停下手上這支，重新看有哪些檔案…')
+    if t and t.is_alive():
+        if G.get('jgen') is not GEN:                                             # 那條線還在跑熱更新前的舊程式：請它收工，這一版接手
+            _takeover(E, t); return {'ok': True, 'job': j, 'message': '好，重新看有哪些檔案（做好的不會重做）'}
+        G['rejob'] = True; _jev(run=True, phase='scan', state='run', msg='有新加的資料夾：先停下手上這支，重新看有哪些檔案…')   # V0.8.88 正在做的時候又按建索引（例如剛加了 F 槽）：停下手上這段，從「看有哪些檔案」重新開始（做好的不會重做）
         return {'ok': True, 'job': j, 'message': '好，重新看有哪些檔案（做好的不會重做）'}
     boot(E); return {'ok': True, 'job': j}
 
 
-def job_stop(E):
-    j = job_get(E); j['on'] = False; E.cfg.set('b2_job', j); G['stop'] = True
+def job_stop(E, by=''):
+    j = job_get(E); j['on'] = False; j['stop_t'] = time.time(); j['stop_by'] = str(by or '你按了停'); E.cfg.set('b2_job', j); G['stop'] = True
     w = G.get('w')
     if w and w.alive():
         for op in ('scan_stop', 'photos_stop', 'videos_stop'): threading.Thread(target=w.call, args=(op,), kwargs={'timeout': 10}, daemon=True).start()
@@ -244,43 +249,130 @@ def pause(E, why=''):
     return {'ok': True}
 
 
+def _start_job(E):
+    G['gen'] = GEN                                                               # 這一份程式接手（熱更新失敗退回舊版時，舊的也能把工作接回來）
+    G['stop'] = False; G['jt'] = threading.Thread(target=_job_run, args=(E,), name='B2Job', daemon=True); G['jt'].start(); return True
+
+
+def _takeover(E, t):
+    """V0.8.96 熱更新之後，「建索引」那條線還在跑舊程式（修好的東西它用不到）→ 請它收工、工人換新的，再由這一版接著做（做好的不會重做）."""
+    k = G.get('tko')
+    if k and k.is_alive(): return
+
+    def go():
+        old = 'jgen' not in G                                                    # 0.8.95 以前的不會自己讓位，只能用「停」的旗子請它走
+        if old: G['stop'] = True
+        w = G.get('w')
+        if w and w.alive():
+            for op in ('scan_stop', 'photos_stop', 'videos_stop'):
+                try: w.call(op, timeout=10)
+                except Exception: pass
+        t.join(240)
+        if t.is_alive(): return                                                  # 還沒走：3 分鐘後 boot 會再來一次
+        t_ = time.time()
+        while time.time() - t_ < 120 and any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos')) and G.get('w') and G['w'].alive(): time.sleep(0.5)
+        G['stop'] = False
+        if job_get(E).get('on') and G.get('gen') is GEN:
+            x = G.get('jt')
+            if not (x and x.is_alive()): _start_job(E)
+    G['tko'] = threading.Thread(target=go, name='B2Takeover', daemon=True); G['tko'].start()
+
+
+def _fix896(E):
+    """V0.8.96 一次性：以前的版本在還有待做的時候就說「全部做完了」→ 這種的自己接著做（你自己按停的不動）."""
+    try:
+        if E.cfg.get('b2_fix896'): return
+        j = job_get(E)
+        if not j.get('on') and j.get('phase') == 'done':
+            c = counts_db(E)
+            if c is None: return                                                 # 資料庫還沒開過：下次再看
+            if c.get('todo', 0) > 0:
+                j.update(on=True, phase='scan', t=time.time(), auto='896'); E.cfg.set('b2_job', j)
+                try: E.log.w(f"🧠 AI 大腦 2.0：上次還有 {c['todo']:,} 個沒做就被當成做完了 → 自己接著做")
+                except Exception: pass
+        E.cfg.set('b2_fix896', 1)
+    except Exception: pass
+
+
 def boot(E):
     """開程式／每幾分鐘叫一次：job 沒做完、也沒有人在跑 → 接著做（不會重複開）."""
-    try: threading.Thread(target=reap, args=(E,), daemon=True).start()       # V0.8.91 順便清掉留在背景的舊工人
-    except Exception: pass
+    if os.name == 'nt' and time.time() - G.get('reap_t', 0) >= 600:
+        try: threading.Thread(target=reap, args=(E,), daemon=True).start()   # V0.8.91 順便清掉留在背景的舊工人（10 分鐘最多一次）
+        except Exception: pass
+    _fix896(E)
     if not job_get(E).get('on'): return False
     t = G.get('jt')
-    if t and t.is_alive(): return False
-    G['stop'] = False; G['jt'] = threading.Thread(target=_job_run, args=(E,), name='B2Job', daemon=True); G['jt'].start(); return True
+    if t and t.is_alive():
+        if G.get('jgen') is not GEN: _takeover(E, t)
+        return False
+    k = G.get('tko')
+    if k and k.is_alive(): return False
+    return _start_job(E)
 
 
 def _jev(**kw):
     o = dict(G['ev'].get('job') or {}); o.update(kw, ev='job', _t=time.time()); G['ev']['job'] = o; return o
 
 
+def _phase_end(o):
+    """這一段是怎麼結束的：done／stopped／error（舊的工人沒有 end，看它寫的字）."""
+    e = o.get('end')
+    if e in ('done', 'stopped', 'error'): return e
+    m = str(o.get('msg') or '')
+    if '出錯' in m[:8]: return 'error'
+    if m.startswith('停了'): return 'stopped'
+    return 'done'
+
+
+def ff_cap():
+    """這邊開的 FFmpeg 現在被壓到整台 CPU 的幾 %（🛟 主程式優先、🤝 讓路、🌡 控溫）；沒被壓回 None."""
+    try:
+        import vs_yield; Y = vs_yield.get(); v = (getattr(Y, 'th', None) or {}).get('set') if Y is not None else None
+        return float(v) if v is not None else None
+    except Exception: return None
+
+
+def _dogx(c):
+    return 1.0 if not c or c >= 100 else max(1.0, min(30.0, 100.0 / max(1.0, c)))
+
+
+def _cap(E):
+    """FFmpeg 被壓的時候告訴工人：抽畫面本來就會慢，等久一點、不要當成壞檔."""
+    c = ff_cap()
+    if c == G.get('cap', 0): return
+    G['cap'] = c; w = G.get('w')
+    if w and w.alive(): threading.Thread(target=w.call, args=('cap',), kwargs={'timeout': 10, 'cap': c}, daemon=True).start()
+
+
 def _wait(E, ev, t0):
-    """等某一段做完（事件 run=False 而且是這次開始之後的）；看門狗：10 分鐘沒任何進度 → 回 'dog'."""
+    """等某一段做完（事件 run=False 而且是這次開始之後的）→ 回它怎麼結束的；看門狗：10 分鐘沒任何進度 → 回 'dog'."""
     while True:
+        if G.get('gen') is not GEN: return 'old'
         if G.get('stop'): return 'stop'
         if G.get('rejob'): return 'rejob'
         o = G['ev'].get(ev) or {}; b = G['ev'].get('beat') or {}
-        if o.get('_t', 0) >= t0 and not o.get('run'): return 'done'
+        if o.get('_t', 0) >= t0 and not o.get('run'): return _phase_end(o)
         w = G.get('w')
         if not (w and w.alive()): return 'dead'
         last = max(o.get('_t', 0), b.get('_t', 0), t0)
-        _yield(E)
+        _yield(E); _cap(E)
         if G.get('paused') or G.get('yld'): G['ev']['beat'] = {'_t': time.time()}  # 讓路中不算卡住
-        elif time.time() - last > DOG: return 'dog'
-        o_ = dict(o); _jev(run=True, phase=ev, msg=o_.get('msg', ''), cur=o_.get('cur', ''), done=o_.get('done', 0), left=o_.get('left', 0), per_hour=o_.get('per_hour', 0), x=o_.get('x', 0), eta=o_.get('eta', 0), rem_sec=o_.get('rem_sec', 0), done_sec=o_.get('done_sec', 0), est_n=o_.get('est_n', 0))
+        elif time.time() - last > max(DOG, 270 * _dogx(G.get('cap'))): return 'dog'
+        o_ = dict(o); _jev(run=True, phase=ev, state='run', msg=o_.get('msg', ''), cur=o_.get('cur', ''), done=o_.get('done', 0), left=o_.get('left', 0), per_hour=o_.get('per_hour', 0), x=o_.get('x', 0), eta=o_.get('eta', 0), rem_sec=o_.get('rem_sec', 0), done_sec=o_.get('done_sec', 0), est_n=o_.get('est_n', 0), dev=o_.get('dev', ''), off=o_.get('off') or [])
         time.sleep(1)
 
 
 def _yield(E):
-    """V0.8.75 跟 💃 跳舞精華輪流用顯示卡（規則跟 1.0 一樣，看 vs_dance.brain_should_pause）；只在做照片／影片時讓."""
+    """V0.8.75 跟 💃 跳舞精華輪流用顯示卡（規則跟 1.0 一樣，看 vs_dance.brain_should_pause）；只在做照片／影片時讓。
+    V0.8.96：最多連續等 15 分鐘。跳舞那邊一支看很久（或卡住）一直沒換回來 → 換大腦做 15 分鐘，再換回去（以前會一直等下去）."""
     why = ''
     try:
         if (G['ev'].get('job') or {}).get('phase') in ('photos', 'videos'):
             import vs_dance; why = vs_dance.brain_should_pause() or ''
+            if why:
+                t0 = G.get('yld_t0') or time.time(); G['yld_t0'] = t0
+                if time.time() - t0 > YMAX: vs_dance.TURN.update(who='ai', until=time.time() + YMAX); G['yld_t0'] = 0; why = ''
+            else: G['yld_t0'] = 0
     except Exception: why = ''
     if why == G.get('yld', ''): return
     G['yld'] = why; eff = G.get('paused') or why
@@ -297,51 +389,108 @@ def _restart(E, why, cur='', soft=False):
     if cur: worker(E).call('bump', timeout=60, path=cur, why=why, soft=soft)
 
 
+def _sleep(E, sec, why, n=1):
+    """出錯後等一下再試：畫面寫清楚原因和還要等多久。回 'ok'／'stop'／'rejob'／'old'."""
+    until = time.time() + sec
+    _jev(run=True, state='retry', until=until, why=str(why)[:200], tries=n, msg=f'⚠ {str(why)[:160]}（{_dur(sec)}後自己再試）')
+    while time.time() < until:
+        if G.get('gen') is not GEN: return 'old'
+        if G.get('stop') or not job_get(E).get('on'): return 'stop'
+        if G.get('rejob'): return 'rejob'
+        time.sleep(1)
+    return 'ok'
+
+
+def _dur(sec):
+    sec = int(max(0, sec))
+    return f'{sec} 秒' if sec < 90 else f'{round(sec / 60)} 分鐘' if sec < 5400 else f'{sec / 3600:.1f} 小時'
+
+
+def _rejob(E):
+    """V0.8.88 重新從掃描開始（新的資料夾才會被看到）."""
+    G['rejob'] = False; w = G.get('w')
+    if w and w.alive():
+        for op in ('scan_stop', 'photos_stop', 'videos_stop'): w.call(op, timeout=10)
+        t_ = time.time()
+        while time.time() - t_ < 120 and any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos')): time.sleep(0.5)
+    j = job_get(E); j['phase'] = 'scan'; E.cfg.set('b2_job', j)
+
+
+def _swap_stale(E):
+    """工人程式改過（熱更新）、它手上還有一段在跑舊程式 → 請它停下手上這支（做好的不會重做），接下來 worker() 就會換成新的."""
+    try: mt = Path(__file__).with_name('vs_b2_worker.py').stat().st_mtime
+    except OSError: return
+    w = G.get('w'); busy = lambda: any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos'))
+    if not (w and w.alive()) or not G.get('mt') or G['mt'] == mt or not busy(): return
+    for op in ('scan_stop', 'photos_stop', 'videos_stop'):
+        try: w.call(op, timeout=10)
+        except Exception: pass
+    t_ = time.time()
+    while time.time() - t_ < 120 and busy() and w.alive(): time.sleep(0.5)
+
+
 def _job_run(E):
-    fails = 0
+    """V0.8.96 重寫收尾：一段出錯不再當成做完（等一下自己再試）；全部跑完會再確認「勾的資料夾裡真的沒有待做了」，還有就再跑一輪."""
+    fails = 0; errs = 0; zero = 0; passes = 0; G['jgen'] = GEN
     try:
-        while not G.get('stop'):
+        _swap_stale(E)
+        while not G.get('stop') and G.get('gen') is GEN:
             j = job_get(E)
             if not j.get('on'): break
             ph = j.get('phase') or 'scan'
             if ph == 'done': break
             t_ = time.time()                                                     # V0.8.89 上一段還在收尾（例如剛按停）：等它停好再開下一段，也讓熱更新後能換新的工人
             while time.time() - t_ < 60 and any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos')) and G.get('w') and G['w'].alive(): time.sleep(0.5)
-            _jev(run=True, phase=ph, msg={'scan': '看有哪些檔案', 'photos': '做照片', 'videos': '做影片'}.get(ph, ph))
-            t0 = time.time()
+            _jev(run=True, phase=ph, state='run', why='', until=0, msg={'scan': '看有哪些檔案', 'photos': '做照片', 'videos': '做影片'}.get(ph, ph))
+            t0 = time.time(); strict = zero >= 5                                  # 連 5 次都卡在同一個地方、一個都沒做成：這次不管了，失敗就算那個檔案的（一定會往下走）
             if ph == 'scan': r = scan(E, j.get('only') or None)
-            elif ph == 'photos': r = photos(E, j.get('model') or None, j.get('only') or None)
-            else: r = videos(E, j.get('model') or None, j.get('only') or None)
-            G['yld'] = None                                                      # 新的一段：讓路狀態重新送一次
+            elif ph == 'photos': r = photos(E, j.get('model') or None, j.get('only') or None, strict)
+            else: r = videos(E, j.get('model') or None, j.get('only') or None, strict)
+            G['yld'] = None; G['cap'] = 0                                          # 新的一段：讓路、限速狀態重新送一次
             if G.get('paused'): worker(E).call('pause', timeout=10, why=G['paused'])
             if not r.get('ok'):
                 if 'already' in str(r) or '已經在' in str(r.get('message', '')): pass        # 已經在跑：等它
                 else:
-                    fails += 1; _jev(run=True, msg=f"{r.get('message')}（等一下再試）")
-                    if fails >= 3: _jev(run=False, msg=f"停了：{r.get('message')}"); return
-                    time.sleep(30); continue
+                    fails += 1; k = _sleep(E, BACK[min(fails - 1, len(BACK) - 1)], r.get('message') or '開不起來', fails)
+                    if k == 'rejob': _rejob(E)
+                    if k in ('stop', 'old'): break
+                    continue
             k = _wait(E, ph, t0)
-            if k == 'stop': break
-            if k == 'rejob':                                                     # V0.8.88 重新從掃描開始（新的資料夾才會被看到）
-                G['rejob'] = False; w = G.get('w')
-                if w and w.alive():
-                    for op in ('scan_stop', 'photos_stop', 'videos_stop'): w.call(op, timeout=10)
-                    t_ = time.time()
-                    while time.time() - t_ < 120 and any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos')): time.sleep(0.5)
-                j = job_get(E); j['phase'] = 'scan'; E.cfg.set('b2_job', j); continue
+            if k in ('stop', 'old'): break
+            if k == 'rejob': _rejob(E); continue
             if k in ('dog', 'dead'):
                 cur = (G['ev'].get(ph) or {}).get('cur', '') if ph != 'scan' else ''
-                _jev(run=True, msg=('10 分鐘沒有進度' if k == 'dog' else 'AI 工人關掉了') + '：重開' + (f'，跳過 {os.path.basename(cur)}' if cur and k == 'dog' else ''))
-                _restart(E, '卡住超過 10 分鐘' if k == 'dog' else 'AI 工人在做這支時關掉', cur, soft=(k != 'dog')); continue
-            fails = 0
+                _jev(run=True, state='run', msg=('很久沒有進度' if k == 'dog' else 'AI 工人關掉了') + '：重開' + (f'，先跳過 {os.path.basename(cur)}' if cur and k == 'dog' else ''))
+                _restart(E, '卡住太久' if k == 'dog' else 'AI 工人在做這支時關掉', cur, soft=True); continue
+            o = dict(G['ev'].get(ph) or {})
+            if k == 'stopped':                                                   # 工人說「停了」但不是我們叫停的（例如換新工人）：這一段重來
+                if G.get('stop') or not job_get(E).get('on'): break
+                time.sleep(2); continue
+            if k == 'error':
+                errs += 1; zero = zero + 1 if not int(o.get('done') or 0) else 0
+                k2 = _sleep(E, BACK[min(errs - 1, len(BACK) - 1)], o.get('why') or o.get('msg') or '出錯', errs)
+                if k2 == 'rejob': _rejob(E)
+                if k2 in ('stop', 'old'): break
+                continue
+            fails = errs = zero = 0
             j = job_get(E)
             if not j.get('on'): break
-            j['phase'] = {'scan': 'photos', 'photos': 'videos'}.get(ph, 'done'); E.cfg.set('b2_job', j)
+            nxt = {'scan': 'photos', 'photos': 'videos'}.get(ph, 'done')
+            if nxt == 'done' and passes < 3:                                     # 真的都做完了嗎？勾的資料夾裡還有待做 → 再跑一輪（最多 3 輪）
+                G.pop('tst', None); G.pop('cdb', None); n = todo_stat(E)
+                if n and n.get('in_p', 0) + n.get('in_v', 0) > 0: passes += 1; nxt = 'photos'
+            j['phase'] = nxt; E.cfg.set('b2_job', j)
+        if G.get('gen') is not GEN: return                                       # 新的一份程式接手：狀態不動
         j = job_get(E)
-        if j.get('phase') == 'done': j['on'] = False; E.cfg.set('b2_job', j); _jev(run=False, phase='done', msg='全部做完了')
-        else: _jev(run=False, msg='停了')
+        if j.get('phase') == 'done':
+            j['on'] = False; j['end_t'] = time.time(); E.cfg.set('b2_job', j); G.pop('tst', None); G.pop('cdb', None); n = todo_stat(E) or {}
+            left = n.get('in_p', 0) + n.get('in_v', 0)
+            _jev(run=False, phase='done', state='done', msg='全部做完了' if not left else f'這一輪做完了，還有 {left:,} 個沒做成（再按一次「建索引」會接著做）')
+        else: _jev(run=False, state='stopped', msg='停了')
     except Exception as ex:
-        _jev(run=False, msg=f'工作出錯：{type(ex).__name__}: {ex}'[:200])
+        _jev(run=False, state='error', msg=f'工作出錯：{type(ex).__name__}: {ex}'[:200])
+        try: E.log.err('AI 大腦 2.0 工作')
+        except Exception: pass
 
 
 # ------------------------------------------------------------------ 第 7 步：搜尋
@@ -417,12 +566,149 @@ def frame_at(E, fid, t):
     return b
 
 
+def _qall(E, sql, a=()):
+    c = _ro(E)
+    if c is None: return None
+    with G.setdefault('rlock', threading.Lock()):
+        try: return c.execute(sql, a).fetchall()
+        except Exception: G['ro'] = None; return None
+
+
+def counts_db(E):
+    """V0.8.96 直接唯讀看資料庫（不用問工人 → 工人在忙也馬上有數字，手機頁不會等）：照片／影片各有幾個、做好、待做、壞檔。5 秒內不重查."""
+    C = G.get('cdb')
+    if C and time.time() - C[0] < 5: return C[1]
+    R = _qall(E, 'SELECT kind, state, COUNT(*) FROM files GROUP BY kind, state')
+    if R is None: return None
+    d = {'files': 0, 'done': 0, 'todo': 0, 'bad': 0, 'gone': 0, 'photos': 0, 'videos': 0}
+    for k in ('p', 'v'):
+        for x in ('todo', 'done', 'bad'): d[f'{x}_{k}'] = 0
+    nm = {0: 'todo', 1: 'done', -1: 'bad', 2: 'gone'}
+    for k, st_, n in R:
+        x = nm.get(st_)
+        if not x or k not in ('p', 'v'): continue
+        d['files'] += n; d[x] += n; d['photos' if k == 'p' else 'videos'] += n
+        if x != 'gone': d[f'{x}_{k}'] += n
+    r = _qall(E, 'SELECT COUNT(*) FROM files WHERE state=0 AND tries>0'); d['retry'] = r[0][0] if r else 0
+    G['cdb'] = (time.time(), d); return d
+
+
+def _rng_sql(L):
+    sep = os.sep; c = []; a = []
+    for p in L:
+        p = os.path.normpath(p).rstrip(sep); c.append('(path = ? OR (path >= ? AND path < ?))'); a += [p, p + sep, p + chr(ord(sep) + 1)]
+    return '(' + ' OR '.join(c) + ')', a
+
+
+def _job_roots(E):
+    """這次工作要做的範圍：(照片的資料夾, 影片的資料夾)."""
+    o = job_get(E).get('only'); R = roots(E)
+    if o: return [o], [o]
+    return [r['path'] for r in R if r.get('photo')], [r['path'] for r in R if r.get('video')]
+
+
+def todo_stat(E):
+    """待做的在哪裡：勾的資料夾裡（會做）、硬碟沒接上的（先跳過）、不在勾的資料夾裡（不會做）；壞檔最常見的原因。10 秒內不重查."""
+    rp, rv = _job_roots(E); key = (tuple(rp), tuple(rv)); C = G.get('tst')
+    if C and C[0] == key and time.time() - C[1] < 10: return C[2]
+    c = counts_db(E)
+    if c is None: return None
+    d = dict(c); off = []
+    for k, L in (('p', rp), ('v', rv)):
+        live = []; dead = []
+        for p in L:
+            try: ok = os.path.exists(p)
+            except OSError: ok = False
+            (live if ok else dead).append(p)
+        off += dead; a = b = 0
+        for grp, tag in ((live, 'in'), (dead, 'off')):
+            for i in range(0, len(grp), 100):
+                w, arg = _rng_sql(grp[i:i + 100]); r = _qall(E, f'SELECT COUNT(*) FROM files WHERE kind=? AND state=0 AND {w}', (k, *arg))
+                if r is None: return None
+                if tag == 'in': a += r[0][0]
+                else: b += r[0][0]
+        d['in_' + k] = a; d['off_' + k] = b; d['out_' + k] = max(0, c.get('todo_' + k, 0) - a - b)
+    d['off'] = sorted(set(off))[:5]; E_ = {}
+    if c.get('bad'):
+        for er, n in _qall(E, 'SELECT substr(err, 1, 80), COUNT(*) FROM files WHERE state=-1 GROUP BY 1 ORDER BY 2 DESC LIMIT 2000') or []:
+            t = _why(er); E_[t] = E_.get(t, 0) + n
+    d['errs'] = sorted(E_.items(), key=lambda x: -x[1])[:3]
+    G['tst'] = (key, time.time(), d); return d
+
+
+WHY = (('秒沒有新畫面', '等太久都沒有畫面（硬碟太忙或被限速）'), ('卡住', '卡住太久'), ('工人在做這支時關掉', 'AI 工人做到一半關掉'), ('模型算不動', '模型算不動（顯示卡出錯？）'),
+       ('moov atom', '影片沒錄完（檔案不完整）'), ('Invalid data', '檔案壞了（裡面不是影片）'), ('抽不到畫面', '抽不到畫面（檔案壞了、太短或不是影片）'),
+       ('UnidentifiedImage', '圖片打不開（壞了或不是圖片）'), ('cannot identify image', '圖片打不開（壞了或不是圖片）'), ('truncated', '圖片不完整'), ('DecompressionBomb', '圖片太大'),
+       ('Permission', '沒有權限讀'), ('MemoryError', '記憶體不夠'), ('No such file', '檔案不見了'))
+
+
+def _why(er):
+    """壞檔的原因講成白話（同一種的才能加在一起數）."""
+    s_ = str(er or '')
+    for k, v in WHY:
+        if k in s_: return v
+    import re
+    t = re.sub(r"0x[0-9a-fA-F]+|'[^']*'|\"[^\"]*\"|[A-Za-z]:\\\S+|/\S+|\[[^\]]*\]", '', s_)
+    return ' '.join(t.split())[:50] or '沒寫原因'
+
+
+def retry_bad(E):
+    """壞檔再試一次（以前因為硬碟太忙、被限速、顯示卡出錯被記成壞檔的可以救回來）；然後接著建索引."""
+    r = worker(E).call('retry_bad', timeout=120)
+    if not r.get('ok'): return r
+    G.pop('cdb', None); G.pop('tst', None)
+    if r.get('n'): j = job_get(E); job_start(E, j.get('only') or None, j.get('model') or None)
+    return {'ok': True, 'n': r.get('n', 0), 'message': f"{r.get('n', 0):,} 個壞檔改回待做，開始再試一次" if r.get('n') else '沒有壞檔'}
+
+
+def diag(E, st):
+    """V0.8.96 白話說明：現在在做什麼、待做的為什麼沒在做。回 {state, head, lines:[[種類, 字]]}（種類 ok／warn／info）."""
+    j = st.get('job') or {}; ev = (st.get('ev') or {}).get('job') or {}; n = st.get('n') or {}; L = []
+    t = G.get('jt'); alive = bool(t and t.is_alive()); ph = (ev.get('phase') if alive else '') or j.get('phase') or ''
+    tin = n.get('in_p', 0) + n.get('in_v', 0); tout = n.get('out_p', 0) + n.get('out_v', 0); toff = n.get('off_p', 0) + n.get('off_v', 0)
+    yl = G.get('paused') or G.get('yld') or ''; cap = ff_cap()
+    if not st.get('model'): state, head = 'nomodel', '⚠ 還沒有可以用的模型 → 在下面「⚙ AI 元件和模型」下載一個，才能建索引'
+    elif j.get('on') and alive:
+        if ev.get('state') == 'retry':
+            state, head = 'retry', f"⚠ 剛剛出錯，{_dur((ev.get('until') or 0) - time.time())}後自己再試（第 {int(ev.get('tries') or 1)} 次）：{ev.get('why') or ''}"
+        elif yl and ph in ('photos', 'videos'):
+            w = time.time() - (G.get('yld_t0') or time.time())
+            state, head = 'yield', f'⏸ 先等一下：{yl}' + (f'。已經等 {_dur(w)}，最多等 15 分鐘就換大腦做' if G.get('yld') else '')
+        else: state, head = 'run', '🟢 正在' + {'scan': '看有哪些檔案', 'photos': '做照片', 'videos': '做影片'}.get(ph, '做')
+    elif j.get('on'): state, head = 'boot', '⏳ 準備接著做（最慢 3 分鐘內自己開始）'
+    elif tin > 0:
+        by = ''
+        if j.get('stop_t') and j.get('phase') != 'done': by = f"（{time.strftime('%m/%d %H:%M', time.localtime(j['stop_t']))} {j.get('stop_by') or '按了停'}）"
+        state, head = 'idle', f'⏹ 現在沒在做{by}，還有 {tin:,} 個沒做 → 按「▶ 建索引」會接著做（做好的不會重做）'
+    elif n.get('files'): state, head = ('done', '✔ 勾的資料夾都做完了') if not toff else ('idle', '⏹ 現在沒在做')
+    else: state, head = 'empty', '還沒建過索引：先選資料夾，再按「▶ 建索引」'
+    dev = str(ev.get('dev') or '')
+    if state == 'run' and ph in ('photos', 'videos') and dev: L.append(['warn' if dev.startswith('CPU（') else 'info', ('⚠ ' if dev.startswith('CPU（') else '') + '現在用 ' + dev + '在算'])
+    if cap is not None and cap < 60 and state in ('run', 'yield', 'retry') and ph == 'videos':
+        mf = False
+        try: mf = float(getattr(sys, '_vs_mf', {}).get('until') or 0) > time.time()
+        except Exception: pass
+        L.append(['warn', f"🐢 這台的 FFmpeg 現在被壓到 {cap:g}%（{'🛟 主程式優先：畫面或手機剛剛卡了一下' if mf else '🤝 讓路／🌡 控溫'}）→ 影片會做得很慢，這是正常的，不會被當成壞檔"])
+    if toff: L.append(['warn', f"🔌 找不到 {'、'.join(n.get('off') or [])}（硬碟沒接上？）→ 裡面 {toff:,} 個先跳過；" + ('接上之後會自己接著做' if j.get('on') else '接上再按「建索引」')])
+    if tout: L.append(['info', f'📂 待做裡有 {tout:,} 個不在現在勾的資料夾（或種類）裡 → 這些不會做；要做就把那個資料夾勾回來'])
+    if n.get('retry') and state != 'idle': L.append(['info', f"🔁 {n['retry']:,} 個剛剛失敗過一次，這一輪最後會再試一次"])
+    if n.get('bad'):
+        er = '；'.join(f'{a_}（{b_:,}）' for a_, b_ in (n.get('errs') or []))
+        L.append(['warn', f"⚠ 壞檔 {n['bad']:,} 個（照片 {n.get('bad_p', 0):,}、影片 {n.get('bad_v', 0):,}）" + (f'：{er}' if er else '')])
+    return {'state': state, 'head': head, 'lines': L, 'cap': cap}
+
+
 def status(E):
-    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['model'] = job_get(E).get('model') or model_name(E)
-    w = G.get('w')
-    if w and w.alive():                                                          # 工人開著：拿最新的數字（很快；開程式後還沒開工人就用上次的）
-        i = w.call('info', timeout=5)
-        if i.get('ok'): w.info = i; st['info'] = i
+    """V0.8.96 不再每次都去問工人（工人在忙時這裡會卡好幾秒，還會害「🛟 主程式優先」以為程式卡住、把 FFmpeg 壓到 5%）：數字直接唯讀看資料庫."""
+    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['model'] = st['job'].get('model') or model_name(E)
+    n = todo_stat(E)
+    if n is not None:
+        st['n'] = n; st['info'] = dict(st.get('info') or {}, **{k: n[k] for k in ('files', 'done', 'todo', 'bad', 'gone', 'photos', 'videos')})
+    try: st['diag'] = diag(E, st)
+    except Exception as ex: st['diag'] = {'state': '', 'head': '', 'lines': [], 'err': str(ex)[:120]}
+    if st['job'].get('on'):
+        t = G.get('jt')
+        if not (t and t.is_alive()): boot(E)                                     # 有人在看、工作該跑卻沒在跑：馬上接著做（不用等 3 分鐘）
     return st
 
 
@@ -627,17 +913,18 @@ def reap(E, force=False):
     """找出所有 vs_b2_worker.py／vs_ai_worker.py 的 Python，不是現在在用的就關掉。10 分鐘最多查一次（用 PowerShell 查，大約 1 秒）."""
     if os.name != 'nt' or (not force and time.time() - G.get('reap_t', 0) < 600): return 0
     G['reap_t'] = time.time(); keep = set()
-    try:
-        w = G.get('w')
-        if w and w.alive(): keep.add(w.p.pid)
-        import vs_ai; w1 = vs_ai._G(E).get('w')
-        if w1 is not None and getattr(w1, 'p', None) is not None and w1.p.poll() is None: keep.add(w1.p.pid)
-    except Exception: pass
     ps = "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | Where-Object { $_.CommandLine -match 'vs_b2_worker\\.py|vs_ai_worker\\.py' } | ForEach-Object { \"$($_.ProcessId) $([int]($_.WorkingSetSize/1MB))\" }"
     try:
         r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps], capture_output=True, timeout=40, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
         L = [x.split() for x in r.stdout.decode('utf-8', 'ignore').splitlines() if x.strip()]
     except Exception: return 0
+    try:                                                                         # V0.8.96 列完才看「現在在用的是誰」（以前先記、再花 1～40 秒列，中間剛開的新工人會被當成沒人要的關掉）
+        with _SLOCK:
+            w = G.get('w')
+            if w is not None and w.p is not None and w.p.poll() is None: keep.add(w.p.pid)
+        import vs_ai; w1 = vs_ai._G(E).get('w')
+        if w1 is not None and getattr(w1, 'p', None) is not None and w1.p.poll() is None: keep.add(w1.p.pid)
+    except Exception: pass
     n = mb = 0; km = 0
     for it in L:
         try: pid = int(it[0]); m = int(it[1]) if len(it) > 1 else 0

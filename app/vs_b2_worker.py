@@ -10,10 +10,20 @@ import sys, os, io, json, time, threading, sqlite3, traceback, argparse
 NOWIN = 0x08000000 if os.name == "nt" else 0; LOWPRI = 0x00004000 if os.name == "nt" else 0   # 不開黑窗、低優先（讓主程式順）
 from concurrent.futures import ThreadPoolExecutor
 
-API = 1                                                                          # 主程式看這個決定要不要換新工人
+API = 2                                                                          # 主程式看這個決定要不要換新工人（2＝V0.8.96：事件有 end、待做分開算）
 SCHEMA = 1
+try: DOGV = max(5.0, float(os.environ.get('VS_B2_DOG') or 180))                   # 抽畫面等多久沒有新畫面算卡住（秒；測試時可以用環境變數調短）
+except ValueError: DOGV = 180.0
 A = None; np = None; Image = None
 _OUT = threading.Lock()
+
+
+class SysErr(Exception):
+    """V0.8.96 不是某一個檔案的錯（模型算不動、硬碟不見了、ffmpeg 開不了）：這一段先停、主程式等一下再試；檔案不記成壞檔."""
+
+
+class EmbedErr(Exception):
+    """畫面都抽出來了，可是模型算不動."""
 
 
 def out(o):
@@ -85,6 +95,7 @@ class Worker:
         self.db = DB(os.path.join(data, 'brain2.sqlite3'))
         self.models = None                                                       # 第 3 步才用：向 1.0 借模型
         self.paused = ''
+        self.cap = None                                                          # V0.8.96 主程式說：這邊的 FFmpeg 現在被壓到幾 %（讓路／主程式優先／控溫）；None＝沒被壓
 
     def handle(self, r):
         i = r.get('id'); op = r.get('op')
@@ -114,10 +125,26 @@ class Worker:
     def op_info(self, r):
         S = dict(self.db.q('SELECT state, COUNT(*) FROM files GROUP BY state'))
         K = dict(self.db.q('SELECT kind, COUNT(*) FROM files GROUP BY kind'))
-        return {'api': API, 'schema': SCHEMA, 'files': sum(S.values()), 'done': S.get(1, 0), 'todo': S.get(0, 0), 'bad': S.get(-1, 0),
-                'photos': K.get('p', 0), 'videos': K.get('v', 0), 'frames': self.db.q('SELECT COUNT(*) FROM frames')[0][0], 'np': np is not None}
+        o = {'api': API, 'schema': SCHEMA, 'files': sum(S.values()), 'done': S.get(1, 0), 'todo': S.get(0, 0), 'bad': S.get(-1, 0), 'gone': S.get(2, 0),
+             'photos': K.get('p', 0), 'videos': K.get('v', 0), 'frames': self.db.q('SELECT COUNT(*) FROM frames')[0][0], 'np': np is not None}
+        return o
+
+    def op_retry_bad(self, r):
+        """V0.8.96 壞檔再試一次（以前因為硬碟太忙、顯示卡出錯被記成壞檔的，可以救回來）."""
+        n = self.db.q('SELECT COUNT(*) FROM files WHERE state=-1')[0][0]
+        self.db.x("UPDATE files SET state=0, tries=0, err='' WHERE state=-1"); self.db.commit()
+        return {'n': n}
 
     def op_pause(self, r): self.paused = str(r.get('why') or ''); return {}
+
+    def op_cap(self, r):
+        """V0.8.96 主程式告訴工人：FFmpeg 現在被壓到幾 %（None＝沒有）。被壓的時候抽畫面本來就慢，等久一點、不要當成壞檔."""
+        v = r.get('cap'); self.cap = float(v) if v is not None else None; return {}
+
+    def dogx(self):
+        """等畫面的時間要放寬幾倍（被壓到 5% → 20 倍；最多 30 倍）."""
+        c = self.cap
+        return 1.0 if not c or c >= 100 else max(1.0, min(30.0, 100.0 / max(1.0, c)))
 
     # ---------------------------------------------------------- 第 2 步：掃描
     def op_scan(self, r):
@@ -128,19 +155,23 @@ class Worker:
         self.sc.start(); return {'started': True}
 
     def scan_all(self, roots, pext, vext, skip):
-        st = {'ev': 'scan', 'run': True, 'seen': 0, 'new': 0, 'chg': 0, 'gone': 0, 'root': '', 'msg': '開始看有哪些檔案'}; out(st)
+        st = {'ev': 'scan', 'run': True, 'seen': 0, 'new': 0, 'chg': 0, 'gone': 0, 'back': 0, 'root': '', 'msg': '開始看有哪些檔案', 'end': '', 'off': []}; out(st)
+        end = 'done'
         try:
             for R in roots:
                 if getattr(self, 'stop_scan', False): break
                 p = os.path.normpath(str(R.get('path') or ''))
                 if p and os.path.isfile(p):                                     # V0.8.85 也可以只選單一個檔案
                     st['root'] = p; self.scan_file(p, bool(R.get('photo')), bool(R.get('video')), tuple(x.lower() for x in pext), tuple(x.lower() for x in vext), st); continue
-                if not p or not os.path.isdir(p): continue
+                if not p or not os.path.isdir(p):
+                    if p: st['off'].append(p); log(f'掃描：找不到 {p}（硬碟沒接上？）這次先跳過，裡面的資料不動')
+                    continue
                 st['root'] = p; self.scan_root(p, bool(R.get('photo')), bool(R.get('video')), tuple(x.lower() for x in pext), tuple(x.lower() for x in vext), {x.lower() for x in skip}, st)
-            st.update(run=False, msg=f"看完了：{st['seen']:,} 個檔案（新的 {st['new']:,}、改過 {st['chg']:,}、不見了 {st['gone']:,}）")
+            if getattr(self, 'stop_scan', False): end = 'stopped'
+            st.update(run=False, end=end, msg=f"看完了：{st['seen']:,} 個檔案（新的 {st['new']:,}、改過 {st['chg']:,}、不見了 {st['gone']:,}" + (f"、找回來 {st['back']:,}" if st['back'] else '') + '）' + (f"；找不到 {len(st['off'])} 個資料夾（硬碟沒接上？）" if st['off'] else ''))
         except Exception as ex:
-            log(traceback.format_exc()); st.update(run=False, msg=f'掃描出錯：{ex}'[:200])
-        self.stop_scan = False; out(st)
+            log(traceback.format_exc()); st.update(run=False, end='error', why=f'{type(ex).__name__}: {ex}'[:200], msg=f'掃描出錯：{ex}'[:200])
+        self.stop_scan = False; st['off'] = st['off'][:5]; out(st)
 
     def scan_file(self, fp, photo, video, pext, vext, st):
         """V0.8.85 單一個檔案：新的→待做、改過→重做."""
@@ -148,33 +179,43 @@ class Worker:
         if not k or (k == 'p' and not photo) or (k == 'v' and not video): return
         try: s_ = os.stat(fp)
         except OSError: return
-        st['seen'] += 1; o = self.db.q('SELECT id, size, mtime, state FROM files WHERE path=?', (fp,))
+        st['seen'] += 1; o = self.db.q('SELECT id, size, mtime, state, nf FROM files WHERE path=?', (fp,))
         if not o: self.db.x('INSERT OR IGNORE INTO files(path, folder, kind, size, mtime, state, t) VALUES(?,?,?,?,?,0,?)', (fp, os.path.dirname(fp), k, s_.st_size, s_.st_mtime, time.time())); st['new'] += 1
         else:
-            i, sz, mt, sv = o[0]
-            if sz != s_.st_size or abs((mt or 0) - s_.st_mtime) > 2 or sv == 2:
+            i, sz, mt, sv, nf = o[0]; same = sz == s_.st_size and abs((mt or 0) - s_.st_mtime) <= 2
+            if sv == 2 and same:                                                 # V0.8.96 之前「不見了」又出現、而且沒變：接回來（做好的不用重做）
+                self.db.x('UPDATE files SET state=? WHERE id=?', (1 if (nf or 0) > 0 else 0, i)); self.db.full += 1; st['back'] += 1
+            elif not same or sv == 2:
                 if sv == 1: self.db.full += 1
                 self.db.x("UPDATE files SET size=?, mtime=?, state=0, tries=0, err='', nf=0 WHERE id=?", (s_.st_size, s_.st_mtime, i)); self.db.x('DELETE FROM frames WHERE file_id=?', (i,)); self.db.x('DELETE FROM thumbs WHERE file_id=?', (i,)); st['chg'] += 1
         self.db.commit()
 
     def scan_root(self, root, photo, video, pext, vext, skip, st):
-        """一個資料夾（含子資料夾）：新的→待做、大小或時間變了→重做、不見了→標不見。只動有勾的種類；每 2000 筆存一次."""
+        """一個資料夾（含子資料夾）：新的→待做、大小或時間變了→重做、不見了→標不見。只動有勾的種類；每 2000 筆存一次.
+        V0.8.96：硬碟忙／斷線時 os.walk 會漏看 → 以前會把一大堆「好了」的標成不見、下次又整個重做。
+        現在：讀不到的資料夾裡面的不標；要標之前再確認一次檔案真的不在；之前不見、現在回來而且沒變的直接接回來."""
         kinds = ({'p'} if photo else set()) | ({'v'} if video else set())
         if not kinds: return
         sep = os.sep; lo, hi = root.rstrip(sep) + sep, root.rstrip(sep) + chr(ord(sep) + 1)
-        old = {p_: (i, sz, mt, s_) for i, p_, sz, mt, s_ in self.db.q('SELECT id, path, size, mtime, state FROM files WHERE path >= ? AND path < ? AND kind IN (%s)' % ','.join('?' * len(kinds)), (lo, hi, *kinds))}
-        seen = set(); ins = []; upd = []; t_ = time.time(); last = 0
+        old = {p_: (i, sz, mt, s_, nf) for i, p_, sz, mt, s_, nf in self.db.q('SELECT id, path, size, mtime, state, nf FROM files WHERE path >= ? AND path < ? AND kind IN (%s)' % ','.join('?' * len(kinds)), (lo, hi, *kinds))}
+        seen = set(); ins = []; upd = []; back = []; errd = []; t_ = time.time(); last = 0
 
         def flush():
-            nonlocal ins, upd
+            nonlocal ins, upd, back
             if ins: self.db.many('INSERT OR IGNORE INTO files(path, folder, kind, size, mtime, state, t) VALUES(?,?,?,?,?,0,?)', ins)
-            if upd: self.db.full += 1
+            if upd or back: self.db.full += 1
             for fid, sz, mt in upd:
                 self.db.x('UPDATE files SET size=?, mtime=?, state=0, tries=0, err=\'\', nf=0 WHERE id=?', (sz, mt, fid))
                 self.db.x('DELETE FROM frames WHERE file_id=?', (fid,)); self.db.x('DELETE FROM thumbs WHERE file_id=?', (fid,))
-            self.db.commit(); ins = []; upd = []
+            for fid, sv in back: self.db.x('UPDATE files SET state=? WHERE id=?', (sv, fid))
+            self.db.commit(); ins = []; upd = []; back = []
 
-        for d, ds, fs in os.walk(root):
+        def onerr(ex):                                                           # 這個資料夾讀不到（硬碟忙、沒權限）：記下來，裡面的檔案不要標「不見了」
+            f = str(getattr(ex, 'filename', '') or '')
+            if f: errd.append(os.path.normcase(f).rstrip(sep) + sep)
+            log(f'掃描：讀不到 {f}（{type(ex).__name__}）')
+
+        for d, ds, fs in os.walk(root, onerror=onerr):
             if getattr(self, 'stop_scan', False): break
             ds[:] = sorted(x for x in ds if not x.startswith(('.', '$')) and x.lower() not in skip)
             for n in fs:
@@ -187,17 +228,28 @@ class Worker:
                 seen.add(fp); st['seen'] += 1
                 o = old.get(fp)
                 if not o: ins.append((fp, d, k, s_.st_size, s_.st_mtime, t_)); st['new'] += 1
-                elif o[1] != s_.st_size or abs((o[2] or 0) - s_.st_mtime) > 2 or o[3] == 2:
-                    upd.append((o[0], s_.st_size, s_.st_mtime)); st['chg'] += 1
-                if len(ins) + len(upd) >= 2000: flush()
+                else:
+                    same = o[1] == s_.st_size and abs((o[2] or 0) - s_.st_mtime) <= 2
+                    if o[3] == 2 and same: back.append((o[0], 1 if (o[4] or 0) > 0 else 0)); st['back'] += 1
+                    elif not same or o[3] == 2: upd.append((o[0], s_.st_size, s_.st_mtime)); st['chg'] += 1
+                if len(ins) + len(upd) + len(back) >= 2000: flush()
             if time.time() - last > 1: last = time.time(); st['msg'] = f"看有哪些檔案：{st['seen']:,}（{d[-60:]}）"; out(st)
         flush()
-        if not getattr(self, 'stop_scan', False):                                 # 掃完整個資料夾才標「不見了」（中途停的不標）
-            gone = [o[0] for p_, o in old.items() if p_ not in seen and o[3] != 2]
-            for i in range(0, len(gone), 500):
-                g = gone[i:i + 500]; self.db.x('UPDATE files SET state=2 WHERE id IN (%s)' % ','.join('?' * len(g)), g)
-            if gone: self.db.full += 1
-            self.db.commit(); st['gone'] += len(gone)
+        if getattr(self, 'stop_scan', False): return                             # 掃完整個資料夾才標「不見了」（中途停的不標）
+        if not os.path.isdir(root): log(f'掃描：{root} 掃到一半不見了（硬碟斷線？）→ 不標「不見了」'); st['off'].append(root); return
+        cand = [(o[0], p_) for p_, o in old.items() if p_ not in seen and o[3] != 2 and not any(os.path.normcase(p_).startswith(e) for e in errd)]
+        gone = []; last = time.time()
+        for k_, (fid, p_) in enumerate(cand):                                    # 再確認一次：真的不在了才標
+            if getattr(self, 'stop_scan', False): return
+            try:
+                if not os.path.exists(p_): gone.append(fid)
+            except OSError: pass
+            if time.time() - last > 1: last = time.time(); st['msg'] = f"確認不見了的檔案：{k_ + 1:,}／{len(cand):,}"; out(st)
+        if len(gone) > 200 and not os.path.isdir(root): log(f'掃描：{root} 確認到一半不見了 → 不標'); st['off'].append(root); return
+        for i in range(0, len(gone), 500):
+            g = gone[i:i + 500]; self.db.x('UPDATE files SET state=2 WHERE id IN (%s)' % ','.join('?' * len(g)), g)
+        if gone: self.db.full += 1
+        self.db.commit(); st['gone'] += len(gone)
 
     def op_scan_stop(self, r): self.stop_scan = True; return {}
 
@@ -216,18 +268,25 @@ class Worker:
         if dur / st > 2000: st = dur / 2000.0
         return st
 
-    def vframes(self, fp, ff, ffprobe, stop=None, dog=60, still=3.0, still_gap=15.0):
-        """一支影片 → [(秒數, JPEG bytes)]。看門狗 dog 秒沒新畫面就殺掉、丟出 TimeoutError；完全抽不到畫面丟出 ValueError."""
+    def vframes(self, fp, ff, ffprobe, stop=None, dog=None, still=3.0, still_gap=15.0):
+        """一支影片 → [(秒數, JPEG bytes)]。看門狗 dog 秒沒新畫面就殺掉、丟出 TimeoutError；完全抽不到畫面丟出 ValueError.
+        V0.8.96：dog 60 → 180 秒（硬碟很忙時 60 秒不夠）；FFmpeg 被限速時再照比例放寬；讓路（暫停）中不算；ffmpeg 開不起來＝SysErr（不是檔案的錯）."""
         import subprocess
-        dur = self.vdur(fp, ffprobe); stp = self.vstep(dur or 600)
+        if not os.path.exists(fp): raise FileNotFoundError(fp)
+        dog = float(dog or DOGV); dur = self.vdur(fp, ffprobe); stp = self.vstep(dur or 600)
         cmd = [ff, '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', fp, '-an', '-sn', '-vf', f'fps=1/{stp:.3f},scale=384:-2', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '5', '-']
-        P = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN | LOWPRI)
+        try: P = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN | LOWPRI)
+        except OSError as ex: raise SysErr(f'ffmpeg 開不起來：{ex}'[:200])
         box = {'t': time.time(), 'kill': ''}
 
         def watch():
             while P.poll() is None:
+                x = self.dogx()
                 if stop and stop(): box['kill'] = 'stop'
-                elif time.time() - box['t'] > dog: box['kill'] = 'dog'
+                elif self.paused: box['t'] = time.time()                         # 讓路中：不算卡住
+                else:
+                    if x > 1: box['t'] = min(time.time(), box['t'] + 0.5 * (1 - 1 / x)); self.beat('被限速，等畫面')   # 被限速的時間只算一小部分（壓到 5% → 算 1／20）
+                    if time.time() - box['t'] > dog: box['kill'] = 'dog'
                 if box['kill']:
                     try: P.kill()
                     except Exception: pass
@@ -237,8 +296,9 @@ class Worker:
         err = []
         threading.Thread(target=lambda: err.append(P.stderr.read()[-600:]), daemon=True).start()
         out_ = []; buf = b''; k = 0; prev = None; prev_t = -1e9
+        rd = getattr(P.stdout, 'read1', None) or P.stdout.read                    # V0.8.96 read(65536) 會等到滿 64 KB 才回來 → 大影片解得慢時，明明有在出畫面卻被當成「沒有新畫面」殺掉；read1＝有多少先拿多少
         while True:
-            ch = P.stdout.read(65536)
+            ch = rd(65536)
             if not ch: break
             buf += ch
             while True:                                                          # JPEG：FFD8 開頭、FFD9 結尾（mjpeg 不會在中間出現 FFD9）
@@ -252,7 +312,7 @@ class Worker:
                 if prev is not None and sig is not None and ts - prev_t < still_gap and self.diff(sig, prev) < still: continue   # 幾乎沒變、又離上一張很近：跳過
                 out_.append((ts, jpg)); prev = sig; prev_t = ts
         P.wait()
-        if box['kill'] == 'dog': raise TimeoutError(f'{dog} 秒沒有新畫面')
+        if box['kill'] == 'dog': raise TimeoutError(f'{int(dog)} 秒沒有新畫面')
         if box['kill'] == 'stop': raise InterruptedError('停了')
         if not out_: raise ValueError(('抽不到畫面：' + (err[0].decode('utf-8', 'replace').strip() if err else ''))[:200])
         return out_, dur, stp
@@ -270,7 +330,7 @@ class Worker:
     def op_vtest(self, r):
         """測試用：抽一支影片的畫面，只回報張數（不寫庫）."""
         try:
-            F, dur, stp = self.vframes(r['path'], r['ff'], r['ffprobe'], dog=int(r.get('dog') or 60))
+            F, dur, stp = self.vframes(r['path'], r['ff'], r['ffprobe'], dog=int(r.get('dog') or 0) or None)
             return {'n': len(F), 'dur': dur, 'step': stp, 'ts': [f[0] for f in F[:50]]}
         except Exception as ex: return {'ok': False, 'message': f'{type(ex).__name__}: {ex}'[:300]}
 
@@ -280,19 +340,99 @@ class Worker:
         if np is None: return {'ok': False, 'message': '這台沒有 numpy／PIL'}
         if getattr(self, 'vd', None) and self.vd.is_alive(): return {'ok': False, 'message': '影片已經在做了'}
         self.stop_vd = False
-        self.vd = threading.Thread(target=self.videos_run, args=(str(r.get('mdata') or ''), str(r.get('model') or ''), r.get('roots') or [], str(r.get('ff') or 'ffmpeg'), str(r.get('ffprobe') or 'ffprobe'), int(r.get('batch') or 32)), name='B2Videos', daemon=True)
+        self.vd = threading.Thread(target=self.videos_run, args=(str(r.get('mdata') or ''), str(r.get('model') or ''), r.get('roots') or [], str(r.get('ff') or 'ffmpeg'), str(r.get('ffprobe') or 'ffprobe'), int(r.get('batch') or 32), bool(r.get('strict'))), name='B2Videos', daemon=True)
         self.vd.start(); return {'started': True}
 
     def op_videos_stop(self, r): self.stop_vd = True; return {}
 
-    def todo(self, kind, roots, lim, order='folder, path'):
-        w = "kind=? AND state=0"; a = [kind]
-        if roots:
-            sep = os.sep; c = []
-            for p in roots:
-                p = os.path.normpath(p).rstrip(sep); c.append('(path = ? OR (path >= ? AND path < ?))'); a += [p, p + sep, p + chr(ord(sep) + 1)]   # V0.8.85 單一檔案也算
-            w += ' AND (' + ' OR '.join(c) + ')'
-        return self.db.q(f'SELECT id, path, tries FROM files WHERE {w} ORDER BY {order} LIMIT ?', (*a, lim))
+    @staticmethod
+    def rng_sql(roots):
+        """資料夾（或單一檔案）清單 → (SQL 條件, 參數)。一次不要超過 100 個（SQLite 一句話不能太長）."""
+        sep = os.sep; c = []; a = []
+        for p in roots:
+            p = os.path.normpath(p).rstrip(sep); c.append('(path = ? OR (path >= ? AND path < ?))'); a += [p, p + sep, p + chr(ord(sep) + 1)]
+        return '(' + ' OR '.join(c) + ')', a
+
+    def todo(self, kind, roots, lim, order='folder, path', before=None, retry=False):
+        """待做清單。roots＝None：全部；roots＝[…]：只要這些資料夾裡的。
+        before＝這一輪開始的時間：這一輪已經失敗過的先不拿（V0.8.96：以前失敗的一直佔著最前面 50 個位子，佔滿就以為做完了）。
+        retry＝True：只拿失敗過一次的（每一輪最後再試一次，還是不行才記成壞檔）."""
+        w = 'kind=? AND state=0'; a0 = [kind]
+        if retry: w += ' AND tries>0'
+        elif before is not None: w += ' AND (tries=0 OR t<?)'; a0.append(before)
+        cols = 'id, path, tries, size, folder'
+        if roots is None: return self.db.q(f'SELECT {cols} FROM files WHERE {w} ORDER BY {order} LIMIT ?', (*a0, lim))
+        R = []
+        for i in range(0, len(roots), 100):
+            ws, arg = self.rng_sql(roots[i:i + 100])
+            R += self.db.q(f'SELECT {cols} FROM files WHERE {w} AND {ws} ORDER BY {order} LIMIT ?', (*a0, *arg, lim))
+        if len(roots) > 100:
+            key = (lambda x: (x[3], x[1])) if order.startswith('size') else (lambda x: (x[4], x[1]))
+            seen = set(); R = [x for x in sorted(R, key=key) if not (x[0] in seen or seen.add(x[0]))][:lim]
+        return R
+
+    @staticmethod
+    def live_roots(roots):
+        """(還在的, 不見的)：硬碟沒接上的資料夾先不做（不會把裡面的檔案記成壞檔）."""
+        live = []; off = []
+        for p in roots or []:
+            try: ok = os.path.exists(p)
+            except OSError: ok = False
+            (live if ok else off).append(p)
+        return live, off
+
+    @staticmethod
+    def root_of(fp, roots):
+        f = os.path.normcase(fp)
+        for r in roots or []:
+            n = os.path.normcase(os.path.normpath(r)).rstrip(os.sep)
+            if f == n or f.startswith(n + os.sep): return r
+        return ''
+
+    def file_gone(self, fid, fp, roots):
+        """要做的時候檔案開不到：整個資料夾／硬碟不見 → SysErr（資料不動、等一下再試）；只有這個檔不見 → 標「不見了」."""
+        r = self.root_of(fp, roots); drv = os.path.splitdrive(fp)[0]; base = r or ((drv + os.sep) if drv else os.path.dirname(fp))
+        try: ok = bool(base) and os.path.exists(base)
+        except OSError: ok = False
+        if not ok: raise SysErr(f'找不到 {base or fp}（硬碟沒接上？）')
+        self.db.x('UPDATE files SET state=2, t=? WHERE id=? AND state=0', (time.time(), fid)); self.db.commit()
+
+    def want_gpu(self):
+        if getattr(A, 'cpu', False): return False
+        if not hasattr(self, '_wg'):
+            try:
+                import onnxruntime as ort; self._wg = any(p in ort.get_available_providers() for p in ('DmlExecutionProvider', 'CUDAExecutionProvider'))
+            except Exception: self._wg = False
+        return self._wg
+
+    def dev_of(self, M):
+        """模型現在用什麼在算。顯示卡出過錯會自己退到 CPU（很慢）→ 畫面要寫出來."""
+        v = getattr(M, 'vis', None); pv = str(getattr(M, 'provider', '') or '')
+        if v is None: return pv
+        on_cpu = getattr(v, 'gpu', True) is False
+        if on_cpu and self.want_gpu(): return 'CPU（顯示卡算不動，先用 CPU，會很慢；每 10 分鐘再試一次顯示卡）'
+        return 'CPU' if on_cpu else pv
+
+    def gpu_back(self, mdata, name, M):
+        """V0.8.96 顯示卡出過錯、退到 CPU 了：每 10 分鐘重新載入一次模型，看顯示卡能不能用了（以前要重開程式才會回到顯示卡）."""
+        v = getattr(M, 'vis', None)
+        if v is None or getattr(v, 'gpu', True) is not False or not self.want_gpu(): self._gl = 0; return M
+        now = time.time()
+        if not getattr(self, '_gl', 0): self._gl = now; log('顯示卡算不動，先用 CPU；10 分鐘後再試顯示卡'); return M
+        if now - self._gl < 600: return M
+        self._gl = 0; log('重新載入模型（再試一次顯示卡）')
+        try:
+            with self.models.lock: self.models.m.pop(name, None)
+            return self.model(mdata, name)
+        except Exception as ex: log(f'重新載入失敗：{ex}'); return M
+
+    def embed(self, M, ims):
+        """算一批畫面；出錯先等 2 秒再試一次（顯示卡偶爾會失手），還是不行丟 EmbedErr."""
+        try: return M.embed_images(ims)
+        except Exception as ex:
+            log(f'算畫面出錯（{type(ex).__name__}: {str(ex)[:160]}）→ 2 秒後再試一次'); time.sleep(2)
+            try: return M.embed_images(ims)
+            except Exception as ex2: raise EmbedErr(f'模型算不動：{type(ex2).__name__}: {ex2}'[:200])
 
     def one_video(self, fid, fp, M, ff, ffprobe, B, pre=None):
         """一支影片：抽畫面（pre＝已經在背景抽好的）→ 分批 embed → 一次寫入。回傳 (畫面數, 影片秒數)."""
@@ -302,7 +442,7 @@ class Worker:
             if self.stop_vd: raise InterruptedError('停了')
             while self.paused and not self.stop_vd: time.sleep(1)
             chunk = [Image.open(io.BytesIO(j)).convert('RGB') for _, j in F[i:i + B]]
-            E_.extend(np.asarray(M.embed_images(chunk), dtype=np.float16))
+            E_.extend(np.asarray(self.embed(M, chunk), dtype=np.float16))
             self.beat('算畫面')
         cov = F[len(F) // 2][1]; now = time.time()
 
@@ -312,6 +452,24 @@ class Worker:
             c.execute('INSERT OR REPLACE INTO thumbs(file_id, jpg) VALUES(?,?)', (fid, cov))
             c.execute("UPDATE files SET state=1, dur=?, nf=?, err='', t=? WHERE id=?", (dur, len(F), now, fid))
         self.db.tx(wr); return len(F), float(dur or 0)
+
+    def fail(self, fid, er):
+        """這個檔案失敗一次：試過次數＋1；第 2 次才記成壞檔。回傳失敗前的 (tries, err)（連續失敗要還原時用）."""
+        o = self.db.q('SELECT tries, err FROM files WHERE id=?', (fid,)); o = o[0] if o else (0, '')
+        self.db.x("UPDATE files SET tries=tries+1, err=?, state=CASE WHEN tries+1>=2 THEN -1 ELSE 0 END, t=? WHERE id=? AND state=0", (str(er)[:200], time.time(), fid)); self.db.commit()
+        return o
+
+    def unfail(self, L):
+        """連續好幾支都失敗＝不是檔案的錯：把剛剛記的失敗還原（不算次數、不變壞檔）."""
+        for fid, tr, er in L: self.db.x('UPDATE files SET tries=?, err=?, state=0 WHERE id=? AND state IN (0,-1)', (tr, er or '', fid))
+        self.db.commit()
+
+    def left_n(self, kind, roots):
+        if roots is None: return self.db.q('SELECT COUNT(*) FROM files WHERE kind=? AND state=0', (kind,))[0][0]
+        n = 0
+        for i in range(0, len(roots), 100):
+            w, a = self.rng_sql(roots[i:i + 100]); n += self.db.q(f'SELECT COUNT(*) FROM files WHERE kind=? AND state=0 AND {w}', (kind, *a))[0][0]
+        return n
 
     def veta(self, st):
         """V0.8.86 影片總長和預計時間（估的，越做越準）：還沒做的片長＝還沒做的檔案大小 ×（做好的片「每 MB 幾秒」）；預計＝還沒做的片長 ÷ 倍速."""
@@ -323,42 +481,71 @@ class Worker:
             x = float(st.get('x') or 0); st['eta'] = int(st['rem_sec'] / x) if x > 0 else 0
         except Exception: pass
 
-    def videos_run(self, mdata, name, roots, ff, ffprobe, B):
-        """V0.8.80 抽畫面和算畫面同時進行：這支在算的時候，下一支（最多 PAR 支）已經在背景用 ffmpeg 抽."""
-        st = {'ev': 'videos', 'run': True, 'done': 0, 'bad': 0, 'left': 0, 'frames': 0, 'cur': '', 'msg': '準備模型', 'x': 0}; out(st)
+    def videos_run(self, mdata, name, roots, ff, ffprobe, B, strict=False):
+        """V0.8.80 抽畫面和算畫面同時進行：這支在算的時候，下一支（最多 PAR 支）已經在背景用 ffmpeg 抽。
+        V0.8.96 重寫「拿下一批」：以前失敗過一次的檔案一直排在最前面 50 個位子，佔滿之後就以為「影片做完了」、後面幾千支都不做。
+        現在：這一輪失敗過的先放旁邊、繼續做後面的；全部輪過一遍再回頭試一次，第 2 次還不行才記成壞檔。
+        連續 3 支都等不到畫面／模型都算不動＝不是檔案的錯（硬碟太忙、被限速、顯示卡出錯）→ 不記壞檔，這一段先停（end='error'），主程式等一下自己再試。
+        strict＝主程式已經試了好幾次都卡在同一個地方：這次不管，失敗就算檔案的（一定會往下做）."""
+        st = {'ev': 'videos', 'run': True, 'done': 0, 'bad': 0, 'left': 0, 'frames': 0, 'cur': '', 'msg': '準備模型', 'x': 0, 'end': '', 'dev': '', 'off': []}; out(st)
         PAR = max(1, min(3, (os.cpu_count() or 4) // 4)) if not getattr(self, 'vpar', 0) else self.vpar   # 4 核以下 1 支、8 核 2 支、12 核以上 3 支
-        ex_ = ThreadPoolExecutor(PAR + 1); vsec = 0.0
+        ex_ = ThreadPoolExecutor(PAR + 1); vsec = 0.0; end = 'done'; why = ''; R = roots or None
         try:
-            M = self.model(mdata, name); t0 = time.time(); skip = set()
-            self.veta(st); out(st)
+            live, off = self.live_roots(roots) if roots else (None, [])
+            st['off'] = off[:5]
+            if roots and not live: raise SysErr('要做的資料夾現在都找不到（硬碟沒接上？）：' + '、'.join(off[:3]))
+            R = live if roots else None
+            M = self.model(mdata, name); t0 = time.time(); run0 = time.time()
+            self.veta(st); st['dev'] = self.dev_of(M); st['left'] = self.left_n('v', R); out(st)
+            retry = False; tried = set(); seq = []; lt = time.time()               # seq：連續失敗的 [(fid, 原本 tries, 原本 err, 種類)]
             while not self.stop_vd:
-                L = [x for x in self.todo('v', roots, 50, 'size, path') if x[0] not in skip]
-                if not L: break
+                L = [x for x in self.todo('v', R, 50, 'size, path', before=None if retry else run0, retry=retry) if x[0] not in tried]
+                if not L:
+                    if retry: break
+                    retry = True; continue                                       # 新的都輪過了 → 這一輪失敗過一次的，回頭再試一次
                 fut = {}
                 def ahead(k):
                     for j in range(k, min(len(L), k + 1 + PAR)):
-                        fid_, fp_, _ = L[j]
+                        fid_, fp_ = L[j][0], L[j][1]
                         if fid_ not in fut: fut[fid_] = ex_.submit(self.vframes, fp_, ff, ffprobe, lambda: self.stop_vd)
-                for k, (fid, fp, tries) in enumerate(L):
+                for k, row in enumerate(L):
+                    fid, fp = row[0], row[1]
                     if self.stop_vd: break
                     while self.paused and not self.stop_vd: time.sleep(1)
+                    if retry: tried.add(fid)
+                    M = self.gpu_back(mdata, name, M); st['dev'] = self.dev_of(M)
                     ahead(k)
-                    st['cur'] = fp; st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='v' AND state=0")[0][0]
-                    st['msg'] = f"影片：做好 {st['done']:,}，還有 {st['left']:,}（現在：{os.path.basename(fp)[:60]}）"; out(st)
+                    if time.time() - lt > 60: lt = time.time(); st['left'] = self.left_n('v', R)
+                    st['cur'] = fp
+                    st['msg'] = f"影片：做好 {st['done']:,}，還有 {st['left']:,}" + ('（回頭再試上次失敗的）' if retry else '') + f"（現在：{os.path.basename(fp)[:60]}）"; out(st)
+                    kind = ''
                     try:
-                        n, du = self.one_video(fid, fp, M, ff, ffprobe, B, fut.pop(fid, None)); st['done'] += 1; st['frames'] += n; vsec += du
+                        n, du = self.one_video(fid, fp, M, ff, ffprobe, B, fut.pop(fid, None)); st['done'] += 1; st['frames'] += n; vsec += du; seq = []
                     except InterruptedError: break
+                    except SysErr: raise
+                    except FileNotFoundError:
+                        self.file_gone(fid, fp, R or [])                         # 整顆硬碟不見 → SysErr；只有這個檔不見 → 標「不見了」
                     except Exception as ex:
-                        er = f'{type(ex).__name__}: {ex}'[:200]; log(f'影片失敗 {fp}：{er}'); skip.add(fid)
-                        self.db.x("UPDATE files SET tries=tries+1, err=?, state=CASE WHEN tries+1>=2 THEN -1 ELSE 0 END, t=? WHERE id=?", (er, time.time(), fid)); self.db.commit()
-                        st['bad'] += 1
+                        if not os.path.exists(fp): self.file_gone(fid, fp, R or []); st['left'] = max(0, st['left'] - 1); continue
+                        er = f'{type(ex).__name__}: {ex}'[:200]; log(f'影片失敗 {fp}：{er}')
+                        kind = 'tmo' if isinstance(ex, TimeoutError) else 'emb' if isinstance(ex, EmbedErr) else 'file'
+                        o = self.fail(fid, er); st['bad'] += 1
+                        seq = (seq + [(fid, o[0], o[1], kind)]) if kind != 'file' else []
+                        if not strict and len(seq) >= 3 and len({x[3] for x in seq[-3:]}) == 1:
+                            self.unfail([x[:3] for x in seq[-3:]]); st['bad'] -= 3
+                            raise SysErr('連續 3 支影片都等不到畫面（硬碟太忙、或 FFmpeg 被限速？）' if kind == 'tmo' else '連續 3 支影片模型都算不動（顯示卡出錯？）：' + er[:80])
+                    st['left'] = max(0, st['left'] - 1)
                     el = max(1e-6, time.time() - t0); st['per_hour'] = int(st['done'] / el * 3600); st['x'] = round(vsec / el, 1)   # 倍速＝影片秒數／花的秒數
                     self.veta(st)
                 for f_ in fut.values(): f_.cancel()
-            st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='v' AND state=0")[0][0]
-            st.update(run=False, msg=('停了' if self.stop_vd else '影片做完了') + f"：做好 {st['done']:,}（{st['frames']:,} 張畫面），失敗 {st['bad']:,}" + (f"，平均 {st['x']}×" if st['x'] else ''))
+            if self.stop_vd: end = 'stopped'
+        except SysErr as ex: end = 'error'; why = str(ex)[:200]; log(f'影片先停：{why}')
         except Exception as ex:
-            log(traceback.format_exc()); st.update(run=False, msg=f'影片出錯：{type(ex).__name__}: {ex}'[:200])
+            log(traceback.format_exc()); end = 'error'; why = f'{type(ex).__name__}: {ex}'[:200]
+        try: st['left'] = self.left_n('v', R)
+        except Exception: pass
+        tail = f"做好 {st['done']:,}（{st['frames']:,} 張畫面），失敗 {st['bad']:,}" + (f"，平均 {st['x']}×" if st['x'] else '')
+        st.update(run=False, end=end, why=why, msg={'done': '影片做完了：', 'stopped': '停了：', 'error': f'影片出錯：{why}；'}[end] + tail)
         ex_.shutdown(wait=False, cancel_futures=True); out(st)
 
     # ---------------------------------------------------------- 第 7 步：搜尋
@@ -517,38 +704,49 @@ class Worker:
         if np is None: return {'ok': False, 'message': '這台沒有 numpy／PIL'}
         if getattr(self, 'ph', None) and self.ph.is_alive(): return {'ok': False, 'message': '照片已經在做了'}
         self.stop_ph = False
-        self.ph = threading.Thread(target=self.photos_run, args=(str(r.get('mdata') or ''), str(r.get('model') or ''), r.get('roots') or [], int(r.get('batch') or 32)), name='B2Photos', daemon=True)
+        self.ph = threading.Thread(target=self.photos_run, args=(str(r.get('mdata') or ''), str(r.get('model') or ''), r.get('roots') or [], int(r.get('batch') or 32), bool(r.get('strict'))), name='B2Photos', daemon=True)
         self.ph.start(); return {'started': True}
 
     def op_photos_stop(self, r): self.stop_ph = True; return {}
 
-    def photos_todo(self, roots, lim):
-        w = "kind='p' AND state=0"; a = []
-        if roots:
-            sep = os.sep; c = []
-            for p in roots:
-                p = os.path.normpath(p).rstrip(sep); c.append('(path = ? OR (path >= ? AND path < ?))'); a += [p, p + sep, p + chr(ord(sep) + 1)]   # V0.8.85 單一檔案也算
-            w += ' AND (' + ' OR '.join(c) + ')'
-        return self.db.q(f'SELECT id, path FROM files WHERE {w} ORDER BY folder, path LIMIT ?', (*a, lim))
-
-    def photos_run(self, mdata, name, roots, B):
-        st = {'ev': 'photos', 'run': True, 'done': 0, 'bad': 0, 'left': 0, 'cur': '', 'msg': '準備模型'}; out(st)
+    def photos_run(self, mdata, name, roots, B, strict=False):
+        """V0.8.96：硬碟不見了不會把照片記成壞檔；模型算不動先一張一張找出是哪一張；結束時說清楚是做完、停了、還是出錯（end）."""
+        st = {'ev': 'photos', 'run': True, 'done': 0, 'bad': 0, 'left': 0, 'cur': '', 'msg': '準備模型', 'end': '', 'dev': '', 'off': []}; out(st)
+        end = 'done'; why = ''; R = roots or None; pool = None
         try:
-            V = self.v1(); M = self.model(mdata, name); t0 = time.time(); last = 0
-            pool = ThreadPoolExecutor(4)
+            live, off = self.live_roots(roots) if roots else (None, [])
+            st['off'] = off[:5]
+            if roots and not live: raise SysErr('要做的資料夾現在都找不到（硬碟沒接上？）：' + '、'.join(off[:3]))
+            R = live if roots else None
+            V = self.v1(); M = self.model(mdata, name); t0 = time.time(); last = 0; lt = time.time(); run0 = time.time()
+            pool = ThreadPoolExecutor(4); st['dev'] = self.dev_of(M); st['left'] = self.left_n('p', R); out(st)
 
             def load(it):
-                fid, fp = it
+                fid, fp = it[0], it[1]
                 try:
                     im, w, h = V.load_image(fp, max(getattr(M, 'size', 224) * 2, 384)); return fid, fp, im, V.thumb_bytes(im), ''
-                except Exception as ex: return fid, fp, None, None, f'{type(ex).__name__}: {ex}'[:200]
+                except Exception as ex:
+                    try: there = os.path.exists(fp)
+                    except OSError: there = False
+                    return fid, fp, None, None, (f'{type(ex).__name__}: {ex}'[:200] if there else 'gone')
 
             while not self.stop_ph:
                 while self.paused and not self.stop_ph: time.sleep(1)
-                L = self.photos_todo(roots, B)
+                M = self.gpu_back(mdata, name, M); st['dev'] = self.dev_of(M)
+                L = self.todo('p', R, B, 'folder, path', before=run0)
                 if not L: break
-                R = list(pool.map(load, L)); ok = [x for x in R if x[2] is not None]; bad = [x for x in R if x[2] is None]
-                E_ = M.embed_images([x[2] for x in ok]) if ok else []
+                R_ = list(pool.map(load, L)); ok = [x for x in R_ if x[2] is not None]; gone = [x for x in R_ if x[2] is None and x[4] == 'gone']; bad = [x for x in R_ if x[2] is None and x[4] != 'gone']
+                for x in gone: self.file_gone(x[0], x[1], R or [])               # 整顆硬碟不見 → SysErr（這一段先停，資料不動）
+                E_ = []
+                if ok:
+                    try: E_ = list(self.embed(M, [x[2] for x in ok]))
+                    except EmbedErr as ex:                                       # 整批算不動：一張一張試，找出是哪一張
+                        E_ = []; ok2 = []
+                        for x in ok:
+                            try: E_.append(M.embed_images([x[2]])[0]); ok2.append(x)
+                            except Exception as ex1: bad.append((x[0], x[1], None, None, f'模型算不動：{type(ex1).__name__}: {ex1}'[:200]))
+                        if not ok2 and len(ok) >= 4 and not strict: raise SysErr(str(ex))   # 每一張都不行＝模型／顯示卡的問題，不是照片的錯
+                        ok = ok2
                 now = time.time()
 
                 def wr(c):
@@ -560,19 +758,22 @@ class Worker:
                     for fid, fp, _, _, er in bad:
                         c.execute("UPDATE files SET state=-1, tries=tries+1, err=?, t=? WHERE id=?", (er, now, fid))
                 self.db.tx(wr)
-                st['done'] += len(ok); st['bad'] += len(bad); st['cur'] = L[-1][1]
+                st['done'] += len(ok); st['bad'] += len(bad); st['cur'] = L[-1][1]; st['left'] = max(0, st['left'] - len(L))
                 self.beat('照片')
+                if time.time() - lt > 60: lt = time.time(); st['left'] = self.left_n('p', R)
                 if time.time() - last > 1:
-                    last = time.time(); st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='p' AND state=0")[0][0]
+                    last = time.time()
                     sp = st['done'] / max(1e-6, time.time() - t0) * 3600; st['per_hour'] = int(sp); st['eta'] = int(st['left'] / sp * 3600) if sp > 0 else 0   # V0.8.86 照片預計還要多久
                     st['msg'] = f"照片：做好 {st['done']:,}，還有 {st['left']:,}（每小時約 {int(sp):,} 張）"; out(st)
-            pool.shutdown(wait=False)
-            st['left'] = self.db.q("SELECT COUNT(*) FROM files WHERE kind='p' AND state=0")[0][0]
-            st.update(run=False, msg=('停了' if self.stop_ph else '照片做完了') + f"：做好 {st['done']:,}，讀不開 {st['bad']:,}")
+            if self.stop_ph: end = 'stopped'
+        except SysErr as ex: end = 'error'; why = str(ex)[:200]; log(f'照片先停：{why}')
         except Exception as ex:
-            log(traceback.format_exc()); st.update(run=False, msg=f'照片出錯：{type(ex).__name__}: {ex}'[:200])
+            log(traceback.format_exc()); end = 'error'; why = f'{type(ex).__name__}: {ex}'[:200]
+        if pool is not None: pool.shutdown(wait=False)
+        try: st['left'] = self.left_n('p', R)
+        except Exception: pass
+        st.update(run=False, end=end, why=why, msg={'done': '照片做完了：', 'stopped': '停了：', 'error': f'照片出錯：{why}；'}[end] + f"做好 {st['done']:,}，讀不開 {st['bad']:,}")
         out(st)
-
 
 
 def _parent_watch():

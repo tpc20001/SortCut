@@ -824,7 +824,11 @@ class WebServer:
                 return Resp(code, b'', CT.get(Path(p).suffix.lower(), 'application/octet-stream'), {'Cache-Control': 'no-store'}, file=(p, a_, b_, total))
             return jresp(B2.status(E))
         d = req.json() or {}; a = d.get('a')
+        if a in ('search', 'list', 'dirs', 'ls', 'count', 'counts', 'retry_bad', 'start'):                 # V0.8.96 這幾個本來就可能要好幾秒：不要讓「🛟 主程式優先」以為程式卡住（會把這邊的 FFmpeg 壓到 5%、背景全部先停）
+            try: import vs_mainfirst as MF_; MF_._reg()['web'].pop(threading.get_ident(), None)
+            except Exception: pass
         if a == 'roots': return jresp({'ok': True, 'roots': B2.roots(E)})
+        if a == 'retry_bad': return jresp(B2.retry_bad(E))
         if a == 'count': return jresp(B2.count(E, d.get('paths') or []))
         if a == 'counts': return jresp(B2.counts(E, d.get('paths') or []))
         if a == 'ls': return jresp(B2.ls(E, d.get('folder') or ''))

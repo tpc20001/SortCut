@@ -392,7 +392,7 @@ def _brain2():
     if not G2: return None
     try:
         j = G2['ev'].get('job') or {}
-        if not j.get('run') or j.get('phase') not in ('photos', 'videos'): return None
+        if not j.get('run') or j.get('phase') not in ('photos', 'videos') or j.get('state') == 'retry': return None   # V0.8.96 出錯在等重試＝沒在用顯示卡：不要讓跳舞白白停著
         d = int(j.get('done') or 0); l_ = int(j.get('left') or 0)
         return {'k': 'b2', 'done': d, 'total': d + l_, 'msg': j.get('msg', ''), 'hold': G2.get('paused') or G2.get('yld') or '', 'rate': j.get('per_hour', 0)}
     except Exception: return None
@@ -2418,7 +2418,7 @@ def work_ctl(E, c, a='stop'):
         except Exception: pass
     if c in ('brain2', 'all'):                                                   # V0.8.75 🧠 AI 大腦 2.0 停
         try:
-            import vs_brain2; vs_brain2.job_stop(E)
+            import vs_brain2; vs_brain2.job_stop(E, '在後台按了「全部停」' if c == 'all' else '在後台按了停')
         except Exception: pass
     if c in ('smooth', 'all'): SMQ['stop'] = True                                 # V0.8.62 轉順滑版先停（主播清單按「一鍵轉檔」再接著轉）
     if c in ('conv', 'thumb'): E.bg_set_pause(c, True, '後台')
