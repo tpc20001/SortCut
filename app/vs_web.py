@@ -805,7 +805,7 @@ class WebServer:
                 b = B2.thumb(E, fid)
                 return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else Resp(404, b'', 'text/plain')
             if a == 'pth':                                                             # V0.8.85 選資料夾時：任一個影片／圖片的小縮圖
-                b = B2.pthumb(E, req.q('p', ''))
+                b = B2.pthumb(E, req.q('p', ''), float(req.q('t', '0') or 0) or None)
                 return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=604800'}) if b else Resp(404, b'', 'text/plain')
             if a == 'fr':
                 b = B2.frame_at(E, fid, float(req.q('t', '0') or 0))
@@ -843,6 +843,13 @@ class WebServer:
         if a == 'list': return jresp(B2.add_ar(E, B2.listing(E, d.get('folder') or '', d.get('kind') or '', int(d.get('off') or 0), int(d.get('lim') or 100), bool(d.get('direct')), d.get('sort') or 'new')))
         if a == 'dirs': return jresp(B2.dirs(E, d.get('folder') or ''))
         return jresp({'ok': False, 'message': f'沒有這個功能：{a}'}, 400)
+
+    def api_b2lab(self, req):
+        """V0.8.99 🧪 AI 大腦分析：GET 狀態／a=run&id＝某一次的結果；POST {a: dir|q|wf|dl|dl_stop|start|stop|mark}."""
+        import vs_lab2 as L2
+        E = self.E()
+        if req.method == 'GET': return jresp(L2.result(E, req.q('id', ''))) if req.q('a') == 'run' else jresp(L2.state(E))
+        return jresp(L2.post(E, req.json() or {}))
 
     def api_who(self, req):
         """V0.8.97 📟 誰在用 CPU／GPU：每一件大工作現在用了幾 %（有人看才量）."""

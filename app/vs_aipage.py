@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QL
 from PySide6.QtGui import QDesktopServices
 
 PAGES = (('b2', '🧠 打開 AI 大腦 2.0（找照片、影片）', '打字就找照片、影片；選資料夾、建索引、AI 元件和模型都在這一頁', True),
+         ('b2lab', '🧪 AI 大腦分析', '用同一個測試資料夾，把每個模型都跑一遍，比誰準、誰快', False),
          ('who', '📟 誰在用 CPU／GPU', 'AI 大腦、跳舞、轉 480p、轉檔…每一件現在用了幾 %', False))
 
 

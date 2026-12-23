@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.8.98'
+APP_VERSION = '0.8.99'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -8158,7 +8158,7 @@ class NavList(QListWidget):
                                     (61, '整理的操作紀錄', '🧾')]),
               ('設定與說明', '#9aa5b3', [(3, '設定：SortCut', '⚙'), (62, '設定：整理（FileCompare）', '🔧'), (5, '版本與更新', '⟳'),
                                      (8, '使用說明', '📖'), (64, '說明：整理', '📖'), (4, 'LOG', '📜'), (63, 'LOG：整理', '📜')])]
-    ADV = [('🧠 AI', [(79, 'AI 大腦 2.0', '🧠', '照片＋影片一起找：打「牛仔褲」「海邊」「狗狗」就找到（自己電腦跑，不上傳）')]),
+    ADV = [('🧠 AI', [(79, 'AI 大腦 2.0', '🧠', '照片＋影片一起找：打「牛仔褲」「海邊」「狗狗」就找到（自己電腦跑，不上傳）'), (84, 'AI 大腦分析', '🧪', '用同一個測試資料夾，把每個模型都跑一遍，比誰找得準、誰跑得快（用瀏覽器開，跟手機同一頁）')]),
            ('📱 手機入口', [(81, '其他手機入口（工作／私人…）', '📱', '再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）')]),
            ('📥 照片整理', [(80, 'IG 整理', '📥', '各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'), (82, '跳舞精華', '💃', '螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）')]),
            ('🚛 搬檔', [(77, '穩定搬檔', '🚛', '左邊放要搬的、右邊選目的資料夾、中間調速度：排隊慢慢搬，不會把硬碟吃滿'), (15, '整顆搬到另一顆', '📦', '整顆硬碟搬到另一顆，預覽圖、紀錄跟著走')]),
@@ -9675,6 +9675,10 @@ class Main(QMainWindow):
             self._cloud_t_open = time.time()
             try: QTimer.singleShot(300, lambda: self._cloud_check(False))
             except Exception: pass
+        if i == 84:                                                              # V0.8.99 🧪 AI 大腦分析：畫面跟手機同一頁，用瀏覽器開（人留在原本這一頁）
+            if not ENG.cfg.get('web_on'): self.msg('要先在「設定 → 手機網頁」打開「開啟手機網頁」，這一頁在那裡。', 8000)
+            else: QDesktopServices.openUrl(QUrl(f"http://127.0.0.1:{int(ENG.cfg.get('web_port') or 8461)}/#tool/b2lab"))
+            return
         if i == 10: i = 44                                                       # V0.5.00 舊的「🗂 審核」→ 🗂 整理的「影片快速分類」
         if i in (11, 19, 73, 76, 83) or 20 <= i <= 35: i = 70                    # V0.8.37 拿掉的頁（HotZone、R 碟清空搬移、兩邊比對、YouTube）→ 總覽
         if i == 9: i = 40                                                        # 👤 人物 拿掉了 → 整理總覽

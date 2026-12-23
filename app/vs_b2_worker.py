@@ -135,6 +135,30 @@ class Worker:
         self.db.x("UPDATE files SET state=0, tries=0, err='' WHERE state=-1"); self.db.commit()
         return {'n': n}
 
+    # ---------------------------------------------------------- V0.8.99 🧪 AI 大腦分析（內容在 vs_b2_lab.py）；跑的時候正式的建索引停在下一個檔案等
+    stop_lab = False; lab_on = False
+
+    def lab_hold(self, on): self.lab_on = bool(on)
+
+    def hold(self, stop):
+        """正式的建索引在這裡等：讓路（跳舞）或分析正在跑."""
+        if not (self.paused or self.lab_on): return
+        self.held = True
+        try:
+            while (self.paused or self.lab_on) and not stop(): time.sleep(0.5)
+        finally: self.held = False
+
+    def index_busy(self):
+        return any(getattr(self, k, None) is not None and getattr(self, k).is_alive() for k in ('ph', 'vd')) and not getattr(self, 'held', False)
+
+    def op_lab(self, r):
+        if np is None: return {'ok': False, 'message': '這台沒有 numpy／PIL'}
+        if getattr(self, 'lb', None) and self.lb.is_alive(): return {'ok': False, 'message': '分析已經在跑了'}
+        self.v1(); import importlib, vs_b2_lab; vs_b2_lab = importlib.reload(vs_b2_lab); self.stop_lab = False
+        self.lb = threading.Thread(target=vs_b2_lab.run, args=(self, r, sys.modules[type(self).__module__]), name='B2Lab', daemon=True); self.lb.start(); return {'started': True}
+
+    def op_lab_stop(self, r): self.stop_lab = True; return {}
+
     def op_pause(self, r): self.paused = str(r.get('why') or ''); return {}
 
     def pin_model(self, name):
@@ -502,7 +526,7 @@ class Worker:
         ims = []; E_ = []
         for i in range(0, len(F), B):
             if self.stop_vd: raise InterruptedError('停了')
-            while self.paused and not self.stop_vd: time.sleep(1)
+            self.hold(lambda: self.stop_vd)
             chunk = [Image.open(io.BytesIO(j)).convert('RGB') for _, j in F[i:i + B]]
             E_.extend(np.asarray(self.embed(M, chunk), dtype=np.float16))
             self.beat('算畫面')
@@ -573,7 +597,7 @@ class Worker:
                 for k, row in enumerate(L):
                     fid, fp = row[0], row[1]
                     if self.stop_vd: break
-                    while self.paused and not self.stop_vd: time.sleep(1)
+                    self.hold(lambda: self.stop_vd)
                     if retry: tried.add(fid)
                     M = self.gpu_back(mdata, name, M); st['dev'] = self.dev_of(M)
                     ahead(k)
@@ -793,7 +817,7 @@ class Worker:
                     return fid, fp, None, None, (f'{type(ex).__name__}: {ex}'[:200] if there else 'gone')
 
             while not self.stop_ph:
-                while self.paused and not self.stop_ph: time.sleep(1)
+                self.hold(lambda: self.stop_ph)
                 M = self.gpu_back(mdata, name, M); st['dev'] = self.dev_of(M)
                 L = self.todo('p', R, B, 'folder, path', before=run0)
                 if not L: break

@@ -108,7 +108,7 @@ def worker(E):
     except OSError: mt = 0
     with G['lock']:
         w = G['w']
-        busy = any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos'))   # V0.8.89 以前看「整個工作」在不在跑 → 一直在跑就永遠換不到新的工人（熱更新的修正用不到）；改成只看工人手上有沒有在做
+        busy = any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos', 'lab'))   # V0.8.89 以前看「整個工作」在不在跑 → 一直在跑就永遠換不到新的工人（熱更新的修正用不到）；改成只看工人手上有沒有在做
         if w and w.alive() and G.get('mt') and G['mt'] != mt and not busy:
             old = w; G['w'] = None; threading.Thread(target=old.stop, daemon=True).start(); w = None
         if not w: w = G['w'] = Worker(E); G['mt'] = mt
@@ -118,6 +118,12 @@ def worker(E):
 def stop_all():
     w = G.get('w')
     if w: w.stop()
+
+
+def lab_run():
+    """V0.8.99 🧪 AI 大腦分析正在跑嗎（跑的時候正式的建索引先等）."""
+    w = G.get('w'); o = G['ev'].get('lab') or {}
+    return bool(o.get('run') and w and w.alive())
 
 
 def state(E):
@@ -386,7 +392,7 @@ def _wait(E, ev, t0):
         if not (w and w.alive()): return 'dead'
         last = max(o.get('_t', 0), b.get('_t', 0), t0)
         _yield(E); _cap(E)
-        if G.get('paused') or G.get('yld'): G['ev']['beat'] = {'_t': time.time()}  # 讓路中不算卡住
+        if G.get('paused') or G.get('yld') or lab_run(): G['ev']['beat'] = {'_t': time.time()}  # 讓路中不算卡住
         elif time.time() - last > max(DOG, 270 * _dogx(G.get('cap'))): return 'dog'
         o_ = dict(o); _jev(run=True, phase=ev, state='run', msg=o_.get('msg', ''), cur=o_.get('cur', ''), done=o_.get('done', 0), left=o_.get('left', 0), per_hour=o_.get('per_hour', 0), x=o_.get('x', 0), eta=o_.get('eta', 0), rem_sec=o_.get('rem_sec', 0), done_sec=o_.get('done_sec', 0), est_n=o_.get('est_n', 0), dev=o_.get('dev', ''), off=o_.get('off') or [])
         time.sleep(1)
@@ -696,7 +702,7 @@ def diag(E, st):
     j = st.get('job') or {}; ev = (st.get('ev') or {}).get('job') or {}; n = st.get('n') or {}; L = []
     t = G.get('jt'); alive = bool(t and t.is_alive()); ph = (ev.get('phase') if alive else '') or j.get('phase') or ''
     tin = n.get('in_p', 0) + n.get('in_v', 0); tout = n.get('out_p', 0) + n.get('out_v', 0); toff = n.get('off_p', 0) + n.get('off_v', 0)
-    yl = G.get('paused') or G.get('yld') or ''; cap = ff_cap()
+    yl = G.get('paused') or ('🧪 AI 大腦分析正在跑，跑完會自己接著做' if lab_run() else '') or G.get('yld') or ''; cap = ff_cap()
     if not st.get('model'):
         im = st.get('imodel') or ''
         state, head = 'nomodel', (f'⚠ 索引是用 {im} 做的，可是這個模型的檔案不見了 → 在下面「⚙ AI 元件和模型」重新下載它（或換別的模型整個重做）' if im else '⚠ 還沒有可以用的模型 → 在下面「⚙ AI 元件和模型」下載一個，才能建索引')
@@ -705,7 +711,7 @@ def diag(E, st):
             state, head = 'retry', f"⚠ 剛剛出錯，{_dur((ev.get('until') or 0) - time.time())}後自己再試（第 {int(ev.get('tries') or 1)} 次）：{ev.get('why') or ''}"
         elif yl and ph in ('photos', 'videos'):
             w = time.time() - (G.get('yld_t0') or time.time())
-            state, head = 'yield', f'⏸ 先等一下：{yl}' + (f'。已經等 {_dur(w)}，最多等 15 分鐘就換大腦做' if G.get('yld') else '')
+            state, head = 'yield', f'⏸ 先等一下：{yl}' + (f'。已經等 {_dur(w)}，最多等 15 分鐘就換大腦做' if G.get('yld') and not lab_run() else '')
         else: state, head = 'run', '🟢 正在' + {'scan': '看有哪些檔案', 'photos': '做照片', 'videos': '做影片'}.get(ph, '做')
     elif j.get('on'): state, head = 'boot', '⏳ 準備接著做（最慢 3 分鐘內自己開始）'
     elif tin > 0:
@@ -879,7 +885,7 @@ def ls(E, folder, lim=5000):
     return {'ok': True, 'files': F, 'p': np_, 'v': nv, 'z': nz, 'more': (np_ + nv) > len(F)}
 
 
-def pthumb(E, p):
+def pthumb(E, p, t=None):
     """任一個影片／圖片的小縮圖（ffmpeg 切一張，存在 ai2/pth，下次直接給）；最多同時 2 個，不搶程式."""
     import hashlib
     pe, ve, _ = exts(); x = os.path.splitext(p)[1].lower()
@@ -887,18 +893,20 @@ def pthumb(E, p):
     try: st = os.stat(p)
     except OSError: return None
     d = ddir(E) / 'pth'; d.mkdir(parents=True, exist_ok=True)
-    f = d / (hashlib.sha1(f'{os.path.normcase(p)}|{st.st_size}|{int(st.st_mtime)}'.encode('utf-8', 'replace')).hexdigest()[:20] + '.jpg')
+    tk = f'|{t:.1f}' if t else ''
+    f = d / (hashlib.sha1(f'{os.path.normcase(p)}|{st.st_size}|{int(st.st_mtime)}{tk}'.encode('utf-8', 'replace')).hexdigest()[:20] + '.jpg')
     if f.is_file(): return f.read_bytes()
     sem = G.setdefault('pth_sem', threading.Semaphore(2)); ff, fp_ = ffs(E)
     with sem:
         if f.is_file(): return f.read_bytes()
         cmd = [ff, '-hide_banner', '-loglevel', 'error', '-nostdin']
-        if x in ve: cmd += ['-ss', '3']
+        ss = f'{t:.1f}' if t else '3'                                            # V0.8.99 t＝找到的那一秒（分析頁看的是那個畫面）
+        if x in ve: cmd += ['-ss', ss]
         cmd += ['-i', p, '-frames:v', '1', '-vf', "scale='min(320,iw)':-2", '-f', 'image2', '-c:v', 'mjpeg', '-q:v', '5', '-']
         try:
             r = subprocess.run(cmd, capture_output=True, timeout=30, creationflags=NO_WINDOW | LOWPRI, stdin=subprocess.DEVNULL); b = r.stdout
             if x in ve and b[:2] != b'\xff\xd8':                                 # 很短的片（不到 3 秒）：從頭切
-                cmd2 = [c for c in cmd if c not in ('-ss', '3')]; b = subprocess.run(cmd2, capture_output=True, timeout=30, creationflags=NO_WINDOW | LOWPRI, stdin=subprocess.DEVNULL).stdout
+                cmd2 = [c for c in cmd if c not in ('-ss', ss)]; b = subprocess.run(cmd2, capture_output=True, timeout=30, creationflags=NO_WINDOW | LOWPRI, stdin=subprocess.DEVNULL).stdout
         except Exception: return None
         if b[:2] != b'\xff\xd8': return None
         try: f.write_bytes(b)
