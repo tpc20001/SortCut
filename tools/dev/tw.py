@@ -26,4 +26,4 @@ try:
     print('✔ 分組、CPU、狀態都對')
 finally:
     for p in (a, b, c, d): p.kill()
-    subprocess.run(['pkill', '-f', 'tlm_sing']); subprocess.run(['pkill', '-f', 'while :; do :; done'])
+    subprocess.run(['pkill', '-f', 'sleep 300']); subprocess.run(['pkill', '-f', 'tlm_sing']); subprocess.run(['pkill', '-f', 'while :; do :; done'])

@@ -23,6 +23,8 @@ def main():
         for n in ast.walk(ast.parse(open(p, encoding='utf-8').read())):
             ms = [a.name for a in n.names] if isinstance(n, ast.Import) else ([n.module] if isinstance(n, ast.ImportFrom) and n.module and n.level == 0 else [])
             bad += [f'{os.path.basename(p)}:{n.lineno} import {m}' for m in ms if m.split('.')[0] not in ok or ((m in MISSING or m.split('.')[0] in MISSING) and not os.path.basename(p).startswith('hz_'))]
+        src = open(p, encoding='utf-8').read()                                   # V0.9.04 FFmpeg 8.1 的 -readrate 會慢到約 2 倍速（TikLive 踩過）：不准用，要限速自己控
+        if "'-readrate'" in src or "'-re'" in src: bad.append(f'{os.path.basename(p)} 用了 -readrate／-re')
     if bad:
         print('✖ 舊 EXE 裡沒有這些模組（熱更新會失敗）：'); print('\n'.join(bad)); sys.exit(1)
     print('IMPORTS OK')

@@ -784,7 +784,12 @@ class Perf:
                 elif self.cpu_old is not None: self.cpu = self.cpu_old; self.cpu_src = 'GetSystemTimes'
                 self.ram_used, self.ram_total = self._ram(); self.ram = 100.0 * self.ram_used / self.ram_total if self.ram_total else 0
             except Exception: pass
-            if self.smi and k % 2 == 0:
+            nv = None
+            if k % 2 == 0:
+                try: import vs_nvml; nv = vs_nvml.query()                        # V0.9.04 直接問驅動，不用每 2 秒開一個 nvidia-smi
+                except Exception: nv = None
+                if nv: self.gpu = nv
+            if self.smi and k % 2 == 0 and not nv:
                 rc, out, _e = run([self.smi, '--query-gpu=name,utilization.gpu,utilization.encoder,utilization.decoder,memory.used,memory.total,temperature.gpu,driver_version',
                                    '--format=csv,noheader,nounits'], timeout=8)
                 if rc == 0 and out.strip():

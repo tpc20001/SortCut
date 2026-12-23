@@ -144,6 +144,44 @@ def _sample(E, W):
     ST['data'] = {'t': now, 'tot': tot, 'cards': C}
 
 
+def quick(E):
+    """每 3 分鐘量一次（vs_daily 叫）：每一件這 3 分鐘平均用多少 CPU、這一刻用多少顯示卡 → 最近 1 小時誰用最多."""
+    W = ST.get('qw')
+    if W is None or ST.get('qg') is not GEN: W = ST['qw'] = _meter(); ST['qg'] = GEN
+    now = time.time(); P = W.procs(); G = groups(E, P); G.pop('other', None); cpu = {k: W.cpu_of(S, now) for k, S in G.items()}
+    try: g = W.gpu(G) or {}
+    except Exception: g = {}
+    H = ST.setdefault('hour', []); H.append((now, {k: (round(cpu[k], 1), round(max(float(g.get(f'{x}_{k}') or 0) for x in ('gpu', 'enc', 'dec')), 1)) for k in G})); H[:] = [x for x in H if now - x[0] <= 3700]
+
+
+def hour():
+    H = ST.get('hour') or []
+    if len(H) < 3: return None
+    f = lambda i: sorted(((round(sum(x[1].get(k, (0, 0))[i] for x in H) / len(H), 1), k) for k in KEYS if k != 'other'), reverse=True)[:4]
+    return {'min': round((H[-1][0] - H[0][0]) / 60) + 3, 'cpu': [[k, v] for v, k in f(0) if v >= 0.5], 'gpu': [[k, v] for v, k in f(1) if v >= 0.5]}
+
+
+def helpers():
+    """幫手電腦（4080）現在用多少（它回報的）."""
+    try:
+        import vs_dance as D; o = []
+        for k, v in sorted(D.HL.items()):
+            if time.time() - v.get('seen', 0) >= 90: continue
+            s = v.get('sys') or {}; o.append({'name': D.lab(k), 'cpu': s.get('cpu'), 'gpu': s.get('gpu'), 'enc': s.get('enc'), 'dec': s.get('dec'), 'ram': s.get('ram'), 'vram': s.get('vram'), 'x': (v.get('spd') or {}).get('x'), 'n': v.get('n')})
+        return o
+    except Exception: return []
+
+
+def squeeze():
+    """這邊的 FFmpeg 現在被壓到幾 %、是誰壓的."""
+    try:
+        import vs_brain2, vs_mainfirst as MF; c = vs_brain2.ff_cap()
+        if c is None or c >= 100: return None
+        R = MF._reg(); mf = float(R.get('until') or 0) > time.time()
+        return {'cap': round(c), 'why': '🛟 主程式優先：' + str(R.get('why') or '畫面或手機剛剛卡了一下') if mf else '🤝 讓路給別的程式／🌡 控溫'}
+    except Exception: return None
+
+
 def _loop(E):
     try: W = _meter()
     except Exception as ex: ST['err'] = f'量不到：{type(ex).__name__}: {ex}'[:160]; return
@@ -158,6 +196,15 @@ def _loop(E):
 
 def _dur(sec):
     sec = int(max(0, sec)); return f'{sec} 秒' if sec < 90 else f'{round(sec / 60)} 分鐘' if sec < 5400 else f'{sec / 3600:.1f} 小時'
+
+
+def _left(E, kind):
+    """轉檔、預覽圖排隊還有幾個（30 秒查一次）."""
+    C = ST.get('left')
+    if not C or time.time() - C[0] > 30:
+        try: C = ST['left'] = (time.time(), {k: max(0, int(v[1]) - int(v[0])) for k, v in E.bg_progress().items()})
+        except Exception: C = ST['left'] = (time.time(), {})
+    return C[1].get(kind, 0)
 
 
 def _texts(E):
@@ -200,8 +247,10 @@ def _texts(E):
         try:
             A = dict(getattr(E, attr, None) or {}); pz = bool((getattr(E, 'bg_pause', None) or {}).get(kind)); held = str((getattr(E, 'bg_auto', None) or {}).get(kind) or '')
             if A:
-                T[k]['job'] = True; T[k]['text'] = f'正在{w} {len(A)} 個'; T[k]['sub'] = '、'.join(str(v.get('name') or '') for v in list(A.values())[:3])[:90]
-            else: T[k]['text'] = ('暫停中（你按的）' if pz else f'先讓路：{held[:50]}' if held else f'沒在{w}')
+                T[k]['job'] = True; T[k]['text'] = f'正在{w} {len(A)} 個'; T[k]['sub'] = '、'.join(str(v.get('name') or '') for v in list(A.values())[:3])[:90]; P_ = _left(E, k); T[k]['text'] += f'・排隊還有 {P_:,} 個' if P_ else ''
+            else:
+                P_ = _left(E, k); T[k]['sub'] = f'排隊還有 {P_:,} 個' if P_ else ''
+                T[k]['text'] = ('暫停中（你按的）' if pz else f'先讓路：{held[:50]}' if held else f'沒在{w}')
         except Exception: pass
     try:
         import vs_brain2 as B
@@ -228,4 +277,4 @@ def view(E):
         if k == 'other': t['text'] = ''
         c.update(k=k, name=name, what=what, text=t.get('text', ''), sub=t.get('sub', ''), state='use' if use else ('wait' if t.get('job') else 'idle'), hist=ST['hist'].get(k) or {'cpu': [], 'gpu': []})
         cards.append(c)
-    return {'ok': True, 'ready': D is not None, 'win': os.name == 'nt', 'err': ST.get('err', ''), 'every': EVERY, 'tot': (D or {}).get('tot') or {}, 'cards': cards, 't': time.time()}
+    return {'ok': True, 'ready': D is not None, 'win': os.name == 'nt', 'err': ST.get('err', ''), 'every': EVERY, 'tot': (D or {}).get('tot') or {}, 'cards': cards, 'sq': squeeze(), 'help': helpers(), 'hour': hour(), 't': time.time()}

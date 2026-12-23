@@ -45,14 +45,38 @@ def web_begin(path):
     return k
 
 
+KN = sys.__dict__.setdefault('_vs_mf_known', {})                                 # V0.9.05 {請求: 幾次}：畫面順的時候也常常要很久＝本來就久（查資料夾、搜尋…），不是主程式卡住 → 之後不算
+
+
 def web_end(k):
     R = _reg(); v = R['web'].pop(k, None)
+    if v:
+        dt = time.time() - v[0]; p = v[1]
+        if dt >= WEB_LIMIT and _web_base(p):
+            if time.time() - float(R.get('beat') or 0) < 0.4 and R.get('max_lag', 0) < 0.4: KN[p] = KN.get(p, 0) + 1
+            slow(p, dt)
     if v and _web_counts(v[1]):
         dt = time.time() - v[0]
         if dt >= WEB_LIMIT: trip(f'手機的請求等了 {dt:.1f} 秒（{v[1][:40]}）')
 
 
-def _web_counts(path):
+SL = sys.__dict__.setdefault('_vs_mf_slow', {})
+
+
+def slow(p, dt):
+    """V0.9.05 手機請求超過 2.5 秒：寫進 LOG（同一個 10 分鐘最多寫一次，附次數、最久幾秒）."""
+    o = SL.setdefault(p, [0, 0.0, 0.0]); o[0] += 1; o[1] = max(o[1], dt)
+    if time.time() - o[2] < 600: return
+    o[2] = time.time()
+    for E in list(_reg().get('engs') or [])[-1:]:
+        try: E.log.w(f'🐢 手機請求慢：{p[:60]} {dt:.1f} 秒（到現在 {o[0]} 次、最久 {o[1]:.1f} 秒）'); break
+        except Exception: pass
+
+
+def _web_counts(path): return _web_base(path) and KN.get(str(path or ''), 0) < 2
+
+
+def _web_base(path):
     p = str(path or '').lower()
     return p.startswith('/api/') and not any(x in p for x in WEB_SKIP)
 

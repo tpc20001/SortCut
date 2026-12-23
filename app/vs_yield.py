@@ -503,6 +503,10 @@ class Yield:
         now = time.time()
         if now - self.nv_t < 6: return self.nv
         self.nv_t = now
+        try:
+            import vs_nvml; q = vs_nvml.query()
+            if q and q.get('nenc') is not None: self.nv = q['nenc']; return self.nv
+        except Exception: pass
         smi = shutil.which('nvidia-smi') or (r'C:\Windows\System32\nvidia-smi.exe' if Path(r'C:\Windows\System32\nvidia-smi.exe').exists() else '')
         if not smi: self.nv = None; return None
         try:

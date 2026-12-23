@@ -87,6 +87,99 @@ def install(E, auto=False):
     return {'ok': True, 'message': '開始下載 AI 元件（約 400 MB，只要下載一次）'}
 
 
+# ---------------------------------------------------------------- ⚡ 加速版（V0.9.04，TikLive V1.5.34 的 app/aicore.py，這裡叫 vs_aicore.py）
+# 解影片、找人、關節、聽節拍同時做，算出來一樣。要多一份執行環境（TikLive 唱歌實驗室那一份，只當「跑 Python 的殼」用），模型用 tlm_ai 裡原本的。
+FAST = sys.__dict__.setdefault('_vs_dfast', {'bad': 0, 'run': False, 'msg': '', 'pct': 0, 'lock': threading.Lock()})
+FAST_URL = 'https://github.com/' + REPO + '/releases/download/sing-v1.0.0/TikLive_Sing_V1.0.0.zip'
+
+
+def fast_exe(E, chk=True):
+    """(執行檔, vs_aicore.py)；沒裝、關掉、或連續 3 次跑不起來 → None＝用原本的."""
+    try:
+        if chk and (FAST['bad'] >= 3 or not _cfg(E).get('fast', True)): return None
+        e0 = adir(E) / 'tlm_sing' / ('tlm_sing.exe' if os.name == 'nt' else 'tlm_sing'); core = Path(__file__).with_name('vs_aicore.py')
+        if not e0.exists() or not core.exists() or not exe(E): return None
+        e1 = e0.with_name('tlm_aifast' + e0.suffix)                              # 換個名字，跟 TikLive 的唱歌工人分開
+        with FAST['lock']:
+            if not e1.exists() or e1.stat().st_size != e0.stat().st_size: shutil.copy2(e0, e1)
+        return e1, core
+    except Exception: return None
+
+
+def fast_state(E):
+    c = _cfg(E); return {'have': bool(fast_exe(E, False)), 'on': bool(c.get('fast', True)), 'bad': FAST['bad'] >= 3, 'run': FAST['run'], 'msg': FAST['msg'], 'pct': FAST['pct'], 'cmp': E.cfg.get('dance_fast_cmp') or {}}
+
+
+def fast_set(E, a):
+    if a == 'on' or a == 'off':
+        c = _cfg(E); c['fast'] = a == 'on'; E.cfg.set('dance', c); FAST['bad'] = 0
+        if a == 'on': E.cfg.set('dance_fast_cmp', {})
+        return {'ok': True, 'message': '用加速版（第一支會先跟原本的比一次）' if a == 'on' else '改回原本的'}
+    if FAST['run']: return {'ok': False, 'message': '已經在下載了'}
+    if not exe(E): return {'ok': False, 'message': '先裝原本的 AI'}
+    FAST.update(run=True, msg='準備下載…', pct=0)
+
+    def go():
+        import urllib.request, zipfile
+        d = adir(E); zp = d / '_dlfast.zip'
+        try:
+            with urllib.request.urlopen(urllib.request.Request(FAST_URL, headers={'User-Agent': 'SortCut'}), timeout=120) as r, open(zp, 'wb') as f:
+                n = int(r.headers.get('Content-Length') or 0); got = 0
+                while True:
+                    b = r.read(1 << 20)
+                    if not b: break
+                    f.write(b); got += len(b); FAST.update(pct=round(100 * got / max(1, n)), msg=f'下載加速版 {got / 1e6:.0f}／{n / 1e6:.0f} MB')
+            if n and got != n: raise RuntimeError('下載不完整')
+            FAST['msg'] = '解壓縮…'; nd = d / '_newfast'; shutil.rmtree(nd, ignore_errors=True)
+            with zipfile.ZipFile(zp) as z:
+                for m in z.namelist():
+                    if m.startswith('/') or '..' in m.replace('\\', '/').split('/'): raise RuntimeError('壓縮檔內容怪怪的，不解')
+                z.extractall(nd)
+            shutil.rmtree(d / 'tlm_sing', ignore_errors=True); os.replace(nd / 'tlm_sing', d / 'tlm_sing'); shutil.rmtree(nd, ignore_errors=True)
+            FAST.update(bad=0, msg='✔ 裝好了：下一支開始用，第一支會先跟原本的比一次', pct=100); E.cfg.set('dance_fast_cmp', {}); E.log.w('💃 跳舞精華：加速版裝好了')
+        except Exception as ex: FAST['msg'] = f'沒裝成：{ex}'[:200]
+        finally:
+            FAST['run'] = False
+            try: zp.unlink()
+            except Exception: pass
+    threading.Thread(target=go, name='DanceFastInst', daemon=True).start(); return {'ok': True, 'message': '開始下載加速版（只要一次）'}
+
+
+def _same(a, b):
+    """兩份結果一不一樣：關鍵格的人數、站著、細看段落的動作，差不到 3% 就算一樣."""
+    def flat(R):
+        k = R.get('kf') or {}; o = [float(x or 0) for x in (k.get('np') or [])] + [float(x or 0) for x in (k.get('st') or [])]
+        for d in R.get('dn') or []: o += [float(x or 0) for x in (d.get('mv') or [])]
+        return o
+    x, y = flat(a), flat(b)
+    if not x or abs(len(x) - len(y)) > max(2, len(x) * 0.02): return False
+    n = min(len(x), len(y)); return sum(abs(p - q) > 0.05 + 0.05 * abs(p) for p, q in zip(x[:n], y[:n])) <= n * 0.03
+
+
+def _scan(E, p, J):
+    """V0.9.04 有加速版就用；第一支兩種都看一次，結果一樣、而且比較快才繼續用（記在設定，網頁上看得到）；跑不起來自動用原本的."""
+    f = fast_exe(E); C = E.cfg.get('dance_fast_cmp') or {}
+    if not f or C.get('ok') is False: return _scan1(E, p, J)
+    t = time.time()
+    try: R = _scan1(E, p, J, f)
+    except SystemExit: raise
+    except Exception as ex:
+        if J['stop']: raise
+        FAST['bad'] += 1; E.log.w(f'💃 加速版跑不起來（第 {FAST["bad"]} 次，連續 3 次就先不用）：{str(ex)[:200]} → 這支用原本的'); J['pct'] = 0
+        return _scan1(E, p, J)
+    FAST['bad'] = 0; t1 = max(0.1, time.time() - t - float(R.get('_pz') or 0))
+    if C.get('ok') or FAST.get('cmp') or float(R.get('dur') or 0) < 120 or J['stop']: return R
+    FAST['cmp'] = True                                                           # 只比一次：同時看好幾支時其他的照跑
+    try:
+        t = time.time(); J['pct'] = 0; R0 = _scan1(E, p, J); t0 = max(0.1, time.time() - t - float(R0.get('_pz') or 0)); sm = _same(R0, R); ok = sm and t1 < t0 * 0.97
+        E.cfg.set('dance_fast_cmp', {'ok': ok, 'same': sm, 't0': round(t0), 't1': round(t1), 't': time.time()}); E.log.w(f'💃 加速版比一次：原本 {t0:.0f} 秒、加速版 {t1:.0f} 秒，結果{"一樣" if sm else "不一樣"} → {"以後用加速版" if ok else "先用原本的"}')
+        R0['_pz'] = round(float(R0.get('_pz') or 0) + float(R.get('_pz') or 0) + t1, 1); return R0
+    except Exception as ex:
+        if J['stop']: raise
+        E.log.w(f'💃 加速版比到一半出錯：{str(ex)[:160]}'); return R
+    finally: FAST['cmp'] = False
+
+
 def _install_bg(E):
     import urllib.request, zipfile
     I = S['inst']; d = adir(E); d.mkdir(parents=True, exist_ok=True); zp = d / '_dl.zip'
@@ -619,6 +712,13 @@ def _amax(E):
     return max(10, min(600, int(v or _cfg(E).get('amax') or 60)))
 
 
+def _slowx():
+    """V0.9.04 這邊的 FFmpeg 正被壓速度（主程式優先、讓路、控溫）→ 解影片本來就慢，等久一點再說卡住（最多 10 倍）."""
+    try:
+        import vs_brain2; c = vs_brain2.ff_cap(); return min(10.0, 100.0 / max(10.0, c)) if c is not None and c < 100 else 1.0
+    except Exception: return 1.0
+
+
 def _who(kind, pid):
     """V0.8.97 📟 誰在用 CPU／GPU：記下這個外面的程式是哪一件事開的（那一頁照這個分組量）."""
     try:
@@ -626,11 +726,12 @@ def _who(kind, pid):
     except Exception: pass
 
 
-def _scan(E, p, J):
+def _scan1(E, p, J, fast=None):
     """叫 tlm_ai 看一支；效能上限＝跑一段、停一段（例如 50%：跑 6 秒停 6 秒）."""
     d = jdir(E); k = os.urandom(5).hex(); out = d / f'_{k}.json'; ctl = d / f'_{k}.ctl'; prog = d / f'_{k}.prog'
     cmd = [str(exe(E)), 'scan', '--ff', str(E.ff), '--src', p, '--out', str(out), '--ctl', str(ctl), '--prog', str(prog), '--auto-win', '--auto-max', str(_amax(E))]
     kw = {'creationflags': NOWIN | (0x00004000 if os.name == 'nt' else 0)}     # BELOW_NORMAL：比平常用的程式低一點
+    if fast: kw['env'] = dict(os.environ, TLM_AI_HOME=str(exe(E).parent), TLM_AI_ARGS=json.dumps(cmd[1:])); cmd = [str(fast[0]), 'test', str(fast[1])]
     erf = d / f'_{k}.err'; eh = open(erf, 'wb')                                # V0.7.69 錯誤訊息寫檔：以前用管子沒人讀，AI 寫多了就塞住、卡在 90% 一整晚
     pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=eh, **kw); _who('dance', pr.pid)
     t0 = time.time(); per = 12.0; last = (None, time.time()); J['_pz'] = 0; J['_bt'] = 0
@@ -653,7 +754,7 @@ def _scan(E, p, J):
             try: sig = (prog.stat().st_mtime, J.get('pct', 0))                # V0.7.73 幫手那邊一開始沒有 pct（以前會出錯「'pct'」）
             except Exception: sig = (None, J.get('pct', 0))
             if sig != last[0] or pause: last = (sig, time.time())                # 喘口氣的時間不算
-            elif time.time() - last[1] > 120: pr.kill(); raise RuntimeError(f"AI 卡住 2 分鐘沒動（停在 {round(J.get('pct', 0))}%），跳過這支")   # V0.7.70 使用者要的：卡 2 分鐘就跳下一支
+            elif time.time() - last[1] > 120 * _slowx(): pr.kill(); raise RuntimeError(f"AI 卡住 2 分鐘沒動（停在 {round(J.get('pct', 0))}%），跳過這支")   # V0.7.70 使用者要的：卡 2 分鐘就跳下一支
             time.sleep(1)
         if pr.returncode != 0:
             eh.flush()
@@ -2191,7 +2292,7 @@ def state(E):
     sml = sum(1 for r in R if r.get('out') and not r.get('sm'))
     if sml and c.get('smooth') and not SMQ.get('run'): smooth_kick(E)
     return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': LV, 'opn': _opened(E), 'sm': {'left': sml, 'on': bool(c.get('smooth')), 'run': SMQ.get('run'), 'msg': SMQ.get('msg'), 'done': SMQ.get('done')}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
-            'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused', 'ws')},
+            'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'fast': fast_state(E), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused', 'ws')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
             'active': active_view(), 'me': lab(''), 'at': {'n': AT.get('n'), 'msg': AT.get('msg')} if c.get('lpar') == 0 else None, 'sweet': E.cfg.get('dance_sweet'), 'ph': per_hour(), 'phz': per_hour_gb(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E), 'sb': sb_view(E),
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}

@@ -164,6 +164,26 @@ def yield_api(S, req):
         except Exception: pass
     v = Y_.view(); v['ok'] = True; return v
 
+def _real(E, g):
+    """V0.9.05 後台懸浮窗每一行也寫真的用了整台幾 % 的 CPU、顯示卡（開著的時候才量）."""
+    try:
+        import vs_who; vs_who.ST['want'] = vs_who.time.time(); v = vs_who.view(E); K = {c['k']: c for c in v['cards']} if v['ready'] else {}
+        for w in g.get('work') or []:
+            c = K.get({'dance': 'dance', 'helper': 'dance', 'px': 'px', 'smooth': 'smooth', 'brain2': 'b2', 'conv': 'conv', 'thumb': 'thumb'}.get(w.get('c')) or ('tk' if 'TikLive' in str(w.get('k')) else ''))
+            if c: w['real'] = [c['cpu'], max(c['gpu'], c['enc'], c['dec'])]
+    except Exception: pass
+    return g
+
+
+def _act(req):
+    """V0.9.05 請求在做哪件事（a=…）：慢的時候 LOG 才看得出來是哪一個；只拿代號，不拿內容."""
+    try:
+        a = req.q('a') or ''
+        if not a and req.method == 'POST': m = re.search(rb'"a"\s*:\s*"([\w:.-]{1,24})"', req.body[:400]); a = m.group(1).decode() if m else ''
+        return f'?a={a}' if a else ''
+    except Exception: return ''
+
+
 class Req:
     def __init__(self, method, path, query, headers, body, peer):
         self.method = method; self.path = path; self.query = query; self.headers = headers; self.body = body; self.peer = peer
@@ -282,7 +302,7 @@ class WebServer:
             u = urllib.parse.urlsplit(target); path = urllib.parse.unquote(u.path)
             req = Req(method, path, urllib.parse.parse_qs(u.query), H, body, addr[0] if addr else '')
             self.reqs += 1
-            try: import vs_mainfirst as MF_; mk_ = MF_.web_begin(path)                  # V0.6.08 🛟 手機的請求卡太久 → 背景先退
+            try: import vs_mainfirst as MF_; mk_ = MF_.web_begin(path + _act(req))                  # V0.6.08 🛟 手機的請求卡太久 → 背景先退
             except Exception: MF_ = None
             try: r = self.route(req)
             except Exception as ex:
@@ -721,6 +741,7 @@ class WebServer:
         if a == 'bulk': return jresp(DN.bulk_set(E, d.get('on'), d.get('gb'), d.get('ssid')))   # V0.8.92 🚚 大量傳輸
         if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), pxcap=d.get('pxcap'), upmb=d.get('upmb'), dlmb=d.get('dlmb'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto'), amax=d.get('amax'), lpar=d.get('lpar')))
         if a == 'install': return jresp(DN.install(E))
+        if a == 'fast': return jresp(DN.fast_set(E, str(d.get('v') or '')))
         if a == 'start': return jresp(DN.start(E))
         if a == 'stop': return jresp(DN.stop(E))
         if a == 'mark': return jresp(DN.mark(E, d.get('p'), d.get('like'), d.get('fav')))
@@ -1153,7 +1174,7 @@ class WebServer:
         """🖥 後台總覽（每一件正在跑的事、剩幾個、速度、還要多久）＋暫停狀態."""
         E = self.E(); ctl = E.bg_view() if hasattr(E, 'bg_view') else None
         try:
-            import vs_dance as DN; gw = DN.gpu_work(E)                          # V0.8.01 顯示卡／CPU 正在做什麼
+            import vs_dance as DN; gw = _real(E, DN.gpu_work(E))                          # V0.8.01 顯示卡／CPU 正在做什麼
         except Exception: gw = None
         return jresp({'ok': True, 'gw': gw, 'items': E.bg_overview(), 'th_paused': bool(E.th_paused), 'cv_paused': bool(E.cv_paused), 'time': time.strftime('%H:%M:%S'), 'ctl': ctl, 'fc': (E.fc_bg() if hasattr(E, 'fc_bg') else None)})
 
