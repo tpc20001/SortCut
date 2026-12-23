@@ -185,24 +185,35 @@ def main():
         sys.path.insert(0, str(Path(__file__).resolve().parent)); import t_xfer
         print('  ' + t_xfer.main(), flush=True)
     step('🚛 穩定搬檔（假引擎）', xfer2)
-    def ai():                                                                   # V0.7.18 🧠 AI 找照片：畫面打得開、沒裝也不會壞；進階功能有這一格
+    def ai():                                                                   # V0.8.98 🧠 AI 大腦 2.0 的電腦版入口（1.0 拿掉了）：打得開、狀態讀得到、沒裝元件也不會壞；進階功能有這一格
         w._page(78); pump(0.4)
-        if 79 not in w.advp.tiles: raise RuntimeError('進階功能沒有 🧠 AI 找照片')
+        if 79 not in w.advp.tiles: raise RuntimeError('進階功能沒有 🧠 AI 大腦 2.0')
         w._page(79); pump(0.8)
-        if w.stack.currentIndex() != 25 or not hasattr(w.aip, 'refresh'): raise RuntimeError(f'AI 找照片頁沒打開：{w.stack.currentIndex()}')
-        w.aip.refresh(True); pump(0.3); shot(w, 'ai')
-        if w.aip.tb.rowCount() < 5: raise RuntimeError('模型清單是空的')
-        P = w.aip; P._done('froots', {'ok': True, 'dirs': [{'path': 'X:/照片', 'name': 'X:/照片', 'n': 900, 'b': 3e9, 't0': 1.6e9, 't1': 1.7e9}]})   # V0.7.29 資料夾樹
-        it = P.ftree.topLevelItem(1)
-        if not it or '900' not in it.text(1): raise RuntimeError('資料夾樹沒有列出來')
-        P._done('fkids', (it, {'ok': True, 'dirs': [{'path': 'X:/照片/家人', 'name': '家人', 'n': 800, 'b': 2e9}], 'here': 100, 'here_b': 1e9}))
-        if it.childCount() != 1 or '800' not in it.child(0).text(1): raise RuntimeError('資料夾樹展開不對')
-        P._fpick(it.child(0)); pump(0.2)
-        if P.scope != 'X:/照片/家人' or P._kw().get('folder') != 'X:/照片/家人': raise RuntimeError('點資料夾沒有變成只找那裡')
-        P._done('list', {'ok': True, 'rows': [{'id': 1, 'p': 'X:/照片/家人/a.jpg', 's': 0.0, 'w': 1, 'h': 1}], 'n': 500, 'off': 0}); pump(0.2)
-        if P.grid.count() != 1 or not P.b_more.isVisibleTo(P): raise RuntimeError('列出全部／再多列不對')
-        shot(w, 'ai_tree')
-    step('🧠 AI 找照片', ai)
+        if w.stack.currentIndex() != 25 or not hasattr(w.aip, 'refresh'): raise RuntimeError(f'AI 大腦 2.0 頁沒打開：{w.stack.currentIndex()}')
+        w.aip.refresh(True)
+        for _ in range(60):
+            pump(0.25)
+            if w.aip.l_head.text() not in ('', '讀取中…'): break
+        shot(w, 'ai'); print(f'  🧠 {w.aip.l_head.text()}｜{w.aip.l_cnt.text()}', flush=True)
+        if w.aip.l_head.text() in ('', '讀取中…', '讀不到狀態'): raise RuntimeError(f'AI 大腦 2.0 狀態沒出來：{w.aip.l_head.text()}｜{w.aip.l_msg.text()}')
+        if w.aip.b_stop.isEnabled(): raise RuntimeError('沒在建索引，「停」卻可以按')
+        import vs_ai                                                           # 手機頁「⚙ AI 元件和模型」用的那一份狀態
+        S = vs_ai.state(A.ENG)
+        if len(S.get('models') or []) < 5 or S.get('installed'): raise RuntimeError(f"AI 元件狀態不對：{len(S.get('models') or [])} 個模型、installed={S.get('installed')}")
+        if vs_ai.retire(A.ENG) not in (True, False): raise RuntimeError('收掉 1.0 的那一步有問題')
+    step('🧠 AI 大腦 2.0（電腦版入口）', ai)
+    def who():                                                                  # V0.8.97 📟 誰在用 CPU／GPU：在真的 Windows 上量得起來（雲端這台沒有顯示卡，顯示卡那幾格會是 0）
+        import vs_who
+        r = vs_who.view(A.ENG)
+        for _ in range(60):
+            pump(0.25); r = vs_who.view(A.ENG)
+            if r.get('ready') and len(r['cards'][0]['hist']['cpu']) >= 2: break
+        print('  📟', {c['k']: (c['cpu'], c['gpu'], c['n']) for c in r['cards']}, r.get('tot'), r.get('err'), flush=True)
+        if not r.get('ready') or r.get('err'): raise RuntimeError(f"誰在用 CPU／GPU 量不起來：{r.get('err')}")
+        K = {c['k']: c for c in r['cards']}
+        if K['main']['n'] < 1: raise RuntimeError('主程式自己沒有被算到')
+        if not all(isinstance(c['cpu'], (int, float)) and 0 <= c['cpu'] <= 100 for c in r['cards']): raise RuntimeError('CPU 的數字不對')
+    step('📟 誰在用 CPU／GPU', who)
     def ig():                                                                   # V0.7.40 📥 IG 整理：認檔名、掃描、整理、復原、小卡
         import vs_ig as IG
         if IG.new_name(IG.parse('fantasy800818 DgAGYvKGuX8 06.jpg'))[:10] != '2026-11-21': raise RuntimeError('YTDown 檔名認錯')
