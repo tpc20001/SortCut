@@ -1233,6 +1233,8 @@ def _tune(E, A, F, get_cfg, save_sweet, who, nmax=10):
     ② 選最快的（差不到 3% 就選少的：比較不熱、不搶），記成甜蜜點（存在設定裡，之後別的功能也能參考）。
     ③ 之後每 6 小時只試甜蜜點的上下一支，看要不要換."""
     if get_cfg() != 0: return
+    if A.get('t0') and (_brain() or _slowx() > 1):                               # V0.9.05 AI 大腦也在用顯示卡、或 FFmpeg 被壓：這段量出來不準 → 重新開始量，先用現在的支數
+        A['t0'] = time.time(); A['cpu'] = [0, 0]; A['gpu'] = [0, 0]; return
     now = time.time(); X = SY.get('now') or {}
     if not A['t0']:
         sw = save_sweet(None)
@@ -1556,8 +1558,9 @@ def _px_make(E, p, dst, st=None):
                     if dur: st['pct'] = min(99.0, round(ot / dur * 100, 1))
                 except Exception: pass
                 if ot > last[0]: last = (ot, time.time())
-                elif time.time() - last[1] > 120: pr.kill()                    # 後面壞掉卡住：2 分鐘沒前進就停，前面轉好的留著
-                if time.time() - t0 > 3600: pr.kill()
+                if _slowx() > 1: sq_note()
+                if time.time() - last[1] > 120 * _slowx() and ot <= last[0]: pr.kill()                    # 後面壞掉卡住：2 分鐘沒前進就停，前面轉好的留著
+                if time.time() - t0 > 3600 * _slowx(): pr.kill()
             pr.wait(30)
             if pr.returncode == 0 and os.path.getsize(part) > 0 and (not dur or ot >= dur * 0.97): os.replace(part, dst); return True
             if ot > best and os.path.exists(part) and os.path.getsize(part) > 0:  # 轉到一半：前面好的先留著，再試下一種方式看能不能更完整
@@ -1578,6 +1581,45 @@ def _px_make(E, p, dst, st=None):
 PXJ = S.setdefault('pxj', {})                                                   # V0.7.83 正在轉的每一支：{原檔: {'n', 'pct', 't', 'z'}}
 
 
+def sq_note():
+    """V0.9.05 轉 480p 時 FFmpeg 被壓速度：一分鐘一分鐘記下來（儀表板寫最近 1 小時被壓幾分鐘）."""
+    L = S.setdefault('sqm', []); m = int(time.time() // 60)
+    if not L or L[-1] != m: L.append(m); del L[:-240]
+
+
+def sq_min():
+    m = int(time.time() // 60); return sum(1 for x in S.get('sqm') or [] if m - x < 60)
+
+
+def bad_back(E):
+    """V0.9.05 「_待查壞檔」裡的搬回原位、再看一次（以前 FFmpeg 被壓速度時，慢的會被當成壞檔）。真的壞的看完還是會搬回去."""
+    src = _cfg(E).get('src') or ''; L = Path(src) / BADDIR / '_待查清單.txt'
+    if not src or not L.exists(): return {'ok': False, 'message': '沒有待查的檔案'}
+    n = miss = 0
+    for ln in dict.fromkeys(L.read_text(encoding='utf-8', errors='replace').splitlines()):
+        c = ln.split('\t')
+        if len(c) < 3: continue
+        p, t = c[1], c[2].replace('→ ', '', 1)
+        try:
+            if not os.path.isfile(t) or os.path.exists(p): miss += 1; continue
+            os.makedirs(os.path.dirname(p), exist_ok=True); os.replace(t, p); rp = _res_path(E, p)
+            if rp and rp.exists() and json.loads(rp.read_text(encoding='utf-8')).get('_bad'): rp.unlink()
+            n += 1
+        except Exception: miss += 1
+    if n:
+        try: os.replace(L, L.with_name(f"_待查清單_{time.strftime('%Y%m%d-%H%M%S')}.txt"))
+        except OSError: pass
+    S.pop('pxfail', None); S.pop('badn', None); return {'ok': True, 'n': n, 'message': f'{n} 支搬回去了，會再看一次' if n else '沒有可以搬回去的'}
+
+
+def bad_count(E):
+    src = _cfg(E).get('src') or ''; C = S.get('badn')
+    if C and time.time() - C[0] < 60: return C[1]
+    try: n = sum(1 for _r, _d, fs in os.walk(os.path.join(src, BADDIR)) for f in fs if not f.startswith('_待查清單')) if src else 0
+    except Exception: n = 0
+    S['badn'] = (time.time(), n); return n
+
+
 def _px_one(E, p):
     dst = pxdir(E) / (hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16] + '.mkv')
     st = PXJ[p] = {'n': os.path.basename(p), 'pct': 0, 't': time.time(), 'z': os.path.getsize(p) if os.path.exists(p) else 0}
@@ -1591,6 +1633,8 @@ def _px_one(E, p):
             PX[p] = str(dst); Q[p] = {'who': RSV, 't': time.time()}; PXS['done'] = PXS.get('done', 0) + 1; PXS['dirty'] = True
             R_ = S.setdefault('pxr', []); R_.append((time.time(), st.get('z') or 0, time.time() - st['t'])); del R_[:-500]   # V0.8.95 轉 480p 的速度
             if ok == 'part': PXP[p] = st.get('part')                            # 只有前面好的一段：結果會註明
+        elif S.setdefault('pxfail', {}).setdefault(p, 0) < 1 and os.path.exists(p):   # V0.9.05 第一次轉不了：先放旁邊，15 分鐘後再試一次，還是不行才當壞檔搬走
+            S['pxfail'][p] += 1; Q[p] = {'who': '再試一次', 't': time.time()}
         else: finish(E, p, {'_err': '轉 480p 失敗（可能是壞檔）', '_bad': True})  # 轉不了：多半是壞檔，記下來（之後修），不給幫手
     except Exception as ex:
         release(p); PXS['msg'] = f'轉 480p 出錯：{ex}'[:160]
@@ -1854,11 +1898,11 @@ def diag(E):
     return {'who': 'AI', 'why': f"顯示卡 {round(g or 0)}%、CPU {round(c or 0)}%，都沒跑滿：AI 本身就是這個速度"}
 
 
-def wifi_ssid():
+def wifi_ssid(sec=30):
     """這台現在連的 Wi-Fi 名稱；沒有無線網卡（插網路線）回 None；查不到回 ''."""
     if os.name != 'nt': return None
     c = S.setdefault('wifi', {})
-    if time.time() - c.get('t', 0) < 30: return c.get('v')
+    if time.time() - c.get('t', 0) < sec: return c.get('v')
     v = ''
     try:
         r = subprocess.run(['netsh', 'wlan', 'show', 'interfaces'], capture_output=True, timeout=15, creationflags=NOWIN, stdin=subprocess.DEVNULL)
@@ -1875,7 +1919,7 @@ def wifi_ssid():
 def bulk_here(E, b):
     """幫手這邊：(現在可以大量傳嗎, 說明)。主電腦開了 → 看 Wi-Fi 對不對；不對就試著連過去（5 分鐘最多一次）."""
     if not (b or {}).get('on'): return False, ''
-    want = str(b.get('ssid') or '').strip(); cur = wifi_ssid()
+    want = str(b.get('ssid') or '').strip(); cur = wifi_ssid(6)                    # V0.9.05 大量傳輸開著：6 秒看一次 Wi-Fi（換到公司網路馬上降回 1 MB/s）
     if not want: return True, '🚚 大量傳輸中'
     if cur is None and os.name != 'nt': return True, '🚚 大量傳輸中'                     # 不是 Windows（測試用）：查不到 Wi-Fi
     # V0.8.93 使用者說：只有 3GS_Golden（吃到飽、很快）才大量傳；公司網路（其他 Wi-Fi、插網路線）一律照平常 1 MB/s
@@ -2181,6 +2225,35 @@ def dl_prog(who, p, got, z):
     DLP[who] = {'n': os.path.basename(p), 'got': got, 'z': z, 't': now}
 
 
+def px_gb(E):
+    """480p 暫存資料夾總共多大（60 秒算一次）."""
+    C = S.get('pxgb')
+    if C and time.time() - C[0] < 60: return C[1]
+    try: z = round(sum(f.stat().st_size for f in pxdir(E).glob('*') if f.is_file()) / 1e9, 1)
+    except Exception: z = None
+    S['pxgb'] = (time.time(), z); return z
+
+
+def _use(E):
+    """跳舞、AI 大腦、轉 480p 現在各用多少顯示卡（跟「誰在用」同一份數字）."""
+    try:
+        import vs_who; v = vs_who.view(E)
+        return {c['k']: max(c['gpu'], c['enc'], c['dec']) for c in v['cards'] if c['k'] in ('dance', 'b2', 'px')} if v['ready'] else None
+    except Exception: return None
+
+
+ERRS = (('卡住 2 分鐘', 'AI 看到一半沒反應'), ('看太久', '太長了，看超過 6 小時'), ('moov atom', '影片沒錄完（檔案不完整）'), ('Invalid data', '檔案壞了'), ('轉 480p 失敗', '轉不出 480p（多半是壞檔）'), ('memory', '顯示卡或電腦記憶體不夠'),
+        ('Dml', '顯示卡出錯'), ('onnxruntime', '顯示卡出錯'), ('No such file', '檔案不見了'), ('Permission', '沒有權限讀這個檔'), ('No space', '硬碟滿了'), ('AI 沒跑完', 'AI 中途關掉了'))
+
+
+def plain(er):
+    """錯誤改成白話；原本的字留在後面（短）."""
+    er = str(er or '')
+    if not er: return ''
+    w = next((v for k, v in ERRS if k in er), '')
+    return f'{w}（{er[:80]}）' if w and not er.startswith(w) else er
+
+
 def dash(E):
     """V0.8.95 📊 跳舞精華儀表板：還沒轉 480p／轉中／轉好等著傳／傳輸中／已在 4080 排隊／AI 在看，各多少、多快、預計多久（看完的不算）."""
     now = time.time(); left_brief(E); Z = dict(_LB.get('L') or {}); me = lab('')
@@ -2224,7 +2297,7 @@ def dash(E):
             'rest': {'n': len(rest), 'gb': gb(rz), 'eta': int(rz / pbps) if pbps > 0 and px_on else 0},
             'conv': {'n': len(conv), 'pct': round(sum(J_[p].get('pct', 0) for p in conv) / len(conv)) if conv else 0, 'mbps': round(pbps / 1e6, 2), 'per_h': round(pph, 1), 'free': PXS.get('free'), 'msg': PXS.get('msg') or ''},
             'ready': {'n': len(ready), 'gb': gb(sum(pxz(p) for p in ready)), 'src_gb': gb(sum(Z[p] for p in ready))},
-            'given': {'n': len(given)},
+            'given': {'n': len(given)}, 'sq': sq_min(), 'pxgb': px_gb(E), 'badn': bad_count(E), 'use': _use(E),
             'helpers': H,
             'local': {'n': len(loc), 'x': (ls or {}).get('x'), 'mb': (ls or {}).get('mb'), 'on': _cfg(E).get('local', True) is not False},
             'ai': {'x': round(xs, 2), 'mbps': round(ai_bps / 1e6, 2), 'left_h': round(lsec / 3600, 1), 'est': est, 'eta': int(lsec / xs) if xs > 0 else 0}}
@@ -2269,7 +2342,7 @@ def results(E):
         o = (R or {}).get('_out') or ''
         w_, dy = who_of(os.path.basename(p))
         out.append({'p': p, 'n': os.path.basename(p), 'who': w_, 'day': dy, 'z': z, 'st': 'todo' if R is None else ('err' if R.get('_err') or R.get('_cut_err') else ('dance' if sg else 'none')),
-                    'err': (R or {}).get('_err') or (R or {}).get('_cut_err') or '', 'dur': (R or {}).get('dur') or 0, 'segs': sg, 'dl': round(sum(b - a for a, b, _ in sg), 1),
+                    'err': plain((R or {}).get('_err') or (R or {}).get('_cut_err')), 'dur': (R or {}).get('dur') or 0, 'segs': sg, 'dl': round(sum(b - a for a, b, _ in sg), 1),
                     'out': o if o and os.path.exists(o) else '', 'oz': os.path.getsize(o) if o and os.path.exists(o) else 0, 'like': bool((R or {}).get('_like')), 'fav': bool((R or {}).get('_fav')),
                     'by': lab((R or {}).get('_by')) if R else '', 'part': (R or {}).get('_part') or 0, 'ft': (R or {}).get('_t') or 0, 'sm': bool((R or {}).get('_sm'))})   # V0.7.78 哪台算的（比對 3060／4080）、後段壞掉只算前面幾秒
     try:
@@ -2281,7 +2354,9 @@ def results(E):
 
 def state(E):
     c = _cfg(E); I = S['inst']; J = S['job']
-    R = results(E) if c['src'] else []
+    C_ = S.get('resc')                                                           # V0.9.05 每一支都要看好幾個檔在不在：幾千支時 4 秒內不重看（按了什麼就馬上重看）
+    if C_ and C_[2] == c['src'] and time.time() - C_[0] < 4 and len(C_[1]) > 300: R = [dict(r) for r in C_[1]]
+    else: R = results(E) if c['src'] else []; S['resc'] = (time.time(), [dict(r) for r in R], c['src'])
     c = dict(c); c.pop('key', None)
     LV = dict(c.get('lv') or {})
     for r in R:                                                                  # V0.8.07 拆開時設過的等級，併成同一個主播後照樣帶過去

@@ -233,6 +233,7 @@ const VER='__VER__';
   const sweep=r=>{try{(r.querySelectorAll?r.querySelectorAll('input,textarea'):[]).forEach(NA);NA(r)}catch(_){}};
   document.addEventListener('focusin',e=>NA(e.target),true);document.addEventListener('pointerdown',e=>NA(e.target),true);
   new MutationObserver(M=>M.forEach(m=>m.addedNodes.forEach(n=>n.nodeType===1&&sweep(n)))).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('DOMContentLoaded',()=>sweep(document))})();
+{const si=window.setInterval.bind(window);window.setInterval=(f,t,...x)=>t>=1000&&typeof f==='function'?si(()=>{if(!document.hidden)f(...x)},t):si(f,t,...x)}   // V0.9.05 切到別的 App／分頁：每一頁都先不要一直問電腦，回來自己接著更新
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* V0.8.56 全部播放器共用倍速：記住上一次；常用 1／1.25／1.5／1.75／2，還能 ±0.01 微調 */
@@ -1271,12 +1272,13 @@ async function tDDash(){const tb=$('#tb');let T=null;const N=n=>(+n||0).toLocale
   const mbs=b=>b>=1048576?(b/1048576).toFixed(1)+' MB/s':b>0?Math.round(b/1024)+' KB/s':'0';
   const card=(ic,ti,big,sub,col)=>`<div style="border:1px solid ${col||'var(--vline,#3a414d)'};border-radius:14px;padding:10px 12px;background:#8881;min-width:0"><div class="mu" style="font-size:12px">${ic} ${ti}</div><div style="font-size:24px;font-weight:800;margin:2px 0;color:${col||'inherit'}">${big}</div><div class="mu" style="font-size:12px;line-height:1.45">${sub||''}</div></div>`;
   tb.innerHTML=`<div class="row" style="gap:8px;align-items:center;margin:4px 0 8px"><button class="pill" onclick="location.hash='tool/dance'">← 跳舞精華</button><span class="grow"></span><span id="ddT" class="mu" style="font-size:11px"></span></div><div id="ddB"></div>`;
+  tb.onclick=async e=>{if(!e.target.closest('[data-bb]'))return;if(!confirm('把「_待查壞檔」裡的搬回原本的位置、再看一次？\n真的壞掉的，看完會再搬回去。'))return;const r=await api('/api/dance',{a:'badback'});if(r&&r.message)toast(r.message,5000);draw()};
   async function draw(){if(!$('#ddB'))return clearInterval(T);const D=await api('/api/dance',{a:'dash'},{quiet:1}).catch(()=>null);if(!D||!D.ok||!$('#ddB'))return;
     const g='display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin:6px 0 12px';const H=D.helpers||[];
     const flow=[
       card('🎬','還沒看完（總共）',N(D.left.n)+' 支',`${D.left.gb} GB`),
       card('⏳',`${esc(D.me)} 還沒轉 480p`,N(D.rest.n)+' 支',`${D.rest.gb} GB${D.rest.eta?`<br>⏱ 再 ${hm(D.rest.eta)}（${fin(D.rest.eta)}）轉完`:''}${D.px_on?'':'<br>（沒在轉 480p：直接傳原檔）'}`),
-      card('🔵','轉 480p 中',N(D.conv.n)+' 支',`${D.conv.n?'平均 '+D.conv.pct+'%<br>':''}速度 ${D.conv.mbps} MB/s 原片・每小時 ${D.conv.per_h} 支${D.conv.free!=null?`<br>💽 硬碟剩 ${D.conv.free} GB`:''}${D.conv.msg?'<br>'+esc(D.conv.msg):''}`,'#5aa9ff'),
+      card('🔵','轉 480p 中',N(D.conv.n)+' 支',`${D.conv.n?'平均 '+D.conv.pct+'%<br>':''}速度 ${D.conv.mbps} MB/s 原片・每小時 ${D.conv.per_h} 支${D.conv.free!=null?`<br>💽 硬碟剩 ${D.conv.free} GB`:''}${D.pxgb!=null?`・480p 暫存共 ${D.pxgb} GB`:''}${D.sq?`<br><span style="color:#ffc94d">🐢 最近 1 小時有 ${D.sq} 分鐘被壓速度</span>`:''}${D.conv.msg?'<br>'+esc(D.conv.msg):''}`,'#5aa9ff'),
       card('📦','轉好、還沒傳',N(D.ready.n)+' 支',`480p ${D.ready.gb} GB（原片 ${D.ready.src_gb} GB）${D.pxall?'<br>全部先轉好模式':'<br>只先轉 50 支'}`),
       card('📤','已交給幫手',N(D.given.n)+' 支','傳輸中＋在幫手那邊排隊＋在看')];
     const hs=H.map(h=>{const dl=h.dl||{},pc=dl.z?Math.round(dl.got*100/dl.z):0;return `<div style="border:1px solid ${h.bulk_ok?'#ff9f43':'var(--vline,#3a414d)'};border-radius:14px;padding:10px 12px;margin:6px 0">
@@ -1287,14 +1289,16 @@ async function tDDash(){const tb=$('#tb');let T=null;const N=n=>(+n||0).toLocale
         ${card('🤖','AI 在看',N(h.scan_n)+' 支',`${h.x?`⚡ 整台 <b>${h.x}×</b>${h.win?`（最近 ${h.win===60?'1 小時':h.win+' 分'}）`:''}・${h.mb} MB/s`:'倍速還沒量出來'}<br>同時看 ${h.smart?'🧠 智能':N(h.par)+' 支'}`,'#7ee0a0')}
       </div>${h.bulk_msg?`<div style="font-size:12px;margin-top:4px;color:${h.bulk_ok?'#ff9f43':'#ffc94d'}">${esc(h.bulk_msg)}</div>`:''}</div>`}).join('')||'<div class="mu">還沒有幫手連上來</div>';
     const L=D.local;
+    const U=D.use,us=U?`<div style="font-size:13px;margin-top:4px">🎮 顯示卡現在：💃 跳舞 <b>${Math.round(U.dance||0)}%</b>・🧠 AI 大腦 <b>${Math.round(U.b2||0)}%</b>・🔵 轉 480p <b>${Math.round(U.px||0)}%</b></div>`:'';
     $('#ddB').innerHTML=`<div style="border-radius:14px;padding:12px;background:linear-gradient(135deg,rgba(126,224,160,.14),rgba(90,169,255,.12));margin-bottom:10px">
         <div class="mu" style="font-size:12px">⚡ 全部一起（${esc(D.me)}${L.n?'＋本機 AI':''}＋幫手）</div>
         <div style="font-size:30px;font-weight:900">${D.ai.x?D.ai.x+'×':'—'}</div>
         <div style="font-size:13px">還剩約 <b>${D.ai.left_h} 小時</b>的片${D.ai.est?'（先用一般畫質估）':'（估）'}${D.ai.eta?`・⏱ 預計再 <b>${hm(D.ai.eta)}</b>（${fin(D.ai.eta)}）全部看完`:''}</div>
-        <div class="mu" style="font-size:12px;margin-top:2px">${D.bulk&&D.bulk.on?`🚚 大量傳輸開著（幫手存到 ${D.bulk.gb} GB、Wi-Fi ${esc(D.bulk.ssid||'')}）`:'🐢 平常模式（幫手存 50 支、上傳下載限速）'}</div></div>
+        ${us}<div class="mu" style="font-size:12px;margin-top:2px">${D.bulk&&D.bulk.on?`🚚 大量傳輸開著（幫手存到 ${D.bulk.gb} GB、Wi-Fi ${esc(D.bulk.ssid||'')}）`:'🐢 平常模式（幫手存 50 支、上傳下載限速）'}</div></div>
       <b>${esc(D.me)}：轉 480p</b><div style="${g}">${flow.join('')}</div>
       <b>${esc(D.me)}：本機 AI</b><div style="${g}">${card('🖥','本機 AI 在看',N(L.n)+' 支',L.n?`⚡ ${L.x??'—'}×・${L.mb??'—'} MB/s`:(L.on?'沒有在看':'「這台自己也算」關著'),'#7ee0a0')}</div>
       <b>幫手電腦</b>${hs}`;
+    if(D.badn)$('#ddB').insertAdjacentHTML('beforeend',`<div style="border:1px solid var(--vline,#3a414d);border-radius:14px;padding:10px 12px;margin-top:10px;font-size:13px">⚠ 「_待查壞檔」裡有 <b>${N(D.badn)}</b> 支。以前這台很忙的時候，慢的也會被當成壞檔。<div style="margin-top:6px"><button class="pill" data-bb>🔁 搬回去再看一次</button></div></div>`);
     $('#ddT').textContent='更新 '+new Date().toLocaleTimeString()}
   draw();T=setInterval(draw,3000)}
 function fastH(f,inst){if(!f||!inst)return '';const c=f.cmp||{},t=c.t0?`（比過：原本 ${c.t0} 秒、加速版 ${c.t1} 秒，結果${c.same?'一樣':'不一樣'}）`:'';   // V0.9.04 ⚡ 跳舞 AI 加速版

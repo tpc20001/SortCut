@@ -740,7 +740,9 @@ class WebServer:
         if a == 'mode_del': return jresp(DN.modes_api(E, 'del', t=d.get('t')))
         if a == 'bulk': return jresp(DN.bulk_set(E, d.get('on'), d.get('gb'), d.get('ssid')))   # V0.8.92 🚚 大量傳輸
         if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), pxcap=d.get('pxcap'), upmb=d.get('upmb'), dlmb=d.get('dlmb'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto'), amax=d.get('amax'), lpar=d.get('lpar')))
+        if a not in ('dash', 'hello', 'take', 'prog'): DN.S.pop('resc', None)
         if a == 'install': return jresp(DN.install(E))
+        if a == 'badback': return jresp(DN.bad_back(E))
         if a == 'fast': return jresp(DN.fast_set(E, str(d.get('v') or '')))
         if a == 'start': return jresp(DN.start(E))
         if a == 'stop': return jresp(DN.stop(E))
