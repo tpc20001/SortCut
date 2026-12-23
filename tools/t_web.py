@@ -1,7 +1,8 @@
 """📱 手機頁每個工具頁真的開一次（V0.9.07）：有任何 JavaScript 錯誤＝沒過.
 自己跑：python3.11 tools/t_web.py　（開一個空的引擎＋手機網頁伺服器，再叫下面的瀏覽器去看）
 雲端：ui_smoke.py 在 Windows 上開好主視窗和伺服器後，叫 python tools/t_web.py <網址> <PIN 檔>"""
-import json, os, re, subprocess, sys, tempfile, time
+import faulthandler, json, os, re, subprocess, sys, tempfile, time
+faulthandler.enable()
 from pathlib import Path
 APP = Path(__file__).resolve().parent.parent / 'app'; sys.path.insert(0, str(APP))
 
@@ -17,10 +18,11 @@ def visit(url, pin):
     with sync_playwright() as p:
         try: b = p.chromium.launch()
         except Exception: b = p.chromium.launch(channel='msedge')
+        print('  瀏覽器', b.version, flush=True)
         pg = b.new_context(viewport={'width': 390, 'height': 844}).new_page(); pg.on('pageerror', lambda e: bad.append(f'{cur[0]}：{e}'[:400])); pg.on('dialog', lambda d: d.dismiss())
-        pg.goto(url); pg.wait_for_selector('#pin', timeout=60000); pg.wait_for_timeout(1000); pg.fill('#pin', pin); pg.keyboard.press('Enter')
+        pg.on('requestfailed', lambda r: print('  沒連到', r.url[:80], r.failure, flush=True)); pg.goto(url); print('  打開了', flush=True); pg.wait_for_selector('#pin', timeout=60000); pg.wait_for_timeout(1000); pg.fill('#pin', pin); pg.keyboard.press('Enter')
         try: pg.wait_for_selector('#pin', state='detached', timeout=40000)       # 雲端的電腦慢：等久一點
-        except Exception: return ['登入沒成功：' + pg.inner_text('body')[:300]] + bad
+        except Exception: return ['登入沒成功：' + pg.content()[-0:0] + pg.inner_text('body')[:300]] + bad
         pg.wait_for_timeout(1500)
         for k in keys():
             cur[0] = k; n = len(bad); pg.evaluate(f"location.hash={json.dumps(k)}"); pg.wait_for_timeout(1300); t = len(pg.inner_text('body')); print('  ✔' if len(bad) == n else '  ✖', k, t, '字', flush=True)
@@ -45,5 +47,5 @@ def start(E, W, S, port=8597):
 if __name__ == '__main__':
     if len(sys.argv) > 2:
         B = visit(sys.argv[1], Path(sys.argv[2]).read_text()); print('\n'.join(['✖ ' + x for x in B]) or 'WEB OK', flush=True); sys.exit(1 if B else 0)
-    E, W = serve(); S = W.WebServer(lambda: E, lambda: None, lambda fn: fn(), lambda: None, '0.0.00'); u, f = start(E, W, S)
-    r = subprocess.run([os.environ.get('PWPY') or sys.executable, __file__, u, f]).returncode; S.close(); os._exit(r)
+    E, W = serve(); S = W.WebServer(lambda: E, lambda: None, lambda fn: fn(), lambda: None, '0.0.00'); u, f = start(E, W, S); print('  伺服器開了', flush=True)
+    r = subprocess.run([os.environ.get('PWPY') or sys.executable, __file__, u, f]).returncode; print('  結束碼', r, '；伺服器', S.reqs, '個請求', S.err, flush=True); S.close(); os._exit(r)
