@@ -294,13 +294,34 @@ class Worker:
         if dur / st > 2000: st = dur / 2000.0
         return st
 
-    def vframes(self, fp, ff, ffprobe, stop=None, dog=None, still=3.0, still_gap=15.0):
-        """一支影片 → [(秒數, JPEG bytes)]。看門狗 dog 秒沒新畫面就殺掉、丟出 TimeoutError；完全抽不到畫面丟出 ValueError.
-        V0.8.96：dog 60 → 180 秒（硬碟很忙時 60 秒不夠）；FFmpeg 被限速時再照比例放寬；讓路（暫停）中不算；ffmpeg 開不起來＝SysErr（不是檔案的錯）."""
-        import subprocess
+    def vframes(self, fp, ff, ffprobe, stop=None, dog=None, still=3.0, still_gap=15.0, wf=None, info=None):
+        """一支影片 → ([(秒數, JPEG bytes)], 片長, 間隔)。看門狗 dog 秒沒新畫面就殺掉、丟出 TimeoutError；完全抽不到畫面丟出 ValueError.
+        V0.8.96：dog 60 → 180 秒；FFmpeg 被限速時再放寬；讓路（暫停）中不算；ffmpeg 開不起來＝SysErr（不是檔案的錯）.
+        V0.8.99 wf＝做法（🧪 AI 大腦分析比出來的；沒給＝原本的做法）：kf 只解關鍵畫面、hw 用顯示卡解碼、stepx 間隔放大幾倍、scale 畫面縮到多寬。
+        kf／hw 抽不出來、或這支的關鍵畫面隔太遠 → 自己退回原本的做法再抽一次（info['fb'] 記退回幾次）."""
         if not os.path.exists(fp): raise FileNotFoundError(fp)
-        dog = float(dog or DOGV); dur = self.vdur(fp, ffprobe); stp = self.vstep(dur or 600)
-        cmd = [ff, '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', fp, '-an', '-sn', '-vf', f'fps=1/{stp:.3f},scale=384:-2', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '5', '-']
+        wf = wf or {}; dog = float(dog or DOGV); dur = self.vdur(fp, ffprobe)
+        stp = self.vstep(dur or 600) * max(1.0, min(10.0, float(wf.get('stepx') or 1))); W = max(96, min(1024, int(wf.get('scale') or 384)))
+        kf = bool(wf.get('kf')); hw = bool(wf.get('hw'))
+        tries = [(kf, hw)] + ([(kf, False)] if kf and hw else []) + ([(False, False)] if kf or hw else [])
+        for n, (k_, h_) in enumerate(tries):
+            last = n == len(tries) - 1
+            try:
+                F = self._vf(fp, ff, dur, stp, W, k_, h_, stop, dog, still, still_gap)
+                if k_ and not last and dur > 0 and len(F) < max(2, dur / max(stp * 4, 20.0)): raise ValueError('關鍵畫面隔太遠')   # 例如 60 秒才一張關鍵畫面：只抽關鍵畫面會漏掉很多
+                return F, dur, stp
+            except (InterruptedError, SysErr): raise
+            except Exception as ex:
+                if last: raise
+                if info is not None: info['fb'] = info.get('fb', 0) + 1; info['fb_why'] = f'{type(ex).__name__}: {ex}'[:80]
+
+    def _vf(self, fp, ff, dur, stp, W, kf, hw, stop, dog, still, still_gap):
+        """跑一次 ffmpeg 抽畫面。kf：只解關鍵畫面，照真的時間每隔 stp 秒以上留一張（時間從 showinfo 讀）；不是 kf：每 stp 秒一張（原本的做法）."""
+        import subprocess, re
+        pre = [ff, '-hide_banner', '-nostdin', '-nostats'] + (['-skip_frame', 'nokey'] if kf else []) + (['-hwaccel', 'cuda'] if hw else [])
+        if kf: vf = f"select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,{stp:.3f})',scale={W}:-2,showinfo"; tail = ['-vsync' if getattr(self, '_vsync', False) else '-fps_mode', 'vfr']
+        else: vf = f'fps=1/{stp:.3f},scale={W}:-2'; tail = []
+        cmd = pre + ['-loglevel', 'info' if kf else 'error', '-i', fp, '-an', '-sn', '-vf', vf] + tail + ['-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '5', '-']
         try: P = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN | LOWPRI)
         except OSError as ex: raise SysErr(f'ffmpeg 開不起來：{ex}'[:200])
         box = {'t': time.time(), 'kill': ''}
@@ -319,9 +340,19 @@ class Worker:
                     return
                 time.sleep(0.5)
         threading.Thread(target=watch, daemon=True).start()
-        err = []
-        threading.Thread(target=lambda: err.append(P.stderr.read()[-600:]), daemon=True).start()
-        out_ = []; buf = b''; k = 0; prev = None; prev_t = -1e9
+        pts = []; err = []
+
+        def rd_err():                                                           # 一行一行讀：kf 要從 showinfo 拿每張畫面真的時間；其他的留最後幾行當錯誤訊息
+            try:
+                for ln in iter(P.stderr.readline, b''):
+                    if kf and b'pts_time:' in ln:
+                        m = re.search(rb'pts_time:\s*(-?[0-9.]+)', ln)
+                        if m: pts.append(float(m.group(1))); continue
+                    if b'Parsed_showinfo' in ln: continue
+                    err.append(ln); del err[:-8]
+            except Exception: pass
+        te = threading.Thread(target=rd_err, daemon=True); te.start()
+        raw = []; buf = b''
         rd = getattr(P.stdout, 'read1', None) or P.stdout.read                    # V0.8.96 read(65536) 會等到滿 64 KB 才回來 → 大影片解得慢時，明明有在出畫面卻被當成「沒有新畫面」殺掉；read1＝有多少先拿多少
         while True:
             ch = rd(65536)
@@ -332,16 +363,21 @@ class Worker:
                 if a_ < 0: buf = b''; break
                 b_ = buf.find(b'\xff\xd9', a_ + 2)
                 if b_ < 0: buf = buf[a_:]; break
-                jpg = buf[a_:b_ + 2]; buf = buf[b_ + 2:]; ts = round(k * stp, 2); k += 1; box['t'] = time.time()
-                self.beat('抽畫面')
-                sig = self.tiny(jpg)
-                if prev is not None and sig is not None and ts - prev_t < still_gap and self.diff(sig, prev) < still: continue   # 幾乎沒變、又離上一張很近：跳過
-                out_.append((ts, jpg)); prev = sig; prev_t = ts
-        P.wait()
+                jpg = buf[a_:b_ + 2]; buf = buf[b_ + 2:]; box['t'] = time.time()
+                self.beat('抽畫面'); raw.append((jpg, self.tiny(jpg)))
+        P.wait(); te.join(5)
         if box['kill'] == 'dog': raise TimeoutError(f'{int(dog)} 秒沒有新畫面')
         if box['kill'] == 'stop': raise InterruptedError('停了')
-        if not out_: raise ValueError(('抽不到畫面：' + (err[0].decode('utf-8', 'replace').strip() if err else ''))[:200])
-        return out_, dur, stp
+        et = b''.join(err).decode('utf-8', 'replace').strip()
+        if kf and not raw and not getattr(self, '_vsync', False) and 'fps_mode' in et and ('nrecognized' in et or 'not found' in et):   # 舊一點的 FFmpeg 不認得 -fps_mode：改用 -vsync 再來一次
+            self._vsync = True; return self._vf(fp, ff, dur, stp, W, kf, hw, stop, dog, still, still_gap)
+        if not raw: raise ValueError(('抽不到畫面：' + et[-300:])[:200])
+        out_ = []; prev = None; prev_t = -1e9; base = pts[0] if kf and len(pts) == len(raw) else 0.0
+        for k, (jpg, sig) in enumerate(raw):
+            ts = round(max(0.0, pts[k] - min(base, 0.0)), 2) if kf and len(pts) == len(raw) else round(k * stp, 2)
+            if prev is not None and sig is not None and ts - prev_t < still_gap and self.diff(sig, prev) < still: continue   # 幾乎沒變、又離上一張很近：跳過
+            out_.append((ts, jpg)); prev = sig; prev_t = ts
+        return out_
 
     def tiny(self, jpg):
         """16×16 灰階（比較畫面有沒有變）."""
