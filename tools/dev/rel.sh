@@ -15,7 +15,7 @@ json.dump(L,open(p,'w',encoding='utf-8'),ensure_ascii=False,indent=1)
 P
 for f in app/*.py; do python3.11 -m py_compile "$f"; done
 python3 tools/check_imports.py | tail -1
-git add -A app tools
+git add -A app tools .github
 git commit -q -m "V$VER：$TITLE" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 SHA=$(git rev-parse HEAD)
 git push -q origin main

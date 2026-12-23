@@ -49,6 +49,26 @@ def shot(w, name):
     except Exception as ex: print('  (截圖失敗)', name, ex, flush=True)
 
 
+def thr_cpu():
+    """{執行緒編號: 用掉幾秒 CPU}（Windows 問系統；Linux 看 /proc）."""
+    import threading; o = {}
+    if os.name != 'nt':
+        for t in os.listdir('/proc/self/task'): x = open(f'/proc/self/task/{t}/stat').read().rsplit(')', 1)[1].split(); o[int(t)] = (int(x[11]) + int(x[12])) / 100
+        return o
+    import ctypes as c; from ctypes import wintypes as wt; k = c.WinDLL('kernel32'); k.OpenThread.restype = wt.HANDLE; k.CreateToolhelp32Snapshot.restype = wt.HANDLE
+    class TE(c.Structure): _fields_ = [('sz', wt.DWORD), ('u', wt.DWORD), ('tid', wt.DWORD), ('pid', wt.DWORD), ('a', wt.LONG), ('b', wt.LONG), ('f', wt.DWORD)]
+    h = wt.HANDLE(k.CreateToolhelp32Snapshot(4, 0)); e = TE(); e.sz = c.sizeof(TE); r = k.Thread32First(h, c.byref(e)); me = os.getpid()
+    while r:
+        if e.pid == me:
+            t = k.OpenThread(0x40, False, e.tid)
+            if t:
+                F = [wt.FILETIME() for _ in range(4)]
+                if k.GetThreadTimes(wt.HANDLE(t), *[c.byref(x) for x in F]): o[int(e.tid)] = sum((x.dwHighDateTime << 32 | x.dwLowDateTime) for x in F[2:]) / 1e7
+                k.CloseHandle(wt.HANDLE(t))
+        r = k.Thread32Next(h, c.byref(e))
+    k.CloseHandle(h); return o
+
+
 def step(name, fn):
     print('  ▶', name, flush=True)
     try: fn(); pump(0.3); print('  ✔', name, flush=True)
@@ -268,7 +288,16 @@ def main():
     step('☁ 更新列不撐寬視窗', ubar)
     def idle():                                                                 # V0.6.69 閒著 10 秒用多少 CPU（畫面那邊），印出最花時間的
         import cProfile, pstats, io
-        w._page(0); pump(2.0); pr = cProfile.Profile(); c0 = time.process_time(); pr.enable(); pump(10.0); pr.disable()
+        w._page(0); pump(2.0); T0 = thr_cpu(); W_ = {}; go = [True]
+        def smp():                                                              # V0.9.07 每 50 毫秒看每條背景執行緒停在哪一行：抓「沒事卻一直在忙」的
+            while go[0]:
+                for k, f in list(sys._current_frames().items()): q = W_.setdefault(k, {}); x = f'{os.path.basename(f.f_code.co_filename)}:{f.f_lineno} {f.f_code.co_name}'; x += f' < {os.path.basename(f.f_back.f_code.co_filename)}:{f.f_back.f_lineno} {f.f_back.f_code.co_name}' if f.f_back else ''; q[x] = q.get(x, 0) + 1
+                time.sleep(0.05)
+        import threading; threading.Thread(target=smp, name='Smp', daemon=True).start()
+        c0 = time.process_time(); pump(10.0); go[0] = False; T1 = thr_cpu(); nm = {t.native_id: (t.name, t.ident) for t in threading.enumerate()}
+        print(f'  💤 閒著 10 秒 CPU {time.process_time() - c0:.2f} 秒；每條執行緒：', flush=True)
+        for tid, c in sorted(((k, v - T0.get(k, 0)) for k, v in T1.items()), key=lambda x: -x[1])[:6]: n_ = nm.get(tid, ('（不是 Python 的）', 0)); print(f'     {c:.2f} 秒 {n_[0]}', sorted(W_.get(n_[1], {}).items(), key=lambda x: -x[1])[:3], flush=True)
+        pr = cProfile.Profile(); c0 = time.process_time(); pr.enable(); pump(10.0); pr.disable()
         print(f'  💤 閒著 10 秒 CPU {time.process_time() - c0:.2f} 秒', flush=True)
         so = io.StringIO(); pstats.Stats(pr, stream=so).sort_stats('tottime').print_stats(12); print(so.getvalue()[-3500:], flush=True)
     step('閒著的 CPU', idle)
