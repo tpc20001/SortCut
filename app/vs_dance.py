@@ -374,15 +374,7 @@ TURN = S.setdefault('turn', {'who': 'dance', 'until': 0, 'wait': False})
 
 
 def _brain():
-    AG = getattr(sys, '_vs_aiG', None)
-    if not AG: return None
-    try:
-        ev = AG['ev']
-        for k in ('index', 'faces'):
-            x = ev.get(k) or {}
-            if x.get('run') and x.get('stage') == 'vprep' and '等前一個' in str(x.get('msg') or '') and not x.get('hold'): continue   # V0.8.52 只是在等（沒在用顯示卡）≠ 忙：不要讓跳舞白白停著
-            if x.get('run'): return {'k': k, 'done': x.get('done', 0), 'total': x.get('total', 0), 'msg': x.get('msg', ''), 'hold': x.get('hold', ''), 'rate': x.get('rate', 0)}
-    except Exception: pass
+    """V0.8.98 AI 大腦 1.0 拿掉了：只看 2.0."""
     return _brain2()
 
 
@@ -508,14 +500,6 @@ def gpu_work(E):
                                  'state': f"轉好 {SMQ.get('done', 0)} 支" + (f"・跳過 {SMQ['err']} 支" if SMQ.get('err') else '') + (f"・現在：{SMQ.get('cur')}" if SMQ.get('cur') else '')})
     B2 = _brain2()
     if B2: W.append({'c': 'brain2', 'k': '🧠 AI 大腦 2.0', 'on': 'GPU', 'pct': round(B2['done'] * 100 / B2['total']) if B2['total'] else 0, 'left': max(0, B2['total'] - B2['done']), 'state': ('⏸ ' + B2['hold']) if B2.get('hold') else ((B2.get('msg') or '')[:60] or '算中')})
-    if B and B['k'] == 'b2': B = None
-    if B: W.append({'c': 'brain', 'k': '🧠 AI 大腦 ' + ('建索引' if B['k'] == 'index' else '找臉'), 'on': 'GPU', 'pct': round(B['done'] * 100 / B['total']) if B['total'] else 0, 'left': max(0, B['total'] - B['done']), 'state': ('⏸ ' + B['hold']) if B.get('hold') else ((B.get('msg') or '')[:60] or '算中')})
-    else:                                                                       # V0.8.47 沒在建也寫出來（以前整行不見，看不出 AI 大腦在等什麼）
-        AG = getattr(sys, '_vs_aiG', None) or {}; ix = {}
-        try: ix = AG.get('ev', {}).get('index') or {}
-        except Exception: pass
-        vp = bool(AG.get('vprep'))
-        W.append({'c': 'brain', 'k': '🧠 AI 大腦 建索引', 'on': 'GPU', 'state': ('影片批次在等：' + (ix.get('msg') or '')[:50]) if vp else ('沒在建' + (f"（上次：{(ix.get('msg') or '')[:40]}）" if ix.get('msg') else '') + '；要建就在 AI 大腦按 🔄 建索引')})
     try:
         if getattr(E, 'cv_active', None): W.append({'c': 'conv', 'k': '🎞 SortCut 轉檔', 'on': 'GPU 編碼', 'n': len(E.cv_active), 'state': '轉檔中'})
         if getattr(E, 'th_active', None): W.append({'c': 'thumb', 'k': '🖼 SortCut 預覽圖', 'on': 'CPU＋解碼', 'n': len(E.th_active), 'state': '做預覽圖'})
@@ -2416,15 +2400,11 @@ def modes_api(E, op='view', **kw):
 
 def work_ctl(E, c, a='stop'):
     """V0.8.25 後台懸浮窗：每一件正在用顯示卡／CPU 的事都能直接停."""
-    import vs_ai as A
     if c in ('dance', 'all'): S['job']['stop'] = True
     if c in ('helper', 'all'): helper_setup(E, on=False)
     if c in ('px', 'all'):
         c_ = _cfg(E); c_['pxcap'] = 0; E.cfg.set('dance', c_)
-    if c in ('brain', 'all'):
-        try: A.index_stop(E); A.faces_stop(E)
-        except Exception: pass
-    if c in ('brain2', 'all'):                                                   # V0.8.75 🧠 AI 大腦 2.0 停
+    if c in ('brain', 'brain2', 'all'):                                                   # V0.8.75 🧠 AI 大腦 2.0 停
         try:
             import vs_brain2; vs_brain2.job_stop(E, '在後台按了「全部停」' if c == 'all' else '在後台按了停')
         except Exception: pass

@@ -850,41 +850,11 @@ class WebServer:
         return jresp(vs_who.view(self.E()))
 
     def api_ai(self, req):
-        """V0.7.18 🧠 AI 找照片：GET 看狀態／縮圖／原圖；POST {a: install|dl|rm|sel|folders|cpu|index|stop|search|bench|classify}."""
+        """V0.8.98 ⚙ AI 元件和模型（AI 大腦 2.0 用；AI 大腦 1.0 拿掉了）：GET 看狀態；POST {a: install|quick|dl|dl_stop|rm|use|cpu|old_del}."""
         import vs_ai as AI
         E = self.E()
         if req.method == 'GET':
-            a = req.q('a')
-            if a == 'th':
-                b = AI.thumb(E, int(req.q('id', '0') or 0)) or AI.preview(E, int(req.q('id', '0') or 0), 256)     # V0.7.34 沒有縮圖：現做一張
-                return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else Resp(404, b'', 'text/plain')
-            if a == 'fth':
-                b = AI.face_thumb(E, int(req.q('id', '0') or 0))
-                return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=86400'}) if b else Resp(404, b'', 'text/plain')
-            if a == 'vid':                                                              # V0.8.16 AI 大腦找到的影片：直接播（只給索引裡有的影片，支援拖時間軸）
-                p = AI.vid_of(E, int(req.q('id', '0') or 0))[0]
-                if not p or not os.path.isfile(p): return Resp(404, b'', 'text/plain')
-                total = os.path.getsize(p); a_, b_ = 0, total - 1; code = 200
-                m = re.match(r'bytes=(\d*)-(\d*)', req.headers.get('range') or '')
-                if m:
-                    if m.group(1): a_ = int(m.group(1)); b_ = int(m.group(2)) if m.group(2) else total - 1
-                    elif m.group(2): a_ = max(0, total - int(m.group(2)))
-                    b_ = min(b_, total - 1)
-                    if a_ > b_: return Resp(416, b'', 'text/plain', {'Content-Range': f'bytes */{total}'})
-                    code = 206
-                return Resp(code, b'', CT.get(Path(p).suffix.lower(), 'application/octet-stream'), {'Cache-Control': 'no-store'}, file=(p, a_, b_, total))
-            if a == 'img':                                                              # 只給索引裡有的照片
-                p = AI.path_of(E, int(req.q('id', '0') or 0))
-                if not p or not os.path.isfile(p): return Resp(404, b'', 'text/plain')
-                ext = os.path.splitext(p)[1].lower(); mt = {'.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp'}.get(ext, 'image/jpeg')
-                iid_ = int(req.q('id', '0'))
-                if req.q('orig'):                                                        # V0.7.35 ⬇ 下載原檔
-                    import urllib.parse as _up
-                    fn = os.path.basename(p); return Resp(200, open(p, 'rb').read(), mt if ext in ('.png', '.webp', '.gif', '.bmp', '.jpg', '.jpeg') else 'application/octet-stream', {'Content-Disposition': "attachment; filename*=UTF-8''" + _up.quote(fn)})
-                if ext not in ('.jpg', '.jpeg', '.jfif', '.png', '.webp', '.gif', '.bmp') or os.path.getsize(p) > 4 * 1024 * 1024:   # V0.7.34 大檔、HEIC、TIF、RAW：轉成 1600 的 JPEG（手機才看得到、也比較快）
-                    b = AI.preview(E, iid_, 1600) or AI.thumb(E, iid_)
-                    if b: return Resp(200, b, 'image/jpeg', {'Cache-Control': 'private, max-age=3600'})
-                return Resp(200, open(p, 'rb').read(), mt, {'Cache-Control': 'private, max-age=3600'})
+            if req.q('a') in ('th', 'fth', 'vid', 'img'): return Resp(404, b'', 'text/plain')   # 1.0 的縮圖／影片網址：沒有了
             return jresp(AI.state(E))
         d = req.json() or {}; a = d.get('a')
         if a == 'install': return jresp(AI.install(E))
@@ -892,39 +862,23 @@ class WebServer:
         if a == 'dl': return jresp(AI.download(E, d.get('name', '')))
         if a == 'dl_stop': (AI._G(E)['dl'].get(d.get('name', '')) or {})['cancel'] = True; return jresp({'ok': True, 'message': '停止下載中…'})
         if a == 'rm': return jresp(AI.remove_model(E, d.get('name', '')))
-        if a == 'sel': return jresp(AI.set_models(E, d.get('names') or []))
-        if a == 'folders': E.cfg.set('ai_folders', [f for f in (d.get('folders') or []) if f]); return jresp({'ok': True})
-        if a == 'cpu': E.cfg.set('ai_cpu', bool(d.get('v'))); AI.shutdown(E); return jresp({'ok': True})
-        if a in ('auto', 'mix'): E.cfg.set('ai_' + a, bool(d.get('v'))); AI.start_auto(E); return jresp({'ok': True})
-        if a == 'index': return jresp(AI.index_all(E))
-        if a == 'idx_kind': E.cfg.set('ai_idx', [k for k in (d.get('kinds') or []) if k in ('photo', 'video')]); return jresp({'ok': True})
-        if a == 'hist_del': return jresp(AI.hist_del(E, d.get('q') or ''))
-        if a == 'index_vid': return jresp(AI.index_videos(E))
-        if a == 'vstep': E.cfg.set('ai_vstep', int(d.get('v') or 2)); AI._G(E).pop('fst', None); return jresp({'ok': True})
-        if a == 'stop': return jresp(AI.index_stop(E))
-        if a == 'search': return jresp(AI.search(E, text=d.get('q', ''), iid=d.get('img'), b64=d.get('b64', ''), k=d.get('k') or 200, models_=d.get('models'), kind=d.get('kind') or 'photo', folder=d.get('folder') or '', **({'pid': int(d['pid'])} if d.get('pid') else {})))
-        if a == 'bench': return jresp(AI.bench(E))
-        if a == 'list': return jresp(AI.list_all(E, d.get('off') or 0, d.get('lim') or 300, d.get('kind') or 'photo', d.get('folder') or '', int(d['pid']) if d.get('pid') else None, bool(d.get('direct'))))
-        if a == 'dirs': return jresp(AI.dirs(E, d.get('folder') or '', d.get('kind') or 'photo'))
-        if a == 'faces':
-            if not AI.have_model(E, AI.FACE[0]): r = AI.download(E, AI.FACE[0]); r['message'] = r.get('message', '') + '；下載好再按一次'; return jresp(r)
-            return jresp(AI.faces(E, d.get('recluster')))
-        if a == 'faces_stop': return jresp(AI.faces_stop(E))
-        if a == 'people': return jresp(AI.people(E, d.get('kind', ''), d.get('min', 3)))
-        if a == 'person': return jresp(AI.person(E, d.get('pid')))
-        if a == 'notperson': return jresp(AI.not_person(E, d.get('pid'), d.get('ids') or []))
-        if a == 'name': return jresp(AI.name_person(E, d.get('pid'), d.get('name', ''), d.get('kind'), d.get('hidden')))
-        if a == 'to_jpg':                                                         # V0.7.26 送去 JPG 快速分類（整理的引擎）
-            F_ = sys.modules.get('fc_app'); FE = getattr(F_, 'ENG', None) if F_ else None
-            if FE is None: return jresp({'ok': False, 'message': '整理（FileCompare）還沒準備好，等一下再按'})
-            import fc_jpg as FJ
-            P = [AI.path_of(E, int(i)) for i in (d.get('ids') or [])[:20000]]; r = FJ.load_paths(FE, P, '🧠 ' + str(d.get('q') or 'AI 找到的'))
-            if r.get('ok'): r['folder'] = FJ.state(FE).get('folder') or ''
-            return jresp(r)
-        if a == 'classify':
-            P = [AI.path_of(E, int(i)) for i in (d.get('ids') or [])[:5000]]
-            return jresp(AI.classify(E, P, d.get('dst', ''), d.get('mode', 'copy'), note='🧠 ' + str(d.get('q') or '')))
-        return jresp({'ok': False, 'message': '不認得的動作'}, 400)
+        if a == 'use':                                                            # 2.0 用這個模型：還沒建過索引 → 直接選；已經有索引 → 換模型＝整個重做（頁面按之前問過了）
+            import vs_brain2 as B2
+            n = str(d.get('name') or '')
+            if n not in AI.INFO or n == AI.FACE[0]: return jresp({'ok': False, 'message': '不認得的模型'})
+            if not AI.have_model(E, n): return jresp({'ok': False, 'message': '這個模型還沒下載'})
+            if B2.index_model(E):
+                try: MF_ = __import__('vs_mainfirst'); MF_._reg()['web'].pop(threading.get_ident(), None)   # 要等手上的停下來，本來就會久
+                except Exception: pass
+                return jresp(B2.model_switch(E, n))
+            E.cfg.set('ai_models', [n] + [m for m in (E.cfg.get('ai_models') or []) if m != n]); return jresp({'ok': True, 'message': f'好，建索引會用 {AI.INFO[n][1]}'})
+        if a == 'cpu':
+            import vs_brain2 as B2
+            E.cfg.set('ai_cpu', bool(d.get('v'))); busy = any((B2.G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos'))
+            if not busy: threading.Thread(target=B2.stop_all, daemon=True).start()   # 沒在忙：AI 工人關掉，下次用到會照新的設定開
+            return jresp({'ok': True, 'message': ('改成只用 CPU（會慢很多）' if d.get('v') else '改回用顯示卡') + ('；正在建索引，這一段做完才會換' if busy else '')})
+        if a == 'old_del': return jresp(AI.old_delete(E))
+        return jresp({'ok': False, 'message': 'AI 大腦 1.0 已經拿掉了，請用 AI 大腦 2.0'}, 400)
 
     def api_yield(self, req):
         """V0.5.71 🤝 讓路給 TikLive：GET 看等級；POST {on, max, nv} 改設定."""
@@ -1233,14 +1187,8 @@ class WebServer:
         if a == 'gw':                                                            # V0.8.63 顯示卡分數（0～10；0＝先停幾小時）
             import vs_dance as DN; r_ = DN.gw_set(E, str(d.get('k') or ''), int(d.get('v') or 0), d.get('h')); r_['ctl'] = E.bg_view(); return jresp(r_)
         if a == 'brain_first':                                                   # V0.8.49 🧠 AI 大腦插隊（跳舞先暫停）
-            import vs_dance as DN, vs_ai as A_; r_ = DN.brain_first(int(d.get('k') or 30))
-            try:                                                                 # AI 大腦現在沒在做：順便把影片索引接著做（做過的會跳過）
-                G_ = A_._G(E)
-                if d.get('c') == 'brain2': r_['message'] = r_['message'].replace('AI 大腦', 'AI 大腦 2.0', 1); raise StopIteration   # V0.8.75 2.0 插隊：不要順便開 1.0 的影片索引
-                if not G_.get('vprep') and not (G_['ev'].get('index') or {}).get('run'):
-                    r2 = A_.index_videos(E); r_['message'] += '；' + str(r2.get('message') or ('開始接著建影片索引' if r2.get('ok') is not False else ''))
-            except StopIteration: pass
-            except Exception as ex: r_['message'] += f'；影片索引沒接上：{ex}'[:80]
+            import vs_dance as DN; r_ = DN.brain_first(int(d.get('k') or 30))
+            r_['message'] = r_['message'].replace('AI 大腦', 'AI 大腦 2.0', 1)        # V0.8.98 只剩 2.0
             r_['ctl'] = E.bg_view(); return jresp(r_)
         if a == 'work':                                                          # V0.8.25 懸浮窗：停掉某一件（跳舞／幫手／480p／AI 大腦／轉檔／預覽圖／全部）
             import vs_dance as DN; r_ = DN.work_ctl(E, str(d.get('c') or d.get('k') or '')); r_['ctl'] = E.bg_view(); return jresp(r_)

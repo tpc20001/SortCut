@@ -46,7 +46,7 @@ class Worker:
 
     def _start(self):
         E = self.E; py = self.py or py_exe(E)
-        if not py: self.err = '還沒安裝 AI 元件（在 AI 大腦 1.0 先裝一次）'; return False
+        if not py: self.err = '還沒安裝 AI 元件（在 AI 大腦 2.0 下面的「⚙ AI 元件和模型」按安裝）'; return False
         d = ddir(E); self._kill_old(d)
         src = Path(__file__).with_name('vs_b2_worker.py')
         cmd = [py, '-I', str(src), '--data', str(d)] + self.extra + (['--cpu'] if getattr(E, 'cfg', None) and E.cfg.get('ai_cpu') else [])
@@ -181,11 +181,38 @@ def scan(E, only=None):
 
 
 # ------------------------------------------------------------------ 第 3 步：照片（模型跟 1.0 共用同一份檔案，不重複下載）
-def model_name(E):
+def index_model(E):
+    """V0.8.98 索引是用哪個模型做的（記在資料庫裡）；還沒記過回 ''. 不同模型算出來的東西不能混在一起，所以索引只認這一個."""
     try:
-        import vs_ai; L = [m for m in (E.cfg.get('ai_models') or []) if m != vs_ai.FACE[0] and vs_ai.have_model(E, m)]
+        r = _q1(E, "SELECT v FROM meta WHERE k='model'", ()); return str(r[0]) if r and r[0] else ''
+    except Exception: return ''
+
+
+def model_name(E):
+    """2.0 現在用哪個模型：索引已經認定一個 → 就是它（它的檔案不見了就回 ''，不會偷偷換別的）；還沒做過 → 勾選的第一個有下載的."""
+    try:
+        import vs_ai; m = index_model(E)
+        if m: return m if vs_ai.have_model(E, m) else ''
+        L = [x for x in (E.cfg.get('ai_models') or []) if x != vs_ai.FACE[0] and vs_ai.have_model(E, x)]
+        if not L: L = [x[0] for x in vs_ai.MODELS if vs_ai.have_model(E, x[0])]   # 沒勾、但有下載的：用清單上排最前面的
         return L[0] if L else ''
     except Exception: return ''
+
+
+def model_switch(E, name):
+    """換模型＝整個索引重做（不同模型的結果不能混）。先停下手上的，清掉算好的畫面特徵（縮圖留著），全部改回待做，再開始建."""
+    import vs_ai
+    name = str(name or '')
+    if name not in vs_ai.INFO or name == vs_ai.FACE[0]: return {'ok': False, 'message': '不認得的模型'}
+    if not vs_ai.have_model(E, name): return {'ok': False, 'message': '這個模型還沒下載'}
+    if name == index_model(E): return {'ok': False, 'message': '索引本來就是用這個模型'}
+    job_stop(E, '換模型'); w = worker(E); t_ = time.time()
+    while time.time() - t_ < 180 and any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos')) and w.alive(): time.sleep(0.5)
+    r = w.call('reset_model', timeout=600, name=name)
+    if not r.get('ok'): return r
+    E.cfg.set('ai_models', [name] + [m for m in (E.cfg.get('ai_models') or []) if m != name]); G.pop('cdb', None); G.pop('tst', None)
+    j = job_get(E); job_start(E, j.get('only') or None, None)
+    return {'ok': True, 'message': f"換成 {vs_ai.INFO[name][1]}：{r.get('n', 0):,} 個改回待做，開始重做索引"}
 
 
 def photos(E, model=None, only=None, strict=False):
@@ -299,6 +326,9 @@ def boot(E):
     if os.name == 'nt' and time.time() - G.get('reap_t', 0) >= 600:
         try: threading.Thread(target=reap, args=(E,), daemon=True).start()   # V0.8.91 順便清掉留在背景的舊工人（10 分鐘最多一次）
         except Exception: pass
+    try:
+        import vs_ai; vs_ai.retire(E)                                         # V0.8.98 AI 大腦 1.0 拿掉了：它還在背景跑的（每天自動建索引、它的工人）停掉；做過就不再做
+    except Exception: pass
     _fix896(E)
     if not job_get(E).get('on'): return False
     t = G.get('jt')
@@ -444,8 +474,8 @@ def _job_run(E):
             _jev(run=True, phase=ph, state='run', why='', until=0, msg={'scan': '看有哪些檔案', 'photos': '做照片', 'videos': '做影片'}.get(ph, ph))
             t0 = time.time(); strict = zero >= 5                                  # 連 5 次都卡在同一個地方、一個都沒做成：這次不管了，失敗就算那個檔案的（一定會往下走）
             if ph == 'scan': r = scan(E, j.get('only') or None)
-            elif ph == 'photos': r = photos(E, j.get('model') or None, j.get('only') or None, strict)
-            else: r = videos(E, j.get('model') or None, j.get('only') or None, strict)
+            elif ph == 'photos': r = photos(E, None, j.get('only') or None, strict)
+            else: r = videos(E, None, j.get('only') or None, strict)
             G['yld'] = None; G['cap'] = 0                                          # 新的一段：讓路、限速狀態重新送一次
             if G.get('paused'): worker(E).call('pause', timeout=10, why=G['paused'])
             if not r.get('ok'):
@@ -495,7 +525,7 @@ def _job_run(E):
 
 # ------------------------------------------------------------------ 第 7 步：搜尋
 def search(E, q, kind='', folder=None, lim=200, model=None):
-    m = model or job_get(E).get('model') or model_name(E)
+    m = model or model_name(E)
     if not m: return {'ok': False, 'message': '還沒有可用的模型'}
     import vs_ai
     return worker(E).call('search', timeout=180, q=str(q), kind=kind if kind in ('p', 'v') else '', roots=[folder] if folder else [], lim=int(lim), mdata=str(vs_ai.adir(E)), model=m)
@@ -667,7 +697,9 @@ def diag(E, st):
     t = G.get('jt'); alive = bool(t and t.is_alive()); ph = (ev.get('phase') if alive else '') or j.get('phase') or ''
     tin = n.get('in_p', 0) + n.get('in_v', 0); tout = n.get('out_p', 0) + n.get('out_v', 0); toff = n.get('off_p', 0) + n.get('off_v', 0)
     yl = G.get('paused') or G.get('yld') or ''; cap = ff_cap()
-    if not st.get('model'): state, head = 'nomodel', '⚠ 還沒有可以用的模型 → 在下面「⚙ AI 元件和模型」下載一個，才能建索引'
+    if not st.get('model'):
+        im = st.get('imodel') or ''
+        state, head = 'nomodel', (f'⚠ 索引是用 {im} 做的，可是這個模型的檔案不見了 → 在下面「⚙ AI 元件和模型」重新下載它（或換別的模型整個重做）' if im else '⚠ 還沒有可以用的模型 → 在下面「⚙ AI 元件和模型」下載一個，才能建索引')
     elif j.get('on') and alive:
         if ev.get('state') == 'retry':
             state, head = 'retry', f"⚠ 剛剛出錯，{_dur((ev.get('until') or 0) - time.time())}後自己再試（第 {int(ev.get('tries') or 1)} 次）：{ev.get('why') or ''}"
@@ -700,7 +732,7 @@ def diag(E, st):
 
 def status(E):
     """V0.8.96 不再每次都去問工人（工人在忙時這裡會卡好幾秒，還會害「🛟 主程式優先」以為程式卡住、把 FFmpeg 壓到 5%）：數字直接唯讀看資料庫."""
-    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['model'] = st['job'].get('model') or model_name(E)
+    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['model'] = model_name(E); st['imodel'] = index_model(E)
     n = todo_stat(E)
     if n is not None:
         st['n'] = n; st['info'] = dict(st.get('info') or {}, **{k: n[k] for k in ('files', 'done', 'todo', 'bad', 'gone', 'photos', 'videos')})

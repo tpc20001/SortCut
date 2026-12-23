@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.8.97'
+APP_VERSION = '0.8.98'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -5945,7 +5945,7 @@ class ModeSwitch(QFrame):
     def __init__(self, on_mode):
         super().__init__(); self.setObjectName('msw'); self.on_mode = on_mode; self.m = 'vs'; self.bs = {}
         h = QHBoxLayout(self); h.setContentsMargins(3, 3, 3, 3); h.setSpacing(2); self.h = h; self.lab = {}
-        for k, ic, n, tip in (('vs', '🎬', 'VideoSift', '10 秒剪輯、分級'), ('fc', '🎞', 'MP4', '影片 16 格快速分類（所有影片格式）'), ('jpg', '🖼', 'JPG', '圖片快速分類（所有圖片格式）'), ('h265', '🗜', 'H265', 'SSIM 轉檔瘦身'), ('ai', '🧠', 'AI', 'AI 找照片：打字找照片、人臉、以圖搜圖')):
+        for k, ic, n, tip in (('vs', '🎬', 'VideoSift', '10 秒剪輯、分級'), ('fc', '🎞', 'MP4', '影片 16 格快速分類（所有影片格式）'), ('jpg', '🖼', 'JPG', '圖片快速分類（所有圖片格式）'), ('h265', '🗜', 'H265', 'SSIM 轉檔瘦身'), ('ai', '🧠', 'AI', 'AI 大腦 2.0：打字找照片、影片')):
             b = QPushButton(f'{ic}\n{n}'); b.setCheckable(True); b.setToolTip(f'{n}：{tip}'); b.setCursor(Qt.PointingHandCursor); b.setMinimumHeight(40)
             b.clicked.connect(lambda _=False, k=k: self.on_mode(k)); h.addWidget(b, 1); self.bs[k] = b; self.lab[k] = (ic, n)
         self.set(self.m)
@@ -8139,10 +8139,9 @@ class AdvPage(QWidget):
             ev = XF_.ev_state(ENG)
             if ev and ev.get('run'): live[77] = f"▶ 在傳 {ev['run']} 筆・還剩 {ev['left'] / 1e9:.1f} GB" + (f"・{ev['rate']} MB/s" if ev.get('rate') else '')
         except Exception: pass
-        try:
-            import vs_ai as AI_
-            ix_ = AI_._G(ENG)['ev'].get('index') or {}
-            if ix_.get('run'): live[79] = f"▶ 建索引 {ix_.get('done', 0):,}／{ix_.get('total', 0):,} 張"
+        try:                                                                     # V0.8.98 🧠 AI 大腦 2.0 在建索引：格子上寫一行
+            j2_ = ((getattr(sys, '_vs_b2G', None) or {}).get('ev') or {}).get('job') or {}
+            if j2_.get('run'): live[79] = '▶ ' + str(j2_.get('msg') or '建索引中')[:44]
         except Exception: pass
         self._fill(live)
 
@@ -8159,7 +8158,7 @@ class NavList(QListWidget):
                                     (61, '整理的操作紀錄', '🧾')]),
               ('設定與說明', '#9aa5b3', [(3, '設定：SortCut', '⚙'), (62, '設定：整理（FileCompare）', '🔧'), (5, '版本與更新', '⟳'),
                                      (8, '使用說明', '📖'), (64, '說明：整理', '📖'), (4, 'LOG', '📜'), (63, 'LOG：整理', '📜')])]
-    ADV = [('🧠 AI', [(79, 'AI 找照片', '🧠', '打「聖誕節」「狗狗」就找到照片、以圖搜圖、一次分類（自己電腦跑，不上傳）')]),
+    ADV = [('🧠 AI', [(79, 'AI 大腦 2.0', '🧠', '照片＋影片一起找：打「牛仔褲」「海邊」「狗狗」就找到（自己電腦跑，不上傳）')]),
            ('📱 手機入口', [(81, '其他手機入口（工作／私人…）', '📱', '再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）')]),
            ('📥 照片整理', [(80, 'IG 整理', '📥', '各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'), (82, '跳舞精華', '💃', '螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）')]),
            ('🚛 搬檔', [(77, '穩定搬檔', '🚛', '左邊放要搬的、右邊選目的資料夾、中間調速度：排隊慢慢搬，不會把硬碟吃滿'), (15, '整顆搬到另一顆', '📦', '整顆硬碟搬到另一顆，預覽圖、紀錄跟著走')]),
@@ -8732,7 +8731,7 @@ class Main(QMainWindow):
         self.advp = AdvPage(self); self.stack.addWidget(self.advp)                       # 第 24 個：🧩 進階功能（V0.7.17）
         try:
             import vs_aipage as AIP; self.aip = AIP.AiPage(self, ENG)
-        except Exception: ENG.log.err('🧠 AI 找照片頁'); self.aip = QLabel('🧠 AI 找照片載入失敗（LOG 有原因）')
+        except Exception: ENG.log.err('🧠 AI 大腦 2.0 頁'); self.aip = QLabel('🧠 AI 大腦 2.0 這一頁載入失敗（LOG 有原因）')
         self.stack.addWidget(self.aip)                                                    # 第 25 個：🧠 AI 找照片（V0.7.18）
         try:
             import vs_igpage as IGP; self.igp = IGP.IgPage(self, ENG)
@@ -9727,7 +9726,7 @@ class Main(QMainWindow):
             self.stack.setCurrentIndex(25)
             if self._cover_ready and self.outer.currentIndex() == 0: self.outer.setCurrentIndex(1)
             if self._cover_ready: ENG.cfg.set('last_page', int(i))
-            try: self.ptitle.setText('🧠 AI 大腦 1.0（舊）・上面橘色按鈕打開 2.0')
+            try: self.ptitle.setText('🧠 AI 大腦 2.0')
             except Exception: pass
             if hasattr(self.aip, 'refresh'): self.aip.refresh(True)
             return

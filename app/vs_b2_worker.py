@@ -137,6 +137,32 @@ class Worker:
 
     def op_pause(self, r): self.paused = str(r.get('why') or ''); return {}
 
+    def pin_model(self, name):
+        """V0.8.98 索引只認一個模型：第一次做的時候記下來；之後別的模型不准寫進來（不同模型算的不能混，混了搜尋會亂）."""
+        r = self.db.q("SELECT v FROM meta WHERE k='model'"); cur = r[0][0] if r else ''
+        if not cur: self.db.x("INSERT OR REPLACE INTO meta VALUES('model',?)", (name,)); self.db.commit(); return
+        if cur != name: raise SysErr(f'索引是用 {cur} 做的，現在選的是 {name}：不能混在一起（要換模型請在「⚙ AI 元件和模型」按「換成這個、重做索引」）')
+
+    def op_reset_model(self, r):
+        """換模型：算好的畫面特徵全部清掉（縮圖留著）、做好／壞檔的都改回待做、記下新的模型."""
+        name = str(r.get('name') or '')
+        if not name: return {'ok': False, 'message': '沒說要換成哪個'}
+        for t in ('ph', 'vd'):
+            th = getattr(self, t, None)
+            if th is not None and th.is_alive(): return {'ok': False, 'message': '還在建索引，先停下來再換'}
+        n = self.db.q('SELECT COUNT(*) FROM files WHERE state IN (1,-1)')[0][0]
+
+        def wr(c):
+            c.execute('DROP TABLE IF EXISTS frames')                             # 整張表丟掉比一筆一筆刪快很多（幾百萬筆也只要一下）
+            c.execute('CREATE TABLE frames(id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, ts REAL DEFAULT 0, emb BLOB NOT NULL)'); c.execute('CREATE INDEX IF NOT EXISTS frames_file ON frames(file_id)')
+            c.execute("UPDATE files SET state=0, tries=0, nf=0, err='' WHERE state IN (1,-1)")
+            c.execute("INSERT OR REPLACE INTO meta VALUES('model',?)", (name,))
+        self.db.tx(wr); self.db.full += 1; self.mx = None
+        if self.models is not None:
+            try: self.models.unload()
+            except Exception: pass
+        return {'n': n}
+
     def op_cap(self, r):
         """V0.8.96 主程式告訴工人：FFmpeg 現在被壓到幾 %（None＝沒有）。被壓的時候抽畫面本來就慢，等久一點、不要當成壞檔."""
         v = r.get('cap'); self.cap = float(v) if v is not None else None; return {}
@@ -495,7 +521,7 @@ class Worker:
             st['off'] = off[:5]
             if roots and not live: raise SysErr('要做的資料夾現在都找不到（硬碟沒接上？）：' + '、'.join(off[:3]))
             R = live if roots else None
-            M = self.model(mdata, name); t0 = time.time(); run0 = time.time()
+            self.pin_model(name); M = self.model(mdata, name); t0 = time.time(); run0 = time.time()
             self.veta(st); st['dev'] = self.dev_of(M); st['left'] = self.left_n('v', R); out(st)
             retry = False; tried = set(); seq = []; lt = time.time()               # seq：連續失敗的 [(fid, 原本 tries, 原本 err, 種類)]
             while not self.stop_vd:
@@ -718,7 +744,7 @@ class Worker:
             st['off'] = off[:5]
             if roots and not live: raise SysErr('要做的資料夾現在都找不到（硬碟沒接上？）：' + '、'.join(off[:3]))
             R = live if roots else None
-            V = self.v1(); M = self.model(mdata, name); t0 = time.time(); last = 0; lt = time.time(); run0 = time.time()
+            self.pin_model(name); V = self.v1(); M = self.model(mdata, name); t0 = time.time(); last = 0; lt = time.time(); run0 = time.time()
             pool = ThreadPoolExecutor(4); st['dev'] = self.dev_of(M); st['left'] = self.left_n('p', R); out(st)
 
             def load(it):
