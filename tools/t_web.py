@@ -22,7 +22,7 @@ def visit(url, pin):
         pg = b.new_context(viewport={'width': 390, 'height': 844}).new_page(); pg.on('pageerror', lambda e: bad.append(f'{cur[0]}：{e}'[:400])); pg.on('dialog', lambda d: d.dismiss())
         pg.on('requestfailed', lambda r: print('  沒連到', r.url[:80], r.failure, flush=True)); pg.goto(url); print('  打開了', flush=True); pg.wait_for_selector('#pin', timeout=60000); pg.wait_for_timeout(1000); pg.fill('#pin', pin); pg.keyboard.press('Enter')
         try: pg.wait_for_selector('#pin', state='detached', timeout=40000)       # 雲端的電腦慢：等久一點
-        except Exception: return ['登入沒成功：' + pg.content()[-0:0] + pg.inner_text('body')[:300]] + bad
+        except Exception: return ['登入沒成功：' + pg.inner_text('body')[:300]] + bad
         pg.wait_for_timeout(1500)
         for k in keys():
             cur[0] = k; n = len(bad); pg.evaluate(f"location.hash={json.dumps(k)}"); pg.wait_for_timeout(1300); t = len(pg.inner_text('body')); print('  ✔' if len(bad) == n else '  ✖', k, t, '字', flush=True)
@@ -33,7 +33,10 @@ def visit(url, pin):
 
 def serve():
     """空的引擎＋伺服器（不開電腦版畫面）."""
-    os.environ['VIDEOSIFT_SELFTEST'] = '1'; import core, vs_web as W
+    os.environ['VIDEOSIFT_SELFTEST'] = '1'; os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+    try: from PySide6.QtGui import QGuiApplication; global QA; QA = QGuiApplication([])     # 手機圖示要畫字：沒有這個，PySide6 會整個程式關掉
+    except ImportError: pass
+    import core, vs_web as W
     r = Path(tempfile.mkdtemp())
     for d in ('Data', 'LOG', 'UPDATE'): (r / d).mkdir()
     E = core.Engine(r, version='0.0.00'); return E, W
