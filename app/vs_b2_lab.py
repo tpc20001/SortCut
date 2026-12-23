@@ -58,8 +58,9 @@ class Lab:
 
     # ------------------------------------------------------------ 一種做法跑完整個資料夾
     def one(self, w, F, S):
-        np = self.np; r = self.r; V1 = self.W.v1(); name = w['model']; wf = w.get('wf') or {}
+        np = self.np; r = self.r; V1 = self.W.v1(); name = w['model']; wf = dict(w.get('wf') or {})
         t = time.time(); M = self.model(r['mdata'], name, r.get('keep')); S['load'] = round(time.time() - t, 1); S['dev'] = self.W.dev_of(M)
+        if wf.get('fit'): wf['fit'] = int(getattr(M, 'size', 224))
         size = max(getattr(M, 'size', 224) * 2, 384)
         self.W.embed(M, [self.Image.new('RGB', (64, 64), (90, 90, 90))])         # 暖身一次：第一張特別慢，不算進速度
         B_ = max(1, int(w.get('batch') or 32)); idx = []; tss = []; E = []; bad = S['bad'] = []; info = {}
@@ -79,7 +80,7 @@ class Lab:
                     E.append(X); idx += [x[0] for x in ok]; tss += [0.0] * len(ok); S['np'] += len(ok)
                 done += len(R); self.say(i=done, m=m, cur=os.path.basename(F[P[min(len(P), a + B_) - 1]]['p']))
         S['wall_p'] = round(time.time() - t0, 2); t0 = time.time()
-        par = max(1, min(6, int(w.get('par') or 0) or (getattr(self.W, 'vpar', 0) or max(1, min(3, (os.cpu_count() or 4) // 4)))))
+        par = max(1, min(6, int(w.get('par') or 0) or (getattr(self.W, 'vpar', 0) or max(1, min(3, (os.cpu_count() or 4) // 4)))) + int(wf.get('parx') or 0))
 
         def ext(i):
             t_ = time.time(); fb = {}
@@ -108,6 +109,15 @@ class Lab:
         np.savez(os.path.join(self.d, w['id'] + '.npz'), emb=X, idx=np.asarray(idx, np.int32), ts=np.asarray(tss, np.float32))
         return M
 
+    def sim(self, w0, w):
+        """跟標準做法像不像：標準的每一張畫面，在這個做法的同一支影片、前後 12 秒內，有沒有一張幾乎一樣（≥ 0.9）的 → 有的比例."""
+        np = self.np; A = np.load(os.path.join(self.d, w0['id'] + '.npz')); B_ = np.load(os.path.join(self.d, w['id'] + '.npz')); ia, ib = A['idx'], B_['idx']; ok = n = 0
+        for i in np.unique(ia):
+            a = ia == i; b = ib == i; n += int(a.sum())
+            if not b.any(): continue
+            s = A['emb'][a].astype(np.float32) @ B_['emb'][b].astype(np.float32).T; s[np.abs(A['ts'][a][:, None] - B_['ts'][b][None]) > 12] = -1; ok += int((s.max(1) >= 0.9).sum())
+        return round(ok / n, 3) if n else None
+
     # ------------------------------------------------------------ 考試：每個要找的字，這個做法的前 12 名
     def exam(self, w, M, qs, T):
         np = self.np; Z = np.load(os.path.join(self.d, w['id'] + '.npz')); X = Z['emb'].astype(np.float32); idx = Z['idx']; ts = Z['ts']
@@ -133,9 +143,9 @@ class Lab:
             if self.ev['what'] == 'exam': O = json.load(open(fn, encoding='utf-8'))   # 只加考題：畫面特徵都在，只要算字
             else:
                 self.say(True, msg='看資料夾裡有什麼…')
-                P, V = listing(r['dir'], tuple(r['pext']), tuple(r['vext']), set(r.get('skip') or [])); a, b = len(P), len(V); P = pick(P, MAX_P); V = pick(V, MAX_V); F = P + V
-                if not F: raise ValueError('這個資料夾裡沒有照片、影片')
-                O = {'id': r['rid'], 't': time.time(), 'dir': r['dir'], 'files': F, 'all_p': a, 'all_v': b, 'wfs': [], 'tops': {}, 'qs': r['qs'], 'busy': r.get('busy') or '', 'end': ''}
+                P, V = listing(r['dir'], tuple(r['pext']), tuple(r['vext']), set(r.get('skip') or [])); a, b = len(P), len(V); P = [] if r.get('kind') == 's' else pick(P, MAX_P); V = pick(V, MAX_V); F = P + V   # 比抽畫面的做法：只看影片（照片都一樣）
+                if not F: raise ValueError('這個資料夾裡沒有' + ('影片' if r.get('kind') == 's' else '照片、影片'))
+                O = {'id': r['rid'], 't': time.time(), 'kind': r.get('kind') or 'm', 'dir': r['dir'], 'files': F, 'all_p': a, 'all_v': b, 'wfs': [], 'tops': {}, 'qs': r['qs'], 'busy': r.get('busy') or '', 'end': ''}
                 save(self.d, 'run.json', O); z = 0
                 for i, f in enumerate(F):                                        # 先全部讀過一遍：不然第一種做法要等硬碟、後面的都從記憶體拿，速度比不準
                     self.check(); self.say(msg='先把檔案讀過一遍（這樣每種做法比速度才公平）', i=i, m=len(F))
@@ -160,6 +170,7 @@ class Lab:
                         M = self.one(w, O['files'], S); S['st'] = 'done'
                         self.B.log(f"AI 大腦分析 {w['name']}：全部 {S['wall']} 秒（照片 {S['np']} 張 {S['wall_p']} 秒〔讀 {S['t_read']}、算 {S['t_emb_p']}〕，影片 {S['nv']} 支 {S['wall_v']} 秒〔抽 {S['t_ext']}、算 {S['t_emb_v']}，{S['nfr']} 張畫面〕），載入模型 {S['load']} 秒，讀不開 {len(S['bad'])}，退回原本抽法 {S['fb']}，{S['dev']}")
                     self.say(True, msg=f"第 {k + 1}／{len(WF)} 種：{w['name']}・考試中"); self.exam(w, M, r['qs'], O['tops'].setdefault(w['id'], {}))
+                    if O.get('kind') == 's' and self.ev['what'] != 'exam' and w is not WF[0] and O['wfs'][0].get('st') == 'done': S['sim'] = self.sim(WF[0], w)
                 except InterruptedError:
                     if S and S.get('st') == 'run': S['st'] = 'stop'
                     raise

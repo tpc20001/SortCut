@@ -325,7 +325,8 @@ class Worker:
         kf／hw 抽不出來、或這支的關鍵畫面隔太遠 → 自己退回原本的做法再抽一次（info['fb'] 記退回幾次）."""
         if not os.path.exists(fp): raise FileNotFoundError(fp)
         wf = wf or {}; dog = float(dog or DOGV); dur = self.vdur(fp, ffprobe)
-        stp = self.vstep(dur or 600) * max(1.0, min(10.0, float(wf.get('stepx') or 1))); W = max(96, min(1024, int(wf.get('scale') or 384)))
+        stp = self.vstep(dur or 600) * max(1.0, min(10.0, float(wf.get('stepx') or 1))); W = f"{max(96, min(1024, int(wf.get('scale') or 384)))}:-2"
+        if wf.get('fit'): z = max(96, min(768, int(wf['fit']))); W = f"'if(gt(iw,ih),-2,{z})':'if(gt(iw,ih),{z},-2)'"   # 短邊剛好＝模型要的大小（不多縮、也不放大）
         kf = bool(wf.get('kf')); hw = bool(wf.get('hw'))
         tries = [(kf, hw)] + ([(kf, False)] if kf and hw else []) + ([(False, False)] if kf or hw else [])
         for n, (k_, h_) in enumerate(tries):
@@ -343,8 +344,8 @@ class Worker:
         """跑一次 ffmpeg 抽畫面。kf：只解關鍵畫面，照真的時間每隔 stp 秒以上留一張（時間從 showinfo 讀）；不是 kf：每 stp 秒一張（原本的做法）."""
         import subprocess, re
         pre = [ff, '-hide_banner', '-nostdin', '-nostats'] + (['-skip_frame', 'nokey'] if kf else []) + (['-hwaccel', 'cuda'] if hw else [])
-        if kf: vf = f"select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,{stp:.3f})',scale={W}:-2,showinfo"; tail = ['-vsync' if getattr(self, '_vsync', False) else '-fps_mode', 'vfr']
-        else: vf = f'fps=1/{stp:.3f},scale={W}:-2'; tail = []
+        if kf: vf = f"select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,{stp:.3f})',scale={W},showinfo"; tail = ['-vsync' if getattr(self, '_vsync', False) else '-fps_mode', 'vfr']
+        else: vf = f'fps=1/{stp:.3f},scale={W}'; tail = []
         cmd = pre + ['-loglevel', 'info' if kf else 'error', '-i', fp, '-an', '-sn', '-vf', vf] + tail + ['-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '5', '-']
         try: P = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN | LOWPRI)
         except OSError as ex: raise SysErr(f'ffmpeg 開不起來：{ex}'[:200])
@@ -425,9 +426,22 @@ class Worker:
         """背景做影片（不等）：r = {mdata, model, roots, ff, ffprobe, batch}. 短片先."""
         if np is None: return {'ok': False, 'message': '這台沒有 numpy／PIL'}
         if getattr(self, 'vd', None) and self.vd.is_alive(): return {'ok': False, 'message': '影片已經在做了'}
-        self.stop_vd = False
+        self.stop_vd = False; self.wf = dict(r.get('wf') or {})
         self.vd = threading.Thread(target=self.videos_run, args=(str(r.get('mdata') or ''), str(r.get('model') or ''), r.get('roots') or [], str(r.get('ff') or 'ffmpeg'), str(r.get('ffprobe') or 'ffprobe'), int(r.get('batch') or 32), bool(r.get('strict'))), name='B2Videos', daemon=True)
         self.vd.start(); return {'started': True}
+
+    wf = {}
+
+    def op_wf(self, r): self.wf = dict(r.get('wf') or {}); return {}             # V0.9.01 🧪 分析頁鎖定的抽畫面做法：正在跑也馬上換（下一支開始用）
+
+    def wf_of(self, M):
+        w = dict(self.wf or {})
+        if w.get('fit'): w['fit'] = int(getattr(M, 'size', 224))
+        return w
+
+    def par_of(self):
+        n = getattr(self, 'vpar', 0) or max(1, min(3, (os.cpu_count() or 4) // 4))   # 4 核以下 1 支、8 核 2 支、12 核以上 3 支
+        return min(6, n + int((self.wf or {}).get('parx') or 0))
 
     def op_videos_stop(self, r): self.stop_vd = True; return {}
 
@@ -522,7 +536,7 @@ class Worker:
 
     def one_video(self, fid, fp, M, ff, ffprobe, B, pre=None):
         """一支影片：抽畫面（pre＝已經在背景抽好的）→ 分批 embed → 一次寫入。回傳 (畫面數, 影片秒數)."""
-        F, dur, stp = pre.result() if pre is not None else self.vframes(fp, ff, ffprobe, stop=lambda: self.stop_vd)
+        F, dur, stp = pre.result() if pre is not None else self.vframes(fp, ff, ffprobe, stop=lambda: self.stop_vd, wf=self.wf_of(M))
         ims = []; E_ = []
         for i in range(0, len(F), B):
             if self.stop_vd: raise InterruptedError('停了')
@@ -574,8 +588,7 @@ class Worker:
         連續 3 支都等不到畫面／模型都算不動＝不是檔案的錯（硬碟太忙、被限速、顯示卡出錯）→ 不記壞檔，這一段先停（end='error'），主程式等一下自己再試。
         strict＝主程式已經試了好幾次都卡在同一個地方：這次不管，失敗就算檔案的（一定會往下做）."""
         st = {'ev': 'videos', 'run': True, 'done': 0, 'bad': 0, 'left': 0, 'frames': 0, 'cur': '', 'msg': '準備模型', 'x': 0, 'end': '', 'dev': '', 'off': []}; out(st)
-        PAR = max(1, min(3, (os.cpu_count() or 4) // 4)) if not getattr(self, 'vpar', 0) else self.vpar   # 4 核以下 1 支、8 核 2 支、12 核以上 3 支
-        ex_ = ThreadPoolExecutor(PAR + 1); vsec = 0.0; end = 'done'; why = ''; R = roots or None
+        ex_ = ThreadPoolExecutor(7); vsec = 0.0; end = 'done'; why = ''; R = roots or None
         try:
             live, off = self.live_roots(roots) if roots else (None, [])
             st['off'] = off[:5]
@@ -591,9 +604,9 @@ class Worker:
                     retry = True; continue                                       # 新的都輪過了 → 這一輪失敗過一次的，回頭再試一次
                 fut = {}
                 def ahead(k):
-                    for j in range(k, min(len(L), k + 1 + PAR)):
+                    for j in range(k, min(len(L), k + 1 + self.par_of())):
                         fid_, fp_ = L[j][0], L[j][1]
-                        if fid_ not in fut: fut[fid_] = ex_.submit(self.vframes, fp_, ff, ffprobe, lambda: self.stop_vd)
+                        if fid_ not in fut: fut[fid_] = ex_.submit(self.vframes, fp_, ff, ffprobe, lambda: self.stop_vd, wf=self.wf_of(M))
                 for k, row in enumerate(L):
                     fid, fp = row[0], row[1]
                     if self.stop_vd: break

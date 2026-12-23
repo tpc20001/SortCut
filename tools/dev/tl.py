@@ -34,6 +34,15 @@ h.wait(lambda: not B.job_get(E).get('on'), 90, what='建索引自己接著做完
 i = x['tops']['a1']['綠色'][0][0]; post(a='mark', id=r['id'], q='綠色', i=i, v=-1); y = L.result(E, r['id']); q = [q for q in y['qs'] if q['q'] == '綠色'][0]; assert q['src'] == 'you' and q['n'] == Q['綠色']['n'] - 1 and y['marks']['綠色'][i] == -1
 post(a='mark', id=r['id'], q='綠色', i=i, v=0); assert L.result(E, r['id'])['qs'][2]['src'] == 'most'
 post(a='q', add='blue'); assert post(a='start', id=r['id'])['ok']; time.sleep(.5); fin(); z = L.result(E, r['id']); assert any(q['q'] == 'blue' for q in z['qs']) and z['wfs'][0]['wall'] == x['wfs'][0]['wall']      # 補考不重跑
-r2 = post(a='start'); h.wait(lambda: (B.G['ev'].get('lab') or {}).get('i', 0) >= 1 and B.lab_run(), 60); post(a='stop'); fin(30); print('    停', L.result(E, r2['id'])['end']); assert L.result(E, r2['id'])['end'] == 'stopped' and len(L.state(E)['runs']) == 2
+r2 = post(a='start'); h.wait(lambda: (B.G['ev'].get('lab') or {}).get('i', 0) >= 1 and B.lab_run(), 60); post(a='stop'); fin(30); print('    停', L.result(E, r2['id'])['end']); assert L.result(E, r2['id'])['end'] == 'stopped' and len(L.state(E)['runs']) == 2, L.state(E)['runs']
+# 比加速：7 種抽法、像不像標準、跟上一次比、鎖定
+L.base_model = lambda E: 'fake'; W7 = L.speed_wfs(E); assert len(W7) == 7
+a1 = post(a='start', kind='s'); time.sleep(.5); fin(); a2 = post(a='start', kind='s'); time.sleep(.5); fin(); v = L.result(E, a2['id'])
+for w in v['wfs']: print('    ', w['id'], w['name'], w['st'], w['wall'], 'nfr', w['nfr'], 'fb', w['fb'], 'sim', w.get('sim'), w['sc'], 'prev', w['prev'])
+print('    建議', v['best']); assert v['kind'] == 's' and v['np'] == 0 and all(w['st'] == 'done' and w['nv'] == 9 and w['prev'] for w in v['wfs']); K = {w['id']: w for w in v['wfs']}
+assert K['s1']['sim'] == 1.0 and K['s2']['fb'] == 9
+r = post(a='lock', id=a2['id'], w='s1'); assert r['ok'] and E.cfg.get('b2_wf')['wf'] == {'kf': 1} and L.state(E)['lock']['id'] == 's1'
+E.cfg.set('b2_roots', [{'path': R, 'photo': False, 'video': True}]); B.job_start(E); time.sleep(1); h.wait(lambda: not B.job_get(E).get('on'), 60); c = h.cnt(); print('    用 ⚡1 建索引', c); assert c['v1'] == 21; post(a='lock', w=''); assert not E.cfg.get('b2_wf')
+json.dump({'st': L.state(E), 'run': v}, open('/tmp/b2t/lab_s.json', 'w'), ensure_ascii=False)
 json.dump({'st': L.state(E), 'run': x}, open('/tmp/b2t/lab.json', 'w'), ensure_ascii=False)
 B.stop_all(); print('✔ 分析')

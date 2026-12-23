@@ -238,11 +238,16 @@ def vtest(E, path):
 
 
 # ------------------------------------------------------------------ 第 5 步：影片
+def wf_get(E):
+    """V0.9.01 🧪 分析頁鎖定的抽畫面做法 {name, wf}；沒鎖＝標準."""
+    w = E.cfg.get('b2_wf'); return dict(w) if isinstance(w, dict) else {}
+
+
 def videos(E, model=None, only=None, strict=False):
     m = model or model_name(E)
     if not m: return {'ok': False, 'message': '還沒有可用的模型（在 AI 大腦 2.0 下面的「⚙ AI 元件和模型」下載一個）'}
     import vs_ai; ff, fp = ffs(E)
-    return worker(E).call('videos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, ff=ff, ffprobe=fp, strict=bool(strict), roots=[only] if only else [r['path'] for r in roots(E) if r.get('video')])
+    return worker(E).call('videos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, ff=ff, ffprobe=fp, strict=bool(strict), wf=wf_get(E).get('wf') or {}, roots=[only] if only else [r['path'] for r in roots(E) if r.get('video')])
 
 
 # ------------------------------------------------------------------ 第 6 步：工作（掃描 → 照片 → 影片），存在 cfg b2_job，關掉再開會接著做
@@ -722,6 +727,7 @@ def diag(E, st):
     else: state, head = 'empty', '還沒建過索引：先選資料夾，再按「▶ 建索引」'
     dev = str(ev.get('dev') or '')
     if state == 'run' and ph in ('photos', 'videos') and dev: L.append(['warn' if dev.startswith('CPU（') else 'info', ('⚠ ' if dev.startswith('CPU（') else '') + '現在用 ' + dev + '在算'])
+    if wf_get(E).get('wf') and ph == 'videos' and state in ('run', 'yield'): L.append(['info', f"影片用「{wf_get(E).get('name')}」的抽法（🧪 AI 大腦分析選的）"])
     if cap is not None and cap < 60 and state in ('run', 'yield', 'retry') and ph == 'videos':
         mf = False
         try: mf = float(getattr(sys, '_vs_mf', {}).get('until') or 0) > time.time()
