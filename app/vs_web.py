@@ -886,6 +886,11 @@ class WebServer:
         import vs_who
         return jresp(vs_who.view(self.E()))
 
+    def api_sched(self, req):
+        """V0.9.10 🚦 效能調度：GET 只能看；POST {url, key, on, me, forget} 存這台怎麼連中央（金鑰不會再傳出來）."""
+        import vs_sched as C
+        E = self.E(); return jresp(C.view(E) if req.method == 'GET' else C.setup(E, req.json() or {}))
+
     def api_ai(self, req):
         """V0.8.98 ⚙ AI 元件和模型（AI 大腦 2.0 用；AI 大腦 1.0 拿掉了）：GET 看狀態；POST {a: install|quick|dl|dl_stop|rm|use|cpu|old_del}."""
         import vs_ai as AI

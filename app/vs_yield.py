@@ -416,8 +416,17 @@ class Yield:
         """V0.6.07 這台要不要讓路給 TikLive（另一台沒跑 TikLive：取消勾選；智能調速、%、控溫照樣有）."""
         return self.cfg('yield_tk') is not False
 
+    def sched(self):
+        """V0.9.10 🚦 調度中心（1060）在管這台的時候回它；沒接、連不到、關著 → None＝照原本的."""
+        try: import vs_sched as C; return C if C.resp() is not None else None
+        except Exception: return None
+
+    def tk_central(self):
+        """兩邊都接上中央、而且不是在 1060（那台要錄影，照原本的方式多護一層）→ 讓路由中央分."""
+        C = self.sched(); return bool(C is not None and C.peer('TikLive') and C.me(self.E) != '1060')
+
     def read_tk(self):
-        if not self.tk_cfg(): return None
+        if not self.tk_cfg() or self.tk_central(): return None
         try:
             p = LINK_DIR / TK_FILE
             if not p.exists(): return None
@@ -528,7 +537,7 @@ class Yield:
     def measure(self):
         W = self.win; now = time.time(); tk = self.read_tk(); s = {'tk': tk}
         P = W.procs(); me = os.getpid()
-        roots = ([int(tk['pid'])] if tk and tk.get('pid') else [pid for pid, _pp, n in P if n in TK_NAMES]) if self.tk_cfg() else []   # V0.6.07 不讓路給 TikLive：當作這台沒有它
+        roots = ([int(tk['pid'])] if tk and tk.get('pid') else [pid for pid, _pp, n in P if n in TK_NAMES]) if self.tk_cfg() and not self.tk_central() else []   # V0.6.07 不讓路給 TikLive：當作這台沒有它
         self.tk_pids = _tree(P, roots) - {me}; vs = _tree(P, [me]) - self.tk_pids; self.vs_pids = vs
         self.media = {pid for pid, _pp, n in P if pid in vs and pid != me and n in MEDIA_NAMES}
         s['tk_seen'] = bool(self.tk_pids)
@@ -638,8 +647,10 @@ class Yield:
         except Exception as ex: self.err = f'握手：{ex}'[:160]
 
     def hs_cpu_cap(self):
-        D_ = getattr(self, 'hs_d', None) or {}
-        return float(D_['cpu_cap']) if (self.on and D_.get('cpu_cap') is not None) else None
+        D_ = getattr(self, 'hs_d', None) or {}; C = self.sched(); c = C.cpu() if C is not None else None      # V0.9.10 🚦 中央給的 CPU 份量
+        v = float(D_['cpu_cap']) if (self.on and D_.get('cpu_cap') is not None) else None
+        if c is not None and c < 99: v = c if v is None else min(v, c)
+        return v
 
     # ---- 🌡 控溫（V0.5.79）：主機板電源 IC 會過熱斷電 → 整台電腦的 CPU 壓在預算內，這邊只用剩下的（可以慢）
     def thermal_on(self):

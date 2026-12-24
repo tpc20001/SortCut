@@ -187,9 +187,33 @@ class Worker:
         if not (self.paused or self.lab_on): return 0
         self.held = True; t = time.time()
         try:
-            while (self.paused or self.lab_on) and not stop(): time.sleep(0.5)
+            while (self.paused or self.lab_on) and not stop():
+                if self.unl and not self.lab_on: self.drop_gpu()
+                time.sleep(0.5)
         finally: self.held = False
         return time.time() - t
+
+    unl = False; duty = 100.0                                   # V0.9.10 🚦 調度中心：要不要把模型從顯示卡放掉、可以用幾 %
+
+    def drop_gpu(self):
+        """有人要整張顯示卡：看圖的模型放掉（字的那半留著，搜尋照樣能用）；等一下繼續時自動重新載入."""
+        if self.models is None: return
+        with self.models.lock:
+            L = [M for M in self.models.m.values() if getattr(M, 'vis', None) is not None]
+            for M in L: M.vis = None
+        if not L: return
+        import gc; gc.collect(); log('🚦 讓出顯示卡：模型先放掉，等一下再載入')
+
+    def fresh(self, mdata, name, M):
+        """剛才放掉過 → 重新載入."""
+        if getattr(M, 'vis', 1) is not None: return M
+        with self.models.lock:
+            if getattr(self.models.m.get(name), 'vis', 1) is None: self.models.m.pop(name, None)
+        return self.model(mdata, name)
+
+    def op_unload(self, r): self.unl = bool(r.get('v')); return {}
+
+    def op_duty(self, r): self.duty = max(1.0, min(100.0, float(r['v']))) if r.get('v') is not None else 100.0; return {}
 
     def index_busy(self):
         return any(getattr(self, k, None) is not None and getattr(self, k).is_alive() for k in ('ph', 'vd')) and not getattr(self, 'held', False)
@@ -583,7 +607,7 @@ class Worker:
 
     def gpu_back(self, mdata, name, M):
         """V0.8.96 顯示卡出過錯、退到 CPU 了：每 10 分鐘重新載入一次模型，看顯示卡能不能用了（以前要重開程式才會回到顯示卡）."""
-        v = getattr(M, 'vis', None)
+        M = self.fresh(mdata, name, M); v = getattr(M, 'vis', None)
         if v is None or getattr(v, 'gpu', True) is not False or not self.want_gpu(): self._gl = 0; return M
         now = time.time()
         if not getattr(self, '_gl', 0): self._gl = now; log('顯示卡算不動，先用 CPU；10 分鐘後再試顯示卡'); return M
@@ -596,7 +620,11 @@ class Worker:
 
     def embed(self, M, ims):
         """算一批畫面；出錯先等 2 秒再試一次（顯示卡偶爾會失手），還是不行丟 EmbedErr."""
-        try: return M.embed_images(ims)
+        t_ = time.time()
+        try:
+            E_ = M.embed_images(ims)
+            if self.duty < 99 and not self.lab_on: time.sleep(min(20.0, (time.time() - t_) * (100.0 / self.duty - 1)))   # V0.9.10 🚦 照中央給的份量：算一批、休息一下
+            return E_
         except Exception as ex:
             log(f'算畫面出錯（{type(ex).__name__}: {str(ex)[:160]}）→ 2 秒後再試一次'); time.sleep(2)
             try: return M.embed_images(ims)
@@ -609,6 +637,8 @@ class Worker:
         for i in range(0, len(F), B):
             if self.stop_vd: raise InterruptedError('停了')
             self.hold(lambda: self.stop_vd)
+            if self.stop_vd: raise InterruptedError('停了')
+            if getattr(M, 'vis', 1) is None: M = self.fresh(self.models.data, self.mname, M)
             chunk = [Image.open(io.BytesIO(j)).convert('RGB') for _, j in F[i:i + B]]
             E_.extend(np.asarray(self.embed(M, chunk), dtype=np.float16))
             self.beat('算畫面')
@@ -763,7 +793,7 @@ class Worker:
         C = self.vec(str(r.get('model') or ''))
         with C.lock:
             if not C.n: return {'ok': True, 'items': [], 'n_frames': 0, 'ms': 0}
-            Mo = lambda: self.model(str(r.get('mdata') or ''), str(r.get('model') or '')); T = [] if img else self.terms(q)
+            md_, mn_ = str(r.get('mdata') or ''), str(r.get('model') or ''); Mo = lambda: self.fresh(md_, mn_, self.model(md_, mn_)) if r.get('img') else self.model(md_, mn_); T = [] if img else self.terms(q)
             QV = [self.like_vec(r, C, Mo)] if img else [np.asarray(Mo().embed_text(x), dtype=np.float32).reshape(-1) for x in ([q] if len(T) < 2 else T)]
             if QV[0] is None: return {'ok': False, 'message': '這個檔還沒做好，不能拿來找'}
             if QV[0].shape[0] != C.dim: return {'ok': False, 'message': '模型跟建索引時用的不一樣（要重做或換回原本的模型）'}
@@ -854,6 +884,7 @@ class Worker:
     def model(self, mdata, name):
         V = self.v1()
         if self.models is None or self.models.data != mdata: self.models = V.Models(mdata)
+        self.mname = name
         return self.models.get(name)
 
     def op_photos(self, r):

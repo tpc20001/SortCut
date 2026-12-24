@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.09'
+APP_VERSION = '0.9.10'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -8917,6 +8917,9 @@ class Main(QMainWindow):
                     import vs_dance; vs_dance.kick(ENG)
                 except Exception: pass
                 try:
+                    import vs_sched; vs_sched.start(ENG, APP_VERSION)              # V0.9.10 🚦 效能調度中心：有貼網址和金鑰才連
+                except Exception: pass
+                try:
                     import vs_brain2; vs_brain2.boot(ENG)                      # V0.8.71 🧠 AI 大腦 2.0：上次沒做完的接著做
                 except Exception: pass
                 dt_ = time.time() - tk_
@@ -8925,6 +8928,10 @@ class Main(QMainWindow):
                     import vs_daily; vs_daily.tick(ENG)                        # V0.9.04 每天比一次速度、記憶體；FFmpeg 換版本提醒
                 except Exception: pass
             threading.Thread(target=go, daemon=True).start()
+        def _sc_go():
+            try: import vs_sched; vs_sched.start(ENG, APP_VERSION)
+            except Exception: pass
+        QTimer.singleShot(6000, _sc_go)                                         # V0.9.10 🚦 有貼中央網址和金鑰才會開那條線（只有開線，馬上回）
         self.dnk_ = QTimer(self); self.dnk_.timeout.connect(_dn_kick); self.dnk_.start(3 * 60 * 1000)   # V0.7.47 💃 跳舞精華全自動：3 分鐘看一次有沒有新影片
         self.cauto_ = QTimer(self); self.cauto_.timeout.connect(lambda: ENG.cfg.get('cloud_auto') is True and self._cloud_check(False)); self.cauto_.start(3 * 60 * 1000)   # V0.7.46 自動熱更新：3 分鐘看一次（原本 30 分鐘）
         self.cover = CoverPage(self); self.outer.addWidget(self.cover); self.outer.addWidget(self.mainw)

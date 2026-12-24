@@ -454,6 +454,14 @@ def _wait(E, ev, t0):
         time.sleep(1)
 
 
+def _tell(op, k, v):
+    """V0.9.10 有變才告訴工人（背景送，不等）."""
+    w = G.get('w'); key = (id(w), v); old = G.get('_t_' + k)
+    if old == key or (not v and (old is None or old[0] != id(w))): return        # 一樣的、或新工人本來就是預設值：不用說
+    G['_t_' + k] = key
+    if w and w.alive(): threading.Thread(target=w.call, args=(op,), kwargs={'timeout': 10, 'v': v}, daemon=True).start()
+
+
 def _yield(E):
     """V0.8.75 跟 💃 跳舞精華輪流用顯示卡（規則跟 1.0 一樣，看 vs_dance.brain_should_pause）；只在做照片／影片時讓。
     V0.8.96：最多連續等 15 分鐘。跳舞那邊一支看很久（或卡住）一直沒換回來 → 換大腦做 15 分鐘，再換回去（以前會一直等下去）."""
@@ -465,6 +473,9 @@ def _yield(E):
                 t0 = G.get('yld_t0') or time.time(); G['yld_t0'] = t0
                 if time.time() - t0 > YMAX: vs_dance.TURN.update(who='ai', until=time.time() + YMAX); G['yld_t0'] = 0; why = ''
             else: G['yld_t0'] = 0
+        if (G['ev'].get('job') or {}).get('phase') in ('photos', 'videos'):
+            import vs_sched; w2 = vs_sched.gate('ai_brain'); why = w2 or why             # V0.9.10 🚦 調度中心說先停
+            _tell('duty', 'duty', vs_sched.share('ai_brain')); _tell('unload', 'unl', bool(w2) and vs_sched.unload('ai_brain'))
     except Exception: why = ''
     if why == G.get('yld', ''): return
     G['yld'] = why; eff = G.get('paused') or why
@@ -521,6 +532,17 @@ def _swap_stale(E):
     while time.time() - t_ < 120 and busy() and w.alive(): time.sleep(0.5)
 
 
+def _sc_wait(E):
+    """V0.9.10 🚦 開始做照片／影片（要載入模型）之前先問調度中心；沒接中央時馬上過. 回 False＝被停掉了."""
+    try: import vs_sched
+    except Exception: return True
+    while True:
+        w = vs_sched.gate('ai_brain')
+        if not w: return True
+        if G.get('stop') or G.get('gen') is not GEN or not job_get(E).get('on'): return False
+        _jev(run=True, state='run', msg=w); time.sleep(1)
+
+
 def _job_run(E):
     """V0.8.96 重寫收尾：一段出錯不再當成做完（等一下自己再試）；全部跑完會再確認「勾的資料夾裡真的沒有待做了」，還有就再跑一輪."""
     fails = 0; errs = 0; zero = 0; passes = 0; G['jgen'] = GEN
@@ -534,6 +556,7 @@ def _job_run(E):
             t_ = time.time()                                                     # V0.8.89 上一段還在收尾（例如剛按停）：等它停好再開下一段，也讓熱更新後能換新的工人
             while time.time() - t_ < 60 and any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos')) and G.get('w') and G['w'].alive(): time.sleep(0.5)
             _jev(run=True, phase=ph, state='run', why='', until=0, msg={'scan': '看有哪些檔案', 'photos': '做照片', 'videos': '做影片'}.get(ph, ph))
+            if ph != 'scan' and not _sc_wait(E): break
             t0 = time.time(); strict = zero >= 5                                  # 連 5 次都卡在同一個地方、一個都沒做成：這次不管了，失敗就算那個檔案的（一定會往下走）
             if ph == 'scan': r = scan(E, j.get('only') or None)
             elif ph == 'photos': r = photos(E, None, j.get('only') or None, strict)

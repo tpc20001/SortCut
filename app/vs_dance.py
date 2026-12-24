@@ -430,7 +430,8 @@ def _sb_want():
 
 def sb_share(E):
     """這台 SortCut 可以用幾 %：總上限 ÷ 正在忙的程式數（TikLive 60 秒內回報 want 才算）."""
-    tot = int(_cfg(E).get('cap') or 90); tl = SBS.get('tl')
+    tot = int(_cfg(E).get('cap') or 90); tl = SBS.get('tl'); C = _sched()
+    if C is not None and C.peer('TikLive'): return tot                          # V0.9.10 兩邊都接上調度中心：由中央分，不再一人一半
     if tl and tl.get('want') and time.time() - float(tl.get('t') or 0) <= 60: return max(10, tot // 2)
     return tot
 
@@ -464,6 +465,27 @@ def sb_view(E):
 
 # ---------------------------------------------------------------- V0.8.01 同一台電腦：🧠 AI 大腦（建索引／找臉）跟 💃 跳舞精華輪流用顯示卡（使用者要的：一邊一件）
 TURN = S.setdefault('turn', {'who': 'dance', 'until': 0, 'wait': False})
+
+
+class GiveUp(BaseException):
+    """V0.9.10 🚦 有人要整張顯示卡：這支先放回去排隊（不是出錯）。不是 Exception，中間的「出錯就換別種做法」不會攔到它."""
+
+
+def _sched():
+    """V0.9.10 🚦 效能調度中心（1060）：沒設定、連不到、關著時 resp() 是 None＝照原本的方式."""
+    try: import vs_sched; return vs_sched
+    except Exception: return None
+
+
+def _sc_gate(J=None):
+    """開始看下一支之前：中央說先停 → 等（每秒問一次；中央不見了 20 秒內自動放行）."""
+    C = _sched()
+    while C is not None:
+        w = C.gate('dance')
+        if not w or (J.get('stop') if J is not None else HS.get('stop')) or S.get('gen') is not GEN: return
+        if J is not None: J['msg'] = w
+        else: HS['msg'] = w
+        time.sleep(1)
 
 
 def _brain():
@@ -534,7 +556,9 @@ def gw_set(E, k, v, hours=None):
 
 def turn_wait_dance(J=None):
     """跳舞精華要開始看下一支之前：AI 大腦也在忙、而且輪到它 → 等它那一段做完."""
+    _sc_gate(J); C = _sched()
     while not S.get('gwon') and TURN['who'] == 'ai' and _brain() and time.time() < TURN['until']:
+        if C is not None and C.resp() is not None and not brain_prio(): break       # V0.9.10 🚦 中央在管：兩邊各照份量一起跑，不用輪流
         TURN['wait'] = True
         if J is not None:
             try: J['msg'] = '⏳ 輪到 🧠 AI 大腦用顯示卡，等一下就換回來'
@@ -563,7 +587,8 @@ def turn_after_dance(sec):
 
 def brain_should_pause():
     """給 vs_ai 讓路用：跳舞精華正在看、而且輪到跳舞 → 回傳原因（AI 大腦先停在這張）."""
-    busy = S['job'].get('run') or bool(HS.get('scs'))
+    busy = S['job'].get('run') or bool(HS.get('scs')); C = _sched()
+    if C is not None and C.resp() is not None: return ''                        # V0.9.10 🚦 中央在管：照份量一起跑
     if not busy or S.get('gwon'): return ''                                     # V0.8.63 設過分數＝照分數（vs_ai 那邊看 gw_ratio）
     if brain_prio() or (TURN['who'] == 'ai' and time.time() < TURN['until']): return ''
     if TURN['who'] == 'ai': TURN['who'] = 'dance'
@@ -674,6 +699,8 @@ def eta_days(E, left):
 
 def ai_cap(E):
     """V0.7.74 本機 AI 用的 %＝總效能 −（有幫手在時）轉 480p 用的 %；最少 10%."""
+    C = _sched(); sh = C.share('dance') if C is not None else None
+    if sh is not None: return max(5, min(int(sb_share(E)), int(sh)))              # V0.9.10 🚦 中央給的份量（還是不超過自己設的上限）；轉 480p 不算在顯示卡運算裡
     c = _cfg(E); tot = max(10, min(100, sb_share(E))); px = int(c.get('pxcap') or 0)   # V0.7.93 總上限跟 TikLive 公平分
     tl = SBS.get('tl')
     if not (tl and time.time() - float(tl.get('t') or 0) <= 60):              # TikLive 還沒做新的回報檔：照舊的 gpu_share.json 退
@@ -734,13 +761,20 @@ def _scan1(E, p, J, fast=None):
     if fast: kw['env'] = dict(os.environ, TLM_AI_HOME=str(exe(E).parent), TLM_AI_ARGS=json.dumps(cmd[1:])); cmd = [str(fast[0]), 'test', str(fast[1])]
     erf = d / f'_{k}.err'; eh = open(erf, 'wb')                                # V0.7.69 錯誤訊息寫檔：以前用管子沒人讀，AI 寫多了就塞住、卡在 90% 一整晚
     pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=eh, **kw); _who('dance', pr.pid); _own(pr)
-    t0 = time.time(); per = 12.0; last = (None, time.time()); J['_pz'] = 0; J['_bt'] = 0
+    t0 = time.time(); per = 12.0; last = (None, time.time()); J['_pz'] = 0; J['_bt'] = 0; C_ = _sched()
     try:
         while pr.poll() is None:
             cap = ai_cap(E)
             f_ = min(1.0, cap / 100.0) * gw_ratio(E, 'dance')                      # V0.8.63 顯示卡分數：比最高分少的照比例放慢；0 分＝停
             ph = (time.time() - t0) % per; pause = f_ < 0.999 and ph >= per * f_
-            bz_ = brain_prio() or (not S.get('gwon') and TURN['who'] == 'ai' and time.time() < TURN['until'] and bool(_brain()))   # V0.8.49 插隊／V0.8.51 輪到 AI 大腦：跳舞這支先停在這裡
+            bz_ = brain_prio() or (not S.get('gwon') and not (C_ is not None and C_.resp() is not None) and TURN['who'] == 'ai' and time.time() < TURN['until'] and bool(_brain()))   # V0.8.49 插隊／V0.8.51 輪到 AI 大腦：跳舞這支先停在這裡
+            sw_ = C_.gate('dance') if C_ is not None else ''                        # V0.9.10 🚦 中央說先停
+            if sw_:
+                pc_ = float(J.get('pct') or 0); lf_ = (time.time() - t0 - J.get('_pz', 0)) * (100 - pc_) / pc_ if pc_ >= 5 else 9e9
+                if lf_ <= 150: C_.finishing('dance', lf_); sw_ = ''                 # 快看完了：讓它看完（告訴中央還要幾秒）
+                elif C_.unload('dance') and not J['stop']:
+                    pr.kill(); raise GiveUp('讓出顯示卡')                          # 要整張卡：AI 關掉（顯示記憶體才放得掉），這支之後重看
+                else: bz_ = True
             if bz_: pause = True
             tb_ = time.time()
             if bz_ and J.get('_bt'): J['_pz'] = J.get('_pz', 0) + (tb_ - J['_bt'])   # 停給 AI 大腦的時間（算速度時扣掉）
@@ -1340,6 +1374,7 @@ def _job_bg(E):
                     try:
                         t0_ = time.time(); jr(p, **{'s0!': round(t0_, 1)}); R = _scan(E, p, Jw); R['_by'] = os.environ.get('COMPUTERNAME') or '本機'; sc_ = max(1.0, time.time() - t0_ - float(R.get('_pz') or 0)); R['_hw'] = {'scan': round(sc_, 1), 'pz': R.get('_pz')}; jr(p, **{'got!': round(time.time(), 1)}); spd_add(R.get('dur'), os.path.getsize(p), sc_); turn_after_dance(sc_); slot_add(E, R.get('dur'), sc_)   # V0.8.51 停給 AI 大腦的時間不算
                     except SystemExit: release(p); break
+                    except GiveUp: release(p); Jw['cur'] = ''; Jw['pct'] = 0; continue   # V0.9.10 🚦 讓出顯示卡：放回去，等中央說可以再看
                     except Exception as ex:
                         R = {'_err': str(ex)[:300]}
                         if not J['stop']: R = _salvage(E, p, Jw, R)              # V0.7.78 後半段壞掉：只看前面好的那段
@@ -2068,7 +2103,7 @@ def _helper_bg(E):
                 time.sleep(10)
 
     threading.Thread(target=beat, daemon=True).start(); threading.Thread(target=getter, daemon=True).start()
-    SCS = HS['scs'] = {}; ACC = HS['accs'] = {}                                  # V0.7.95 同時算幾支（預設 2）：一支在等 CPU 時另一支用顯示卡，顯示卡比較跑得滿
+    AGAIN = []; SCS = HS['scs'] = {}; ACC = HS['accs'] = {}                                  # V0.7.95 同時算幾支（預設 2）：一支在等 CPU 時另一支用顯示卡，顯示卡比較跑得滿
 
     def agg():
         L = list(SCS.values())
@@ -2080,8 +2115,12 @@ def _helper_bg(E):
         while live():
             if wid >= hpar(E): time.sleep(5); continue                         # 設定改小：多出來的這條先休息
             if _brain(): turn_wait_dance()                                      # V0.8.01 這台也在跑 AI 大腦：輪流
-            try: t, p, f = QQ.get(timeout=5)
-            except queue.Empty: continue
+            if AGAIN: t, p, f = AGAIN.pop()                                     # V0.9.10 🚦 剛才讓出顯示卡的那支：先看它
+            else:
+                try: t, p, f = QQ.get(timeout=5)
+                except queue.Empty: continue
+            _sc_gate(); keep = False
+            if not live(): AGAIN.append((t, p, f)); break
             ts = time.time(); ACC[wid] = {'n': 0}; HS['none_t'] = HS.get('none_t', 0) * 0.8
             HS['wait'] = QQ.qsize(); SCS[p] = {'z': t['z'], 'pct': 0, 'n': t['n']}; agg()
 
@@ -2104,6 +2143,7 @@ def _helper_bg(E):
                 rr = _hcall(E, 'done', {'p': p, 'r': R}, 300)
                 if not rr.get('ok'): raise RuntimeError(rr.get('message') or '主電腦沒收')
                 HS['done'] += 1; HS['msg'] = '✔ 算完一支（結果已傳回主電腦）'
+            except GiveUp: keep = True; AGAIN.append((t, p, f))
             except SystemExit:
                 break
             except Exception as ex:
@@ -2118,8 +2158,9 @@ def _helper_bg(E):
                     if A.get(k + '_n'): rec[k] = round(A[k] / A[k + '_n'])
                 TL.append(rec); del TL[:-20]; ti = te
                 perf_log(E, '一支', dict(rec, why=(diag(E) or {}).get('why', '')))
-                held.pop(p, None); SCS.pop(p, None); agg()
-                for x_ in (f, Path(str(f) + '.json')):                          # 幫手這邊不留檔（不占空間）
+                SCS.pop(p, None); agg()
+                if not keep: held.pop(p, None)
+                for x_ in () if keep else (f, Path(str(f) + '.json')):          # 幫手這邊不留檔（不占空間）
                     try: x_.unlink()
                     except Exception: pass
 
@@ -2130,9 +2171,9 @@ def _helper_bg(E):
     finally:
         HS['run'] = False
         keep_ = S.get('gen') is not GEN or (_hcfg(E)['on'] and not HS.get('paused'))   # V0.8.35 熱更新／重開：傳好的留著給新版接著算；真的關掉幫手才還給主電腦
-        while not QQ.empty():                                                   # 先載好、還沒算的
+        while AGAIN or not QQ.empty():                                          # 先載好、還沒算的
             try:
-                t, p, f = QQ.get_nowait()
+                t, p, f = AGAIN.pop() if AGAIN else QQ.get_nowait()
                 if keep_: continue
                 _hcall(E, 'fail', {'p': p, 'err': '幫手停了'}, 10)
                 for x_ in (f, Path(str(f) + '.json')):
