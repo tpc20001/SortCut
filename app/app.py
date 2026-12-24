@@ -7857,12 +7857,28 @@ def hot_update(win, pkg):
     hot_step('收掉舊畫面')
     try: win.close(); win.deleteLater()
     except Exception: pass
-    _drop_old(core, saved.get('fc_core'), mod.core, __name__, name, saved.get('fc_fcore'))
+    _drop_old(core, saved.get('fc_core'), mod.core, __name__, name, saved.get('fc_fcore')); _wipe_old(win)
     hot_step('等 1 分鐘看穩不穩')
     try: import vs_health; vs_health.hot_end(ver, time.time() - t0)
     except Exception: pass
     QTimer.singleShot(60000, hot_step)                                          # 撐過 1 分鐘才算成功
     return True
+
+
+def _wipe_old(win, n=0):
+    """V0.9.14 舊的主視窗關掉、Qt 那邊也真的刪掉以後，把它和每一頁手上抓著的資料放開（清單、縮圖…）：Qt 的訊號連線會讓 Python 以為還有人在用，自己收不掉."""
+    def go():
+        try:
+            from shiboken6 import isValid
+            if isValid(win):
+                if n < 20: _wipe_old(win, n + 1)
+                return
+            L = [v for v in list(win.__dict__.values()) if isinstance(v, QWidget) and not isValid(v)]; k = 0
+            for v in L + [win]:
+                d = getattr(v, '__dict__', None)
+                if d: k += len(d); d.clear()
+        except Exception: pass
+    QTimer.singleShot(15000 if n else 60000 if not SELFTEST else 3000, go)
 
 
 def _drop_old(oc, of, nc, oldname, newname, ff=None):

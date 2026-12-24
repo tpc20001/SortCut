@@ -52,7 +52,7 @@ def main():
         t = time.time(); r = B.search(e, q); g = r.get('ok') and w in nm(r)[0]; print('✔' if g else '✖', q, nm(r) if r.get('ok') else r, round(time.time() - t, 2), '秒'); bad += [] if g else [q]
     r = B.search(e, '紅色、藍色'); print('好幾樣', nm(r), r['terms']); assert len(r['terms']) == 2
     if not FAKE:                                                                  # V0.9.13 兩個詞用真的照片測（貓那張照片裡真的有兩支遙控器）
-        for q, w in (('貓、遙控器', 'cats'), ('熊、草地', 'bear'), ('沙發、電視', 'room')): r = B.search(e, q); g = w in ' '.join(nm(r)[:2]); print('✔' if g else '✖', q, nm(r), r['terms']); bad += [] if g else [q]
+        for q, w in (('貓、遙控器', 'cats'), ('熊、草地', 'bear'), ('電視、椅子', 'room')): r = B.search(e, q); g = w in ' '.join(nm(r)[:2]); print('✔' if g else '✖', q, nm(r), r['terms']); bad += [] if g else [q]
     i = next(x['id'] for x in B.listing(e, kind='p')['items'] if '綠色' in x['path']); r = B.search(e, '', like=i); print('以圖找圖', nm(r)); assert '綠色' in nm(r)[1]
     assert not B.search(e, '紅色', t0=time.time() + 86400)['items']
     # 🧪 分析

@@ -350,7 +350,8 @@ def main():
                 if not nxt or len(nxt) > 60000: break
                 layer = nxt
             return out
-        import gc; gc.collect(); old = [x for x in gc.get_objects() if type(x).__name__ == 'Main' and x is not H['w']]; print(f'  🧷 舊的主視窗還在 {len(old)} 個', flush=True)
+        pump(16.0)
+        import gc; gc.collect(); old = [x for x in gc.get_objects() if type(x).__name__ == 'Main' and x is not H['w']]; print('  🧷 每一個還抓著幾樣東西', [len(x.__dict__) for x in old], '；全部 Python 物件', len(gc.get_objects()), flush=True); print(f'  🧷 舊的主視窗還在 {len(old)} 個', flush=True)
         for x in old[:1]:
             for ln in roots(x)[:25]: print('     ', ln[:300], flush=True)
         print((root / 'LOG' / 'update_log.txt').read_text(encoding='utf-8')[-3500:], flush=True); A.ENG = H['A'].ENG; w = H['w']
