@@ -7869,7 +7869,7 @@ def _wipe_old(win, n=0):
     """V0.9.14 舊的主視窗關掉、Qt 那邊也真的刪掉以後，把它和每一頁手上抓著的資料放開（清單、縮圖…）：Qt 的訊號連線會讓 Python 以為還有人在用，自己收不掉."""
     def go():
         try:
-            from shiboken6 import isValid
+            isValid = next(f for f in (getattr(sys.modules.get(m), 'isValid', None) for m in ('shiboken6', 'shiboken6.Shiboken')) if f)   # PySide6 自己就有載入
             if isValid(win):
                 if n < 20: _wipe_old(win, n + 1)
                 return
