@@ -126,12 +126,13 @@ def tok_ok():
 def make_session(path, threads=0):
     import onnxruntime as ort
     avail = ort.get_available_providers(); want = [p for p in ('DmlExecutionProvider', 'CUDAExecutionProvider') if p in avail and not A.cpu] + ['CPUExecutionProvider']
-    last = None
+    last = None; dv = os.environ.get('VS_GPU_DML') or ''                           # V0.9.12 兩張卡時指定 DirectML 第幾張；沒指定＝跟以前一樣
+    if dv.isdigit(): want = [('DmlExecutionProvider', {'device_id': dv}) if p == 'DmlExecutionProvider' else p for p in want]
     for i in range(len(want)):
         try:
             so = ort.SessionOptions(); so.log_severity_level = 3
             if threads: so.intra_op_num_threads = threads
-            if want[i] == 'DmlExecutionProvider': so.enable_mem_pattern = False; so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+            if want[i] == 'DmlExecutionProvider' or isinstance(want[i], tuple): so.enable_mem_pattern = False; so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
             s = ort.InferenceSession(path, sess_options=so, providers=want[i:]); log(f'載入 {path} → {s.get_providers()[0]}'); return Sess(s, path, threads)
         except Exception as ex: last = ex; log(f'{want[i]} 載入 {os.path.basename(path)} 失敗：{ex}')
     raise RuntimeError(f'載入不了 {path}：{last}')

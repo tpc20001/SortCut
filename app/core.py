@@ -483,9 +483,20 @@ def _mf_view():
     except Exception: return None
 
 
-def run(cmd, timeout=60, prio='normal'):
+def _gpu_kw(cmd, kind):
+    """V0.9.12 兩張卡時指定用哪張：(指令, Popen 的參數, 卡的代號)；一張卡或沒開＝指令、環境都跟以前一樣."""
     try:
-        p = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NO_WINDOW | PRIO.get(prio, 0), stdin=subprocess.DEVNULL)
+        import vs_dual as DU
+        g = DU.pick(None, kind) if kind and DU.active() and any('cuda' == x or 'nvenc' in str(x) for x in cmd) else ''
+        if g: return DU.fit(cmd, g), {'env': DU.env(g)}, g
+    except Exception: pass
+    return cmd, {}, ''
+
+
+def run(cmd, timeout=60, prio='normal', kind=''):
+    try:
+        cmd, kw_, _g = _gpu_kw(cmd, kind) if kind else (cmd, {}, '')
+        p = subprocess.run(cmd, **kw_, capture_output=True, timeout=timeout, creationflags=NO_WINDOW | PRIO.get(prio, 0), stdin=subprocess.DEVNULL)
         return p.returncode, p.stdout.decode('utf-8', 'replace'), p.stderr.decode('utf-8', 'replace')
     except subprocess.TimeoutExpired: return -9, '', '逾時'
     except Exception as ex: return -1, '', f'{type(ex).__name__}: {ex}'
@@ -556,11 +567,14 @@ def proc_io(pid):
 
 class Proc:
     """FFmpeg with -progress pipe:1：讀進度、可以停；超過 stall 秒沒有任何輸出就當卡住."""
-    def __init__(self, cmd, prio='normal'):
-        self.cmd = cmd; self.prio = prio; self.p = None; self.out_us = 0; self.speed = ''; self.err = deque(maxlen=60); self.t_last = time.time(); self.killed = False
+    def __init__(self, cmd, prio='normal', kind=''):
+        self.kind = kind; self.gid = ''; self.cmd = cmd; self.prio = prio; self.p = None; self.out_us = 0; self.speed = ''; self.err = deque(maxlen=60); self.t_last = time.time(); self.killed = False
 
     def start(self):
-        self.p = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW | PRIO.get(self.prio, 0))
+        self.cmd, kw, self.gid = _gpu_kw(self.cmd, self.kind)
+        self.p = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW | PRIO.get(self.prio, 0), **kw)
+        if self.gid:
+            import vs_gpus; tk_ = vs_gpus.begin(self.kind, self.gid); threading.Thread(target=lambda: (self.p.wait(), vs_gpus.end(tk_)), daemon=True).start()
         threading.Thread(target=self._rd_err, daemon=True).start()
         threading.Thread(target=self._rd_out, daemon=True).start()
         return self
@@ -795,7 +809,7 @@ class _IOC(ctypes.Structure): _fields_ = [(k, ctypes.c_ulonglong) for k in ('ro'
 class Perf:
     def __init__(self, log):
         self.log = log; self.cpu = 0.0; self.ram = 0.0; self.ram_used = 0; self.ram_total = 0; self.gpu = None; self.H = {k: deque(maxlen=180) for k in ('cpu', 'ram', 'gpu', 'enc', 'dec', 'vram')}
-        self._ct = None; self.cpu_old = None; self.cpu_src = 'GetSystemTimes'; self._pdh = None; self.stop = False; self.smi = shutil.which('nvidia-smi') or (r'C:\Windows\System32\nvidia-smi.exe' if IS_WIN and Path(r'C:\Windows\System32\nvidia-smi.exe').exists() else '')
+        self.gpus = []; self._ct = None; self.cpu_old = None; self.cpu_src = 'GetSystemTimes'; self._pdh = None; self.stop = False; self.smi = shutil.which('nvidia-smi') or (r'C:\Windows\System32\nvidia-smi.exe' if IS_WIN and Path(r'C:\Windows\System32\nvidia-smi.exe').exists() else '')
         threading.Thread(target=self._loop, name='VsPerf', daemon=True).start()
 
     def _pdh_cpu(self):
@@ -867,6 +881,12 @@ class Perf:
                 try: import vs_nvml; nv = vs_nvml.query()                        # V0.9.04 直接問驅動，不用每 2 秒開一個 nvidia-smi
                 except Exception: nv = None
                 if nv: self.gpu = nv
+                try:                                                             # V0.9.11 兩張卡以上：每張一份（同一次量到的，不會多問）；一張卡時是空的
+                    self.gpus = [{'id': u['uuid'], **{x: u[x] for x in ('name', 'util', 'enc', 'dec', 'mem', 'mem_t', 'temp')}} for u in vs_nvml.query_all(5)] if nv and vs_nvml.N['cnt'] > 1 else []
+                    if self.gpus:
+                        import vs_gpus; m_ = {c['id']: c for c in vs_gpus.cards()}
+                        for u in self.gpus: u['short'] = (m_.get(u['id']) or {}).get('short') or vs_gpus.short(u['name']); u['disp'] = bool((m_.get(u['id']) or {}).get('disp'))
+                except Exception: self.gpus = []
             if self.smi and k % 2 == 0 and not nv:
                 rc, out, _e = run([self.smi, '--query-gpu=name,utilization.gpu,utilization.encoder,utilization.decoder,memory.used,memory.total,temperature.gpu,driver_version',
                                    '--format=csv,noheader,nounits'], timeout=8)
@@ -3548,7 +3568,7 @@ class Engine:
                 if getattr(self, '_ff_old_vsync', False): cmd[cmd.index('-fps_mode'):cmd.index('-fps_mode') + 2] = ['-vsync', '0']
                 pr = self.cfg.get('th_prio') or 'idle'
                 if self.boosted() and pr == 'idle': pr = 'below'
-                P = Proc(cmd, pr).start(); self.procs.add(P); J['proc'] = P
+                P = Proc(cmd, pr, 'thumb').start(); self.procs.add(P); J['proc'] = P
                 def tick(p):
                     if dur > 0: J['pct'] = t['pct'] = min(99, round(p.out_us / 1e6 / dur * 100))
                 rc = P.wait(stop=lambda: self.stop_all or not self.cfg.get('th_on') or J.get('cancel'), stall=240, on_tick=tick); self.procs.discard(P)
@@ -4885,7 +4905,11 @@ class Engine:
         vb = self.src_vbr(info); bpp = vb / (w * h * (fps or 30)) if w and h and vb else 0
         bb = '?' if not bpp else ('bpp<0.05' if bpp < 0.05 else ('bpp<0.1' if bpp < 0.1 else ('bpp<0.2' if bpp < 0.2 else 'bpp≥0.2')))
         il = '交錯' if str(info.get('field') or '') in ('tt', 'bb', 'tb', 'bt') else ''
-        return '|'.join(x for x in (str(info.get('vcodec') or '?').lower(), rb, fb, bb, il) if x)
+        gc = ''
+        try:                                                                     # V0.9.12 選另一張卡轉 H.265 時經驗分開記（同樣設定，不同代的卡畫質不一樣）
+            import vs_dual as DU; g_ = DU.pick(self, 'conv') if DU.active(self) else ''; gc = DU.label(g_) if g_ and g_ != DU.main_()['id'] else ''
+        except Exception: pass
+        return '|'.join(x for x in (str(info.get('vcodec') or '?').lower(), rb, fb, bb, il, gc) if x)
 
     def _learn_path(self): return self.data / 'tq_learn.json'
 
@@ -5049,8 +5073,8 @@ class Engine:
                 for pl in plans:
                     cmd = [pl['ff'], '-hide_banner', '-nostdin', '-loglevel', 'error', '-y'] + pl['pre'] + ['-threads', str(self.dec_threads()), '-ss', f'{x:.6f}', '-t', f'{seg:.3f}', '-i', str(src), '-map', '0:v:0', '-an', '-sn', '-dn'] + \
                           self._vfa(pl, vf) + pl['v'] + ['-fps_mode', 'passthrough', str(out)]
-                    rc, _o, _e = run(cmd, timeout=900, prio='below')
-                    if rc != 0 and 'fps_mode' in (_e or ''): cmd[cmd.index('-fps_mode'):cmd.index('-fps_mode') + 2] = ['-vsync', '0']; rc, _o, _e = run(cmd, timeout=900, prio='below')   # 舊版 FFmpeg
+                    rc, _o, _e = run(cmd, timeout=900, prio='below', kind='conv')
+                    if rc != 0 and 'fps_mode' in (_e or ''): cmd[cmd.index('-fps_mode'):cmd.index('-fps_mode') + 2] = ['-vsync', '0']; rc, _o, _e = run(cmd, timeout=900, prio='below', kind='conv')   # 舊版 FFmpeg
                     if rc == 0 and out.exists() and out.stat().st_size > 0: ok = True; break
                 if not ok: continue
                 B += out.stat().st_size; n += 1
@@ -5331,7 +5355,10 @@ class Engine:
                     pre_big = not force and self.cfg.get('cv_skip_big') is True and bool(tq.get('pred')) and float(tq.get('seg') or 0) >= 2.0 and tq['pred'] >= float(r['size'] or 0) * 0.95   # V0.1.95 預設一定整部轉完再看大小（樣本預估不準：常常預估會變大、其實會變小）       # 樣本就看得出轉了不會變小 → 不用整部轉（1 秒的樣本頭部比例太大、不準，不用它判斷）
 
             def ffrun(cmd, name):
-                J['enc'] = name; J['phase'] = 'enc'; P = Proc(cmd, self.cfg.get('cv_prio') or 'below').start(); self.procs.add(P); J['proc'] = P; t0 = time.time()
+                J['enc'] = name; J['phase'] = 'enc'; P = Proc(cmd, self.cfg.get('cv_prio') or 'below', 'conv').start(); self.procs.add(P); J['proc'] = P; t0 = time.time()
+                if P.gid:
+                    try: import vs_dual; J['gpu'] = vs_dual.label(P.gid); J['enc'] = f"{name}（{J['gpu']}）"      # V0.9.12 記下是哪張卡轉的
+                    except Exception: pass
                 fs = '+faststart' in ' '.join(cmd); outp = Path(cmd[-1]); FIN = {'t': 0.0, 'r0': None, 'sz': 0}
                 spgb = float(self.cfg.get('cv_fin_spgb') or 20.0)                # 收尾（把索引移到檔頭）每 GB 要幾秒：照實際量到的慢慢修正
                 W = 0.9 if fs else 1.0                                          # V0.1.93 進度條照實際：轉檔 0～90%、收尾 90～100%（以前轉完就停在 99.8% 不動）
@@ -5393,6 +5420,10 @@ class Engine:
                 cmd = [pl['ff'], '-hide_banner', '-nostdin', '-loglevel', 'error', '-y'] + pl['pre'] + ['-i', str(src), '-map', '0:v:0', '-map', '0:a?', '-map_metadata', '0', '-sn', '-dn'] + \
                       self._vfa(pl, vf) + pl['v'] + aargs + ['-movflags', '+faststart', '-max_muxing_queue_size', '4096', '-progress', 'pipe:1', '-nostats', str(tmp)]
                 J['fullgpu'] = bool(pl.get('gpu_full')); rc, e_ = ffrun(cmd, pl['name'])
+                if rc not in (0, -2) and J.get('gpu') and 'nvenc' in ' '.join(cmd):       # V0.9.12 兩張卡：這張轉到一半出錯 → 換另一張再試一次
+                    try:
+                        import vs_dual; self.log.w(f"轉檔：{J['gpu']} 出錯，換另一張卡再試一次：{src.name}"); vs_dual.alt('conv'); tmp.unlink(missing_ok=True); rc, e_ = ffrun(cmd, pl['name'])
+                    except Exception as ex_: self.log.w(f'換卡再試沒成：{ex_}')
                 if rc == 0 and tmp.exists():
                     ok = True; break
                 err = e_; self.log.w(f'轉檔用 {pl["name"]} 失敗：{src}：{err[-300:]}\n　指令：{cmd_text(cmd)}')

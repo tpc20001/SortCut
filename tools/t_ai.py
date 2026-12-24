@@ -61,6 +61,9 @@ def main():
         assert x['end'] == 'done' and x['wfs'][0]['st'] == 'done' and x['wfs'][0]['bad'] == (2 if kind == 'm' else 1), x['wfs'][0]
     assert len(x['wfs']) == 7 and all(w['st'] == 'done' for w in x['wfs']); print(L.post(e, {'a': 'lock', 'id': x['id'], 'w': 's1'}))
     B.stop_all(); B.G['w'] = None; t = time.time(); r = B.search(e, '紅色'); print('重開後第一次找', round(time.time() - t, 1), '秒（含開工人、載入模型）', nm(r)); assert r['ok'] and '紅色' in nm(r)[0]
+    # V0.9.12 指定一張不存在的顯示卡：不能當掉（自己退回 CPU），專門算圖的那個要說「開不起來」
+    B.stop_all(); B.G['w'] = None; os.environ['VS_GPU_DML'] = '9'; r = B.search(e, '紅色'); print('指定不存在的卡 → 搜尋', r.get('ok'), nm(r)); assert r['ok'] and '紅色' in nm(r)[0]
+    p = subprocess.Popen([A.py_exe(e), '-I', os.path.join(os.path.dirname(B.__file__), 'vs_b2_worker.py'), '--data', str(A.adir(e)), '--embed', MS[0]], stdin=subprocess.PIPE, stdout=subprocess.PIPE); h8 = p.stdout.read(8); n_, d_ = __import__('struct').unpack('<ii', h8); m_ = p.stdout.read(d_).decode('utf-8') if n_ < 0 else ''; print('另一張卡的程式', n_, m_); assert FAKE or n_ == -1 and m_; p.kill(); os.environ.pop('VS_GPU_DML')
     print((B.ddir(e) / 'worker.log').read_text(encoding='utf-8', errors='replace')[-2500:]); B.stop_all()
     assert not bad, f'這幾個沒找到對的：{bad}'
     print('AI TEST OK')

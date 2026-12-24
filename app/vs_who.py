@@ -136,6 +136,14 @@ def _sample(E, W):
         C[k] = {'cpu': cpu.get(k, 0.0), 'gpu': round(float((g or {}).get(f'gpu_{k}') or 0), 1), 'enc': round(float((g or {}).get(f'enc_{k}') or 0), 1), 'dec': round(float((g or {}).get(f'dec_{k}') or 0), 1),
                 'vram': round(vb.get(k, 0) / 1048576), 'n': len(G[k]) if k in G else 0}
     C['other']['cpu'] = round(max(0.0, (tot['cpu'] or 0) - sum(c['cpu'] for k, c in C.items() if k != 'other')), 1)   # 其他程式的 CPU＝整台的減掉認得的
+    by = (g or {}).get('by'); G2 = getattr(Pf, 'gpus', None) or []
+    if G2: tot['gpus'] = [{k: u.get(k) for k in ('short', 'util', 'enc', 'dec', 'mem', 'mem_t', 'temp', 'disp')} for u in G2]
+    if by:                                                                       # V0.9.12 兩張卡：每一格寫用哪張、各用多少；格子上的數字＝兩張裡比較大的
+        nm = {u['id']: u['short'] for u in G2}
+        for k, c in C.items():
+            L = [{'g': nm.get(gid, '?'), **{x: d.get(f'{x}_{k}', 0) for x in ('gpu', 'enc', 'dec')}, 'vram': round(d.get('vram_' + k, 0) / 1048576)} for gid, d in by.items()]
+            for x in ('gpu', 'enc', 'dec'): c[x] = max([c[x]] + [d[x] for d in L])
+            c['by'] = [d for d in L if max(d['gpu'], d['enc'], d['dec']) >= 1 or d['vram'] >= 100]
     H = ST['hist']
     for k, c in C.items():
         h = H.setdefault(k, {'cpu': [], 'gpu': []})
@@ -151,14 +159,21 @@ def quick(E):
     now = time.time(); P = W.procs(); G = groups(E, P); G.pop('other', None); cpu = {k: W.cpu_of(S, now) for k, S in G.items()}
     try: g = W.gpu(G) or {}
     except Exception: g = {}
-    H = ST.setdefault('hour', []); H.append((now, {k: (round(cpu[k], 1), round(max(float(g.get(f'{x}_{k}') or 0) for x in ('gpu', 'enc', 'dec')), 1)) for k in G})); H[:] = [x for x in H if now - x[0] <= 3700]
+    by = {}
+    if g.get('by'):                                                              # V0.9.12 分卡記
+        n_ = {u['id']: u['short'] for u in getattr(getattr(E, 'perf', None), 'gpus', None) or []}
+        for gid, d in g['by'].items(): by[n_.get(gid, '?')] = {k: max(float(d.get(f'{x}_{k}') or 0) for x in ('gpu', 'enc', 'dec')) for k in G}
+    H = ST.setdefault('hour', []); H.append((now, {k: (round(cpu[k], 1), round(max([float(g.get(f'{x}_{k}') or 0) for x in ('gpu', 'enc', 'dec')] + [b.get(k, 0) for b in by.values()]), 1)) for k in G}, by)); H[:] = [x for x in H if now - x[0] <= 3700]
 
 
 def hour():
     H = ST.get('hour') or []
     if len(H) < 3: return None
     f = lambda i: sorted(((round(sum(x[1].get(k, (0, 0))[i] for x in H) / len(H), 1), k) for k in KEYS if k != 'other'), reverse=True)[:4]
-    return {'min': round((H[-1][0] - H[0][0]) / 60) + 3, 'cpu': [[k, v] for v, k in f(0) if v >= 0.5], 'gpu': [[k, v] for v, k in f(1) if v >= 0.5]}
+    gs = sorted({n for x in H for n in (x[2] if len(x) > 2 else {})}); per = []
+    for n in gs:
+        L = [x[2].get(n) or {} for x in H if len(x) > 2 and x[2]]; per.append([n, [[k, v] for v, k in sorted(((round(sum(d.get(k, 0) for d in L) / max(1, len(L)), 1), k) for k in KEYS if k != 'other'), reverse=True)[:3] if v >= 0.5]])
+    return {'per': per, 'min': round((H[-1][0] - H[0][0]) / 60) + 3, 'cpu': [[k, v] for v, k in f(0) if v >= 0.5], 'gpu': [[k, v] for v, k in f(1) if v >= 0.5]}
 
 
 def helpers():

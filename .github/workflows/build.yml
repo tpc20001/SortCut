@@ -14,7 +14,19 @@ on:
 permissions:
   contents: write
 jobs:
+  dual:                                                                          # 🎮 兩張假的顯示卡、舊設定升級、50 萬筆資料庫（有錯就不發版）
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env: { PYTHONIOENCODING: utf-8, PYTHONUTF8: '1' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          set -e; mkdir -p /tmp/b2t
+          for t in tg tgw th td tbg tdu; do echo "== $t"; timeout 400 python tools/dev/$t.py; done
   build:
+    needs: dual
     runs-on: windows-latest
     env:
       PYTHONIOENCODING: utf-8

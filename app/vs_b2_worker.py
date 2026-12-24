@@ -130,6 +130,62 @@ class Rate:
         except Exception as ex: log(f'記速度：{ex}')
 
 
+class Card2:
+    """V0.9.12 🎮 另一張顯示卡上的計算程式：只負責「圖 → 特徵」，不碰資料庫；一來一回走管子."""
+    def __init__(self, mdata, name, dml, label):
+        import subprocess, struct
+        self.S = struct; self.name = name; self.label = label; env = dict(os.environ, VS_GPU_DML=str(dml)); env.pop('CUDA_VISIBLE_DEVICES', None)
+        self.p = subprocess.Popen([sys.executable, '-I', os.path.abspath(__file__), '--data', mdata, '--embed', name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr, env=env, creationflags=NOWIN | LOWPRI)
+        self.lock = threading.Lock(); self._rd()
+
+    def _n(self, n):
+        b = b''
+        while len(b) < n:
+            c = self.p.stdout.read(n - len(b))
+            if not c: raise EOFError('另一張卡的程式關掉了')
+            b += c
+        return b
+
+    def _rd(self):
+        n, d = self.S.unpack('<ii', self._n(8))
+        if n < 0: raise RuntimeError(self._n(d).decode('utf-8', 'replace'))
+        return np.frombuffer(self._n(n * d * 4), np.float32).reshape(n, d) if n else None
+
+    def embed(self, ims):
+        with self.lock:
+            L = [self.S.pack('<i', len(ims))]
+            for im in ims: b = im.convert('RGB').tobytes(); L += [self.S.pack('<ii', *im.size), b]
+            self.p.stdin.write(b''.join(L)); self.p.stdin.flush(); return self._rd()
+
+    def close(self):
+        try: self.p.kill()
+        except Exception: pass
+
+
+def embed_main(mdata, name):
+    """另一張卡那個程式的主迴圈."""
+    import struct; sys.path.insert(0, os.environ.get('VS_APPDIR') or os.path.dirname(os.path.abspath(__file__))); fi, fo = sys.stdin.buffer, os.fdopen(os.dup(1), 'wb'); os.dup2(2, 1)
+    def rd(n):
+        b = b''
+        while len(b) < n:
+            c = fi.read(n - len(b))
+            if not c: os._exit(0)
+            b += c
+        return b
+    def bad(ex): m = f'{type(ex).__name__}: {ex}'[:300].encode('utf-8'); fo.write(struct.pack('<ii', -1, len(m)) + m); fo.flush()
+    try:
+        import vs_ai_worker as V; from PIL import ImageOps as IO_; V.np = np; V.Image = Image; V.ImageOps = IO_; V.A = argparse.Namespace(cpu=False); M = V.Models(mdata).get(name)
+        if 'CPU' in str(getattr(M, 'provider', '')) and name != 'fake': raise RuntimeError('這張卡開不起來')
+        fo.write(struct.pack('<ii', 0, 0)); fo.flush()
+    except Exception as ex: bad(ex); return 1
+    _parent_watch()
+    while True:
+        n, = struct.unpack('<i', rd(4)); ims = []
+        for _ in range(n): w, h = struct.unpack('<ii', rd(8)); ims.append(Image.frombytes('RGB', (w, h), rd(w * h * 3)))
+        try: e = np.asarray(M.embed_images(ims), np.float32); fo.write(struct.pack('<ii', *e.shape) + e.tobytes()); fo.flush()
+        except Exception as ex: bad(ex)
+
+
 class Worker:
     def __init__(self, data):
         self.data = data; os.makedirs(data, exist_ok=True)
@@ -210,6 +266,54 @@ class Worker:
         with self.models.lock:
             if getattr(self.models.m.get(name), 'vis', 1) is None: self.models.m.pop(name, None)
         return self.model(mdata, name)
+
+    # ---------------------------------------------------------- V0.9.12 🎮 兩張卡一起算
+    c2 = None; c2w = None; c2bad = 0.0; c2f = 0.4; c2ok = ''; ef = 0.0; eft = 0.0; efw = 0.0
+
+    def op_card2(self, r):
+        """主程式說：另一張卡現在可以幫忙（{dml, name}）／要還人了（None）."""
+        v = r.get('v'); self.c2w = v if isinstance(v, dict) else None
+        if not self.c2w and self.c2 is not None: c = self.c2; self.c2 = None; c.close(); log('🎮 另一張卡還給別人'); out({'ev': 'card2', 'run': False, 'msg': ''})
+        elif self.c2w and self.c2 is None and time.time() > self.c2bad and getattr(self, 'mname', '') and not getattr(self, 'c2go', False): self.c2go = True; threading.Thread(target=self._c2_open, daemon=True).start()
+        return {}
+
+    def _c2_open(self):
+        w = self.c2w; nm = self.mname
+        try:
+            c = Card2(self.models.data, nm, w['dml'], w.get('name') or '')
+            if self.c2ok != nm:                                                  # 第一次：同樣 8 張兩張卡各算一次，要夠像才用
+                rng = np.random.default_rng(7); T = [Image.fromarray(np.kron(rng.integers(0, 255, (8, 8, 3), dtype=np.uint8), np.ones((48, 48, 1), np.uint8))) for _ in range(8)]
+                a = np.asarray(c.embed(T), np.float32); b = np.asarray(self.fresh(self.models.data, nm, self.model(self.models.data, nm)).embed_images(T), np.float32); cs = float((a * b).sum(1).min() / max(1e-6, float(np.linalg.norm(a[0]) * np.linalg.norm(b[0]))))
+                if cs < 0.995: c.close(); self.c2bad = time.time() + 86400; raise RuntimeError(f'兩張卡算出來不夠像（{cs:.4f}），只用一張')
+                self.c2ok = nm; log(f'🎮 兩張卡算出來一樣（{cs:.5f}）')
+            if self.c2w: self.c2 = c; out({'ev': 'card2', 'run': True, 'msg': f'{c.label} 一起算'})
+            else: c.close()
+        except Exception as ex: self.c2bad = max(self.c2bad, time.time() + 600); log(f'🎮 另一張卡開不起來（10 分鐘後再試）：{ex}'); out({'ev': 'card2', 'run': False, 'msg': str(ex)[:120]})
+        finally: self.c2go = False
+
+    def _both(self, M, ims):
+        """一批分兩份、兩張卡同時算；分多少照各自的速度自己調，讓兩邊差不多同時算完."""
+        c = self.c2
+        if c is None or c.name != getattr(self, 'mname', '') or len(ims) < 8: return M.embed_images(ims)
+        k = max(1, min(len(ims) - 1, round(len(ims) * self.c2f))); R = {}
+        def go():
+            t = time.time()
+            try: R['v'] = c.embed(ims[:k])
+            except Exception as ex: R['e'] = ex
+            R['t'] = time.time() - t
+        th = threading.Thread(target=go, daemon=True); th.start(); t = time.time(); b = np.asarray(M.embed_images(ims[k:]), np.float32); tb = time.time() - t; th.join(60)
+        if 'v' not in R or R['v'] is None:                                       # 另一張壞了：這一份自己補算，先不用它
+            log(f"🎮 另一張卡出錯：{R.get('e') or '等太久'} → 這批自己算，10 分鐘後再試"); self.c2 = None; c.close(); self.c2bad = time.time() + 600; out({'ev': 'card2', 'run': False, 'msg': '另一張卡出錯，先用一張'})
+            return np.concatenate([np.asarray(M.embed_images(ims[:k]), np.float32), b])
+        ra, rb = k / max(1e-3, R['t']), (len(ims) - k) / max(1e-3, tb); self.c2f = min(0.9, max(0.1, 0.8 * self.c2f + 0.2 * ra / (ra + rb))); return np.concatenate([R['v'], b])
+
+    def _ef(self, sec):
+        """算圖的時間佔全部的幾成（1＝顯示卡一直在忙，加卡才有用）."""
+        now = time.time(); self.eft += sec
+        if not self.efw or now - self.efw > 120:
+            if self.efw and now - self.efw < 600: self.ef = round(min(1.0, self.eft / (now - self.efw)), 2)
+            self.efw = now; self.eft = 0.0
+        elif now - self.efw > 20: self.ef = round(min(1.0, self.eft / (now - self.efw)), 2)
 
     def op_unload(self, r): self.unl = bool(r.get('v')); return {}
 
@@ -622,7 +726,7 @@ class Worker:
         """算一批畫面；出錯先等 2 秒再試一次（顯示卡偶爾會失手），還是不行丟 EmbedErr."""
         t_ = time.time()
         try:
-            E_ = M.embed_images(ims)
+            E_ = self._both(M, ims); self._ef(time.time() - t_)
             if self.duty < 99 and not self.lab_on: time.sleep(min(20.0, (time.time() - t_) * (100.0 / self.duty - 1)))   # V0.9.10 🚦 照中央給的份量：算一批、休息一下
             return E_
         except Exception as ex:
@@ -735,7 +839,7 @@ class Worker:
                             raise SysErr('連續 3 支影片都等不到畫面（硬碟太忙、或 FFmpeg 被限速？）' if kind == 'tmo' else '連續 3 支影片模型都算不動（顯示卡出錯？）：' + er[:80])
                     st['left'] = max(0, st['left'] - 1)
                     el = max(1e-6, time.time() - t0); st['per_hour'] = int(st['done'] / el * 3600); st['x'] = round(rt.rate(), 1); st['slow'] = rt.slow()   # 倍速＝最近 10 分鐘看了多長的影片／花的秒數
-                    self.veta(st)
+                    self.veta(st); st['ef'] = self.ef
                 for f_ in fut.values(): f_.cancel()
             if self.stop_vd: end = 'stopped'
         except SysErr as ex: end = 'error'; why = str(ex)[:200]; log(f'影片先停：{why}')
@@ -956,7 +1060,7 @@ class Worker:
                 if time.time() - last > 1:
                     last = time.time()
                     sp = rt.rate() * 3600; st['per_hour'] = int(sp); st['eta'] = int(st['left'] / sp * 3600) if sp > 0 else 0   # V0.8.86 照片預計還要多久
-                    st['msg'] = f"照片：做好 {st['done']:,}，還有 {st['left']:,}（每小時約 {int(sp):,} 張）"; out(st)
+                    st['ef'] = self.ef; st['msg'] = f"照片：做好 {st['done']:,}，還有 {st['left']:,}（每小時約 {int(sp):,} 張）"; out(st)
             if self.stop_ph: end = 'stopped'
         except SysErr as ex: end = 'error'; why = str(ex)[:200]; log(f'照片先停：{why}')
         except Exception as ex:
@@ -994,7 +1098,7 @@ def _parent_watch():
 
 def main():
     global A, np, Image
-    ap = argparse.ArgumentParser(); ap.add_argument('--data', required=True); ap.add_argument('--cpu', action='store_true'); ap.add_argument('--bare', action='store_true'); A = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('--data', required=True); ap.add_argument('--cpu', action='store_true'); ap.add_argument('--embed', default=''); ap.add_argument('--bare', action='store_true'); A = ap.parse_args()
     for s in (sys.stdout, sys.stdin, sys.stderr):
         try: s.reconfigure(encoding='utf-8', errors='replace')
         except Exception: pass
@@ -1004,6 +1108,7 @@ def main():
             np = np_; Image = Im; Image.MAX_IMAGE_PIXELS = None
         except Exception as ex:
             out({'ev': 'fatal', 'message': f'缺套件：{ex}'}); return 2
+    if A.embed: return embed_main(A.data, A.embed)
     for k in range(12):
         try: W = Worker(A.data); break
         except Exception as ex:

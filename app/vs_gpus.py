@@ -146,6 +146,34 @@ def machine():
     return L[0] if L else ''
 
 
+# ---------------------------------------------------------------- 誰現在在哪張卡上（開程式的地方自己登記；畫面看）
+ON = sys.__dict__.setdefault('_vs_gpuOn', {})                                    # {號碼: (哪一件, 卡的代號, 時間)}
+
+
+def begin(kind, gid):
+    if not gid: return 0
+    k = S['seq'] = S.get('seq', 0) + 1; ON[k] = (kind, gid, time.time()); return k
+
+
+def end(tok): ON.pop(tok, None)
+
+
+def where(kind):
+    """這件事現在在哪張卡：['1080 Ti']；只有一張卡時一律回 []（畫面跟以前一樣）."""
+    try:
+        if not ON or not multi(): return []
+        n = {c['id']: c['short'] for c in cards()}; return sorted({n[g] for k, g, _t in list(ON.values()) if k == kind and g in n})
+    except Exception: return []
+
+
+def load(gid):
+    """這張卡上現在有幾件：{哪一件: 幾個}."""
+    o = {}
+    for k, g, _t in list(ON.values()):
+        if g == gid: o[k] = o.get(k, 0) + 1
+    return o
+
+
 # ---------------------------------------------------------------- 開程式時看一次：卡數變了、驅動不合
 def check(E):
     """背景跑：跟上次記的比 → 有變就寫 LOG 和一行提醒；1080 Ti 配到 590 以上的驅動也提醒."""

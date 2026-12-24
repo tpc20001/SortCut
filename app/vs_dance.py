@@ -156,6 +156,26 @@ def _same(a, b):
     n = min(len(x), len(y)); return sum(abs(p - q) > 0.05 + 0.05 * abs(p) for p, q in zip(x[:n], y[:n])) <= n * 0.03
 
 
+def _same_card(gid):
+    """AI 大腦跟這支是不是在同一張卡（不同張就不用輪流）."""
+    b = (getattr(sys, '_vs_b2G', None) or {}).get('gid') or ''; return not b or b == gid
+
+
+def _card_cmp(E, p, J, f, R):
+    """V0.9.12 第二張卡看的第一支（2 分鐘以上），再用 3060 看一次：結果要一樣才繼續用第二張."""
+    U = _dual(); g = J.get('_gid') or ''; m = U.main_() if U else None; c = U.cfg(E) if U else {}
+    if not U or not m or g == m['id'] or (c.get('cmp') or {}).get('id') == g or FAST.get('cmp') or float(R.get('dur') or 0) < 120 or J['stop'] or not U.free_main(E): return   # 3060 有人在用：等它閒的時候再比
+    FAST['cmp'] = True
+    try:
+        J['msg'] = '兩張卡各看一次，比對結果'; t1 = max(0.1, R.get('_t1') or 0.1); t = time.time(); J['_gid'] = m['id']; R0 = _scan1(E, p, J, f); t0 = max(0.1, time.time() - t - float(R0.get('_pz') or 0)); sm = _same(R0, R)
+        c = U.cfg(E); c['cmp'] = {'id': g, 'ok': sm, 't0': round(t0), 't1': round(t1), 't': time.time()}
+        if not sm: c['k']['dance'] = m['id']; c['off_why'] = f'{U.label(g)} 看出來的結果跟 {m["short"]} 不一樣：跳舞改回只用 {m["short"]}'
+        E.cfg.set('gpu2', c); E.log.w(f"🎮 兩張卡看同一支：{m['short']} {t0:.0f} 秒、{U.label(g)} {t1:.0f} 秒，結果{'一樣' if sm else '不一樣 → 跳舞改回只用 ' + m['short']}"); return None if sm else R0
+    except (GiveUp, SystemExit): raise
+    except Exception as ex: E.log.w(f'🎮 兩張卡比對沒成（之後再比）：{str(ex)[:160]}')
+    finally: FAST['cmp'] = False; J['_gid'] = g
+
+
 def _scan(E, p, J):
     """V0.9.04 有加速版就用；第一支兩種都看一次，結果一樣、而且比較快才繼續用（記在設定，網頁上看得到）；跑不起來自動用原本的."""
     f = fast_exe(E); C = E.cfg.get('dance_fast_cmp') or {}
@@ -165,9 +185,21 @@ def _scan(E, p, J):
     except SystemExit: raise
     except Exception as ex:
         if J['stop']: raise
+        U = _dual() if J.get('_gid') else None
+        if U:                                                                    # V0.9.12 兩張卡：先算在這張卡頭上，這支退回去；同一支第 2 次改用原本的方式再看，還是不行才算影片的問題
+            U.fail(E, J['_gid'], str(ex), 'dance'); n_ = S.setdefault('cardx', {}); n_[p] = n_.get(p, 0) + 1
+            if n_[p] < 2: raise GiveUp(f"{U.label(J['_gid'])} 出錯")
+            g_ = J['_gid']; J['pct'] = 0; J['_gid'] = ''; E.log.w(f'💃 這支在指定的卡上失敗 2 次 → 用原本的 AI（不指定卡）再看一次')
+            try: R = _scan1(E, p, J); n_.pop(p, None); return R
+            except Exception as ex2:
+                if J['stop']: raise
+                raise RuntimeError(f'{U.label(g_)}：{ex}；原本的也不行：{ex2}')
+            finally: J['_gid'] = g_
         FAST['bad'] += 1; E.log.w(f'💃 加速版跑不起來（第 {FAST["bad"]} 次，連續 3 次就先不用）：{str(ex)[:200]} → 這支用原本的'); J['pct'] = 0
         return _scan1(E, p, J)
     FAST['bad'] = 0; t1 = max(0.1, time.time() - t - float(R.get('_pz') or 0))
+    if J.get('_gid'):
+        U = _dual(); U and U.good(J['_gid']); R['_t1'] = t1; R = _card_cmp(E, p, J, f, R) or R; R.pop('_t1', None)
     if C.get('ok') or FAST.get('cmp') or float(R.get('dur') or 0) < 120 or J['stop']: return R
     FAST['cmp'] = True                                                           # 只比一次：同時看好幾支時其他的照跑
     try:
@@ -554,9 +586,10 @@ def gw_set(E, k, v, hours=None):
     return {'ok': True, 'message': f"{GWN.get(k, k)}：{v} 分" + (f"（先停 {hours} 小時，之後自己變回 1 分）" if v == 0 else '')}
 
 
-def turn_wait_dance(J=None):
+def turn_wait_dance(J=None, gate=True):
     """跳舞精華要開始看下一支之前：AI 大腦也在忙、而且輪到它 → 等它那一段做完."""
-    _sc_gate(J); C = _sched()
+    C = _sched()
+    if gate: _sc_gate(J)
     while not S.get('gwon') and TURN['who'] == 'ai' and _brain() and time.time() < TURN['until']:
         if C is not None and C.resp() is not None and not brain_prio(): break       # V0.9.10 🚦 中央在管：兩邊各照份量一起跑，不用輪流
         TURN['wait'] = True
@@ -587,7 +620,8 @@ def turn_after_dance(sec):
 
 def brain_should_pause():
     """給 vs_ai 讓路用：跳舞精華正在看、而且輪到跳舞 → 回傳原因（AI 大腦先停在這張）."""
-    busy = S['job'].get('run') or bool(HS.get('scs')); C = _sched()
+    busy = S['job'].get('run') or bool(HS.get('scs')); C = _sched(); U = _dual()
+    if U and busy and not any(_same_card(w.get('_gid')) for w in list((S.get('jw') or {}).values()) if isinstance(w, dict) and w.get('cur') and w.get('_gid')): return ''   # V0.9.12 不同張卡：不用輪流
     if C is not None and C.resp() is not None: return ''                        # V0.9.10 🚦 中央在管：照份量一起跑
     if not busy or S.get('gwon'): return ''                                     # V0.8.63 設過分數＝照分數（vs_ai 那邊看 gw_ratio）
     if brain_prio() or (TURN['who'] == 'ai' and time.time() < TURN['until']): return ''
@@ -630,6 +664,12 @@ def gpu_work(E):
     for w in W:
         k = w.get('c')
         pass                                                                    # V0.8.65 分數拿掉：不送分數給畫面
+    try:                                                                         # V0.9.12 兩張卡：每一行寫在哪張
+        import vs_gpus
+        for w in W:
+            g_ = vs_gpus.where({'helper': 'dance', 'brain2': 'b2'}.get(w.get('c'), w.get('c')))
+            if g_: w['g'] = '＋'.join(g_)
+    except Exception: pass
     both = bool(_brain()) and (J.get('run') or HS.get('run'))
     if brain_prio(): tn = f"🧠 AI 大腦插隊中（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘，跳舞先暫停）"
     else: tn = ('輪流：現在輪到 ' + (f"🧠 AI 大腦（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘換回跳舞）" if TURN['who'] == 'ai' and time.time() < TURN['until'] else '💃 跳舞精華（這支看完換 AI 大腦）')) if both else \
@@ -739,6 +779,28 @@ def _amax(E):
     return max(10, min(600, int(v or _cfg(E).get('amax') or 60)))
 
 
+def _dual():
+    """V0.9.12 🎮 兩張卡：沒開、或只有一張卡時回 None."""
+    try:
+        import vs_dual as U; return U if U.active() else None
+    except Exception: return None
+
+
+def _ffenv(kind):
+    """FFmpeg 用哪張卡：({'env':…}, 卡的代號)；一張卡時是 ({}, '')＝跟以前一樣."""
+    U = _dual(); g = U.pick(U.S['E'], kind) if U else ''
+    return ({'env': U.env(g)}, g) if g else ({}, '')
+
+
+def _gon(kind, g):
+    if not g: return 0
+    import vs_gpus; return vs_gpus.begin(kind, g)
+
+
+def _goff(tok):
+    if tok: import vs_gpus; vs_gpus.end(tok)
+
+
 def _slowx():
     """V0.9.04 這邊的 FFmpeg 正被壓速度（主程式優先、讓路、控溫）→ 解影片本來就慢，等久一點再說卡住（最多 10 倍）."""
     try:
@@ -758,17 +820,24 @@ def _scan1(E, p, J, fast=None):
     d = jdir(E); k = os.urandom(5).hex(); out = d / f'_{k}.json'; ctl = d / f'_{k}.ctl'; prog = d / f'_{k}.prog'
     cmd = [str(exe(E)), 'scan', '--ff', str(E.ff), '--src', p, '--out', str(out), '--ctl', str(ctl), '--prog', str(prog), '--auto-win', '--auto-max', str(_amax(E))]
     kw = {'creationflags': NOWIN | (0x00004000 if os.name == 'nt' else 0)}     # BELOW_NORMAL：比平常用的程式低一點
-    if fast: kw['env'] = dict(os.environ, TLM_AI_HOME=str(exe(E).parent), TLM_AI_ARGS=json.dumps(cmd[1:])); cmd = [str(fast[0]), 'test', str(fast[1])]
+    gid = J.get('_gid') or ''; U_ = _dual() if gid else None
+    if fast: kw['env'] = dict((U_.env(gid) if U_ else None) or os.environ, TLM_AI_HOME=str(exe(E).parent), TLM_AI_ARGS=json.dumps(cmd[1:])); cmd = [str(fast[0]), 'test', str(fast[1])]
     erf = d / f'_{k}.err'; eh = open(erf, 'wb')                                # V0.7.69 錯誤訊息寫檔：以前用管子沒人讀，AI 寫多了就塞住、卡在 90% 一整晚
-    pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=eh, **kw); _who('dance', pr.pid); _own(pr)
+    pr = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=eh, **kw); _who('dance', pr.pid); _own(pr); tk_ = _gon('dance', gid if U_ else ''); sec_ = bool(U_ and gid != U_.main_()['id']); hp_ = 0
     t0 = time.time(); per = 12.0; last = (None, time.time()); J['_pz'] = 0; J['_bt'] = 0; C_ = _sched()
     try:
         while pr.poll() is None:
-            cap = ai_cap(E)
+            cap = min(ai_cap(E), U_.cap(E, gid)) if U_ and not sec_ else U_.cap(E, gid) if U_ else ai_cap(E)      # V0.9.12 每張卡各自的上限
             f_ = min(1.0, cap / 100.0) * gw_ratio(E, 'dance')                      # V0.8.63 顯示卡分數：比最高分少的照比例放慢；0 分＝停
             ph = (time.time() - t0) % per; pause = f_ < 0.999 and ph >= per * f_
-            bz_ = brain_prio() or (not S.get('gwon') and not (C_ is not None and C_.resp() is not None) and TURN['who'] == 'ai' and time.time() < TURN['until'] and bool(_brain()))   # V0.8.49 插隊／V0.8.51 輪到 AI 大腦：跳舞這支先停在這裡
-            sw_ = C_.gate('dance') if C_ is not None else ''                        # V0.9.10 🚦 中央說先停
+            bz_ = brain_prio() and (not U_ or _same_card(gid)) or (not S.get('gwon') and (not U_ or _same_card(gid)) and not (C_ is not None and C_.resp() is not None) and TURN['who'] == 'ai' and time.time() < TURN['until'] and bool(_brain()))   # V0.8.49 插隊／V0.8.51 輪到 AI 大腦：跳舞這支先停在這裡
+            hw_ = U_.hold(E, gid, 'dance') if U_ else ''
+            if hw_:                                                              # V0.9.12 這張卡要還人、太熱：停在原地（進度留著）；借來的停超過 10 分鐘才放回去
+                hp_ = hp_ or time.time(); J['why'] = hw_
+                if not sec_ and time.time() - hp_ > 600 and not J['stop']: pr.kill(); raise GiveUp(hw_)
+                bz_ = True
+            else: hp_ = 0; J['why'] = ''
+            sw_ = C_.gate('dance') if C_ is not None and not sec_ else ''                        # V0.9.10 🚦 中央說先停
             if sw_:
                 pc_ = float(J.get('pct') or 0); lf_ = (time.time() - t0 - J.get('_pz', 0)) * (100 - pc_) / pc_ if pc_ >= 5 else 9e9
                 if lf_ <= 150: C_.finishing('dance', lf_); sw_ = ''                 # 快看完了：讓它看完（告訴中央還要幾秒）
@@ -780,6 +849,7 @@ def _scan1(E, p, J, fast=None):
             if bz_ and J.get('_bt'): J['_pz'] = J.get('_pz', 0) + (tb_ - J['_bt'])   # 停給 AI 大腦的時間（算速度時扣掉）
             J['_bt'] = tb_ if bz_ else 0
             J['paused'] = pause; _ctl(ctl, {'pause': pause, 'cancel': bool(J['stop'])})
+            if U_ and U_.S['rest'].get(gid, 0) > time.time() and not J['stop']: pr.kill(); raise GiveUp('這張卡先休息')
             try:
                 g = json.loads(prog.read_text(encoding='utf-8')); J['pct'] = float(g.get('pct') or 0); J['msg'] = f"AI {g.get('stage', '')} {round(J['pct'])}%"
             except Exception: pass
@@ -797,6 +867,7 @@ def _scan1(E, p, J, fast=None):
             raise RuntimeError(f'AI 沒跑完（{pr.returncode}）{er}')
         R_ = json.loads(out.read_text(encoding='utf-8')); R_['_pz'] = round(J.get('_pz', 0) + ((time.time() - J['_bt']) if J.get('_bt') else 0), 1); return R_
     finally:
+        _goff(tk_)
         try:
             if pr.poll() is None: pr.kill()
         except Exception: pass
@@ -1341,7 +1412,18 @@ def _sweet_h(E):
     return sv
 
 
-def _autotune(E): _tune(E, AT, FD, lambda: _cfg(E).get('lpar'), _sweet_local(E), lab(''))
+AT2 = S.setdefault('at2', {'n': 2, 't0': 0, 'hist': {}, 'msg': '', 'tx': 0})     # V0.9.12 第二張卡自己的甜蜜點
+FD2 = S.setdefault('fd2', [])
+
+
+def _autotune(E):
+    U = _dual()
+    if not U: return _tune(E, AT, FD, lambda: _cfg(E).get('lpar'), _sweet_local(E), lab(''))
+    def sv(v):
+        c = U.cfg(E)
+        if v is None: return c.get('sweet') or None
+        c['sweet'] = v; E.cfg.set('gpu2', c)
+    AT['t0'] = time.time(); _tune(E, AT2, FD2, lambda: 0, sv, (U.second() or {}).get('short', ''), 4)   # 3060 是借來的（一下有一下沒有），量不準：照原本的支數
 
 
 def lpar_n(): return int(S.get('lpar') or 1)
@@ -1365,8 +1447,21 @@ def _job_bg(E):
                 while not J['stop'] and S.get('gen') is GEN:                    # 熱更新後舊版這條自己結束
                     if _cfg(E).get('local') is False: J['msg'] = '本機不算（只給幫手電腦算）'; break
                     if W_.get('empty'): break                                    # 別條已經拿不到了＝這輪看完
-                    if i >= lpar(E): time.sleep(3); continue                    # 調少了：這條先休息（正在看的那支看完才停）
-                    turn_wait_dance(Jw)                                          # V0.8.01 跟 AI 大腦輪流
+                    U = _dual() if fast_exe(E, False) and (E.cfg.get('dance_fast_cmp') or {}).get('ok') is not False else None   # V0.9.12 兩張卡：只有加速版能指定卡
+                    if U:
+                        sl = U.slots(E, lpar(E), AT2.get('n') or 2)
+                        for w in oldies():
+                            if w.get('_gid') in sl: sl.remove(w['_gid'])
+                        g_ = sl[i] if i < len(sl) else ''; Jw['_gid'] = g_; Jw['g'] = U.label(g_)
+                        if not g_: time.sleep(3); continue
+                        w_ = U.hold(E, g_, 'dance') or ('' if U.fits(g_, 'dance') else f"{U.label(g_)} 記憶體不夠，等一下")
+                        if w_: Jw['msg'] = w_; time.sleep(3); continue
+                        if g_ == U.main_()['id']: _sc_gate(Jw)
+                        if _same_card(g_): turn_wait_dance(Jw, False)
+                    else:
+                        Jw['_gid'] = ''; Jw['g'] = ''
+                        if i >= lpar(E) - len(oldies()): time.sleep(3); continue                # 調少了：這條先休息（正在看的那支看完才停）
+                        turn_wait_dance(Jw)                                      # V0.8.01 跟 AI 大腦輪流
                     if J['stop']: break
                     p = claim(E, '本機')
                     if not p: W_['empty'] = True; break
@@ -1380,17 +1475,18 @@ def _job_bg(E):
                         if not J['stop']: R = _salvage(E, p, Jw, R)              # V0.7.78 後半段壞掉：只看前面好的那段
                     if J['stop']: release(p); break
                     Jw['cur'] = ''; finish(E, p, R, Jw); J['done'] += 1
-                    if R.get('dur') and not R.get('_err'): FD.append((time.time(), float(R['dur']), t0_)); del FD[:-2000]   # V0.8.82 記開始時間（量甜蜜點時只算落在這段的部分）
+                    if Jw.get('g'): R['_g'] = Jw['g']
+                    if R.get('dur') and not R.get('_err'): F_ = FD2 if Jw.get('_gid') and not (_dual() and Jw['_gid'] == _dual().main_()['id']) else FD; F_.append((time.time(), float(R['dur']), t0_)); del F_[:-2000]   # V0.8.82 記開始時間（量甜蜜點時只算落在這段的部分）
             finally: W_.pop(i, None)
         T_ = [threading.Thread(target=one, args=(i,), name=f'DanceLocal{i}', daemon=True) for i in range(10)]
         for t_ in T_: t_.start(); time.sleep(0.3)
         while any(t_.is_alive() for t_ in T_):                                   # 畫面用：正在看的那幾支、平均 %
-            L_ = [w for w in list(W_.values()) if isinstance(w, _JW) and w.get('cur')]
+            L_ = [w for w in list(W_.values()) if isinstance(w, _JW) and w.get('cur')] + oldies()
             J['cur'] = '、'.join(w['cur'] for w in L_); J['pct'] = round(sum(w.get('pct', 0) for w in L_) / len(L_)) if L_ else 0
             J['paused'] = bool(L_) and all(w.get('paused') for w in L_); J['n'] = len(L_)
             try: _autotune(E)
             except Exception: pass
-            J['ws'] = [{'cur': w.get('cur'), 'pct': round(float(w.get('pct') or 0)), 'msg': str(w.get('msg') or '')[:80], 'paused': bool(w.get('paused'))} for w in L_] if len(L_) > 1 else []   # V0.8.52 每支一行
+            J['ws'] = [{'cur': w.get('cur'), 'pct': round(float(w.get('pct') or 0)), 'msg': str(w.get('msg') or '')[:80], 'paused': bool(w.get('paused')), 'g': w.get('g') or ''} for w in L_] if len(L_) > 1 else []   # V0.8.52 每支一行
             if L_ and not J['msg'].startswith('本機不算'): J['msg'] = (L_[0].get('msg') or '') + (f'（同時 {len(L_)} 支）' if len(L_) > 1 else '')
             time.sleep(1)
         J['msg'] = '已停止' if J['stop'] else (J['msg'] if J['msg'].startswith('本機不算') else f"✔ 這輪看完 {J['done']} 支")
@@ -1568,7 +1664,7 @@ def _own(pr):
 
 def shutdown():
     """V0.9.06 關程式：這裡開的 AI、轉 480p 都收掉（沒做完的下次重做；排隊的、傳好的都留著）."""
-    HS['stop'] = True; S['job']['stop'] = True; SMQ['stop'] = True; S['gen'] = None
+    HS['stop'] = True; HS['upd'] = False; S['job']['stop'] = True; SMQ['stop'] = True; S['gen'] = None
     for pr in list(PROCS):
         try:
             if pr.poll() is None: pr.kill()
@@ -1578,6 +1674,14 @@ def shutdown():
 def _px_start(E):
     if PXS['run']: return
     PXS['run'] = True; threading.Thread(target=_px_bg, args=(E,), daemon=True).start()
+
+
+def _px_more(E):
+    """V0.9.12 兩張卡：第二張有兩顆編碼晶片 → 480p 多轉一支（CPU 到 80%、硬碟很忙時不多開）."""
+    U = _dual(); g = U.pick(E, 'px') if U else ''
+    if not g: return False
+    import vs_gpus; c = vs_gpus.get(g) or {}; b = [d.get('busy') or 0 for d in (E.disks_view() if hasattr(E, 'disks_view') else [])]
+    return (c.get('caps') or {}).get('nvenc', 1) >= 2 and float(getattr(getattr(E, 'perf', None), 'cpu', 0) or 0) < 80 and max(b or [0]) < 90
 
 
 def _px_make(E, p, dst, st=None):
@@ -1597,9 +1701,11 @@ def _px_make(E, p, dst, st=None):
                       (['-hwaccel', 'auto'], 'scale=-2:480', nv), ([], 'scale=-2:480', nv), ([], 'scale=-2:480', ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30'])):
         base = [E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-err_detect', 'ignore_err', '-fflags', '+discardcorrupt', '-threads', th] + hw + ['-i', p, '-map', '0:v:0', '-map', '0:a?', '-vf', vf]
         pf = str(dst) + '.prog'; ot = 0.0
+        tk_ = 0
         try:
+            ek_, eg_ = _ffenv('px') if hw or v is nv else ({}, ''); tk_ = _gon('px', eg_)
             pr = subprocess.Popen(base + v + ['-progress', pf, '-nostats'] + tail, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                  creationflags=NOWIN | (0x00004000 if os.name == 'nt' else 0))
+                                  creationflags=NOWIN | (0x00004000 if os.name == 'nt' else 0), **ek_)
             _who('px', pr.pid); _own(pr); t0 = time.time(); last = (0.0, time.time())
             while pr.poll() is None:                                            # V0.7.74 轉到幾 %（幫手小視窗也看得到）
                 time.sleep(1)
@@ -1618,6 +1724,7 @@ def _px_make(E, p, dst, st=None):
                 best = ot; os.replace(part, str(dst) + '.best.mkv')
         except Exception: pass
         finally:
+            _goff(tk_)
             try: os.remove(pf)
             except Exception: pass
     try: os.remove(part)
@@ -1755,7 +1862,7 @@ def _px_bg(E):
             PXS['msg'] = ''
             r_ = gw_ratio(E, 'px')
             if r_ <= 0: PXS['msg'] = '⏸ 顯示卡分數 0：先不轉'; time.sleep(15); continue
-            n = max(1, min(6, int(_cfg(E).get('pxn') or 3))); n = max(1, round(n * r_))   # V0.7.83 同時轉幾支；V0.8.63 照分數比例少轉幾支
+            n = max(1, min(6, int(_cfg(E).get('pxn') or 3))); n += 1 if _px_more(E) else 0; n = max(1, round(n * r_))   # V0.7.83 同時轉幾支；V0.8.63 照分數比例少轉幾支
             if len(PXJ) >= n or ready + len(PXJ) >= hi: time.sleep(2); continue
             p = claim(E, RSV)
             if not p: time.sleep(30); continue
@@ -1775,11 +1882,19 @@ HS = S.setdefault('hs', {'run': False, 'msg': '', 'cur': '', 'pct': 0, 'done': 0
 HS.setdefault('dl', {'z': 0, 'got': 0, 'on': False}); HS.setdefault('sc', {'z': 0, 'pct': 0, 'on': False}); HS.setdefault('wait', 0); HS.setdefault('bytes', 0)
 GEN = object(); S['gen'] = GEN                                                # V0.7.66 熱更新後，舊版留下來的幫手線程用的還是舊程式（例如舊的 FFmpeg 網址）：
 if HS['run']: HS['stop'] = True; HS['stop_t'] = time.time()                   #   叫它停，等一下 kick() 用新版重開
-if S['job'].get('run'):                                                       # V0.7.71 本機在看的那條也一樣：叫它停、把卡住的 AI 關掉 → kick() 用新版接著看（不用人去按）
-    S['job']['stop'] = True; S['job']['stop_t'] = time.time()
-    if os.name == 'nt':
-        try: subprocess.run(['taskkill', '/F', '/IM', 'tlm_ai.exe'], capture_output=True, timeout=30, creationflags=NOWIN)
-        except Exception: pass
+if HS['run']: HS['upd'] = True                                                #   V0.9.12 正在算的那幾支讓舊的做完、交回去（以前每次更新都砍掉重做）
+if S['job'].get('run') and not S['job'].get('stop'):                          # V0.9.12 本機也一樣：舊的那幾條做完手上這支就結束；新的一份馬上可以開工，位子扣掉舊的還在用的
+    S['oldw'] = {**{(id(S['jw']), k): w for k, w in (S.get('jw') or {}).items() if isinstance(w, dict) and w.get('cur')}, **{k: w for k, w in (S.get('oldw') or {}).items() if w.get('cur')}}
+    S['job'] = dict(S['job'], run=False, stop=False, cur='', pct=0, paused=False, n=0, ws=[], msg='更新好了，接著看', stop_t=0)
+
+
+def oldies():
+    """更新前的那一份還在看的幾支."""
+    o = S.get('oldw')
+    if not o: return []
+    L = [w for w in list(o.values()) if w.get('cur')]
+    if not L: S['oldw'] = {}
+    return L
 
 
 def _hcfg(E):
@@ -1814,7 +1929,7 @@ def helper_setup(E, **kw):
             ATH.update(t0=0, start=max(2, int(old) - 1) if old else 2)
     c['helper'] = h; E.cfg.set('dance', c)
     if h['on']: helper_start(E)
-    else: HS['stop'] = True
+    else: HS['stop'] = True; HS['upd'] = False
     return {'ok': True}
 
 
@@ -1854,7 +1969,7 @@ def _probe(E, mb=24):
 
 def helper_start(E):
     if HS['run'] or time.time() - HS.get('stop_t', 0) < 45: return            # 剛叫舊線程停：等它睡醒自己結束再開
-    HS.update(run=True, stop=False, msg='連主電腦…')
+    HS.update(run=True, stop=False, upd=False, msg='連主電腦…')
     threading.Thread(target=_helper_bg, args=(E,), daemon=True).start()
 
 
@@ -1896,6 +2011,7 @@ def _sys_bg(E):
             X = {'cpu': round(getattr(P, 'cpu', 0) or 0), 'ram': round(getattr(P, 'ram', 0) or 0), 'gpu': g.get('util'), 'enc': g.get('enc'), 'dec': g.get('dec'),
                  'gt': g.get('temp'), 'vram': round(g['mem'] * 100 / g['mem_t']) if g.get('mem_t') else None, 'ct': SY['ctemp'],
                  'rx': round(rx, 2) if rx is not None else None, 'tx': round(tx, 2) if tx is not None else None, 'gname': g.get('name', '')}
+            if getattr(P, 'gpus', None): X['gpus'] = [{'n': u['short'], 'gpu': u['util'], 'enc': u['enc'], 'dec': u['dec'], 'gt': u['temp'], 'vram': round(u['mem'] * 100 / u['mem_t']) if u.get('mem_t') else None} for u in P.gpus]   # V0.9.12 兩張卡各一份
             SY['now'] = X
             SY['k'] = SY.get('k', 0) + 1
             if SY['k'] % 10 == 1: perf_log(E, 'sys', X)
@@ -2125,7 +2241,7 @@ def _helper_bg(E):
             HS['wait'] = QQ.qsize(); SCS[p] = {'z': t['z'], 'pct': 0, 'n': t['n']}; agg()
 
             class _J(dict):                                                     # _scan 回報進度：記在 HS（畫面看得到）
-                def __getitem__(s_, k): return HS['stop'] if k == 'stop' else dict.__getitem__(s_, k)
+                def __getitem__(s_, k): return (HS['stop'] and not HS.get('upd')) if k == 'stop' else dict.__getitem__(s_, k)
 
                 def __setitem__(s_, k, v):
                     dict.__setitem__(s_, k, v)
@@ -2134,7 +2250,7 @@ def _helper_bg(E):
                         agg(); HS['pct'] = HS['sc']['pct']
                     elif k in ('msg', 'paused'): HS[k] = v
             try:
-                J = _J(stop=False); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_)
+                J = _J(stop=False); J.get = lambda k, d=None: J['stop'] if k == 'stop' else dict.get(J, k, d); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_)
                 if R.get('dur'): FDH.append((time.time(), float(R['dur']), t0_)); del FDH[:-2000]
                 try: _tune(E, ATH, FDH, lambda: _hcfg(E).get('par', 2), _sweet_h(E), lab(''), HMAX)
                 except Exception: pass
@@ -2513,12 +2629,14 @@ def _smooth_file(E, src):
     base = [E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-i', src, '-map', '0:v:0', '-map', '0:a?']
     tail = ['-g', '12', '-keyint_min', '12', '-bf', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', tmp]
     for vc in (['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', '0'], ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21']):
+        ek_, eg_ = _ffenv('smooth') if 'h264_nvenc' in vc else ({}, ''); tk_ = _gon('smooth', eg_)
         try:
-            pr = subprocess.Popen(base + vc + tail, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN | (0x00004000 if os.name == 'nt' else 0)); _who('smooth', pr.pid)   # V0.8.97 改成拿得到程式編號的開法（📟 誰在用 CPU／GPU 要分得出來）
+            pr = subprocess.Popen(base + vc + tail, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN | (0x00004000 if os.name == 'nt' else 0), **ek_); _who('smooth', pr.pid)   # V0.8.97 改成拿得到程式編號的開法（📟 誰在用 CPU／GPU 要分得出來）
             try: rc = pr.wait(3600)
             except subprocess.TimeoutExpired: pr.kill(); pr.wait(30); rc = -9
             if rc == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 10000: os.replace(tmp, src); return True
         except Exception: pass
+        finally: _goff(tk_)
         try: os.remove(tmp)
         except OSError: pass
     return False

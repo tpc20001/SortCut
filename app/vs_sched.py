@@ -19,6 +19,7 @@ import urllib.request
 DEAD = 20.0
 ACTS = (('ai_brain', 'AI 大腦', 'compute'), ('dance', '跳舞分析', 'compute'), ('to480', '轉 480p', 'encode'), ('smooth', '精華轉順滑版', 'encode'),
         ('conv', '轉檔', 'encode'), ('cut', '剪片／合併', 'cpu'), ('thumb', '預覽圖', 'cpu'))      # id 定了就不要改（順位是認它的）
+ACT2 = (('dance_b', '跳舞（第二張卡）', 'cpu'), ('brain_b', 'AI 大腦（第二張卡）', 'cpu'))     # V0.9.12 兩張卡：第二張上的工作跟中央管的那張卡無關 → 報成不佔顯示卡，有人要整張 3060 時照樣跑
 MACH = ('1060', '3060', '4080')
 S = sys.__dict__.setdefault('_vs_sched', {})                                    # 熱更新後還是同一份
 for _k, _v in (('r', None), ('ok', 0.0), ('url', ''), ('fails', 0), ('why', ''), ('sent', {}), ('hold', {}), ('go', {}), ('eta', {}), ('st', None), ('st_t', 0.0), ('want', 0.0), ('me', ''), ('ev', None), ('kick', 0.0)): S.setdefault(_k, _v)
@@ -142,6 +143,11 @@ def cpu():
 
 
 # ---------------------------------------------------------------- 回報
+def _dual():
+    try: import vs_dual as U; return U if U.active() else None
+    except Exception: return None
+
+
 def _doing(E):
     """現在在做什麼：{id: (有沒有工作, 進度, 說明)}；只看記憶體，不碰硬碟、不碰資料庫."""
     o = {}; D = sys.modules.get('vs_dance')
@@ -164,6 +170,18 @@ def _doing(E):
             d, l_ = int(j.get('done') or 0), int(j.get('left') or 0); o['ai_brain'] = (True, 100.0 * d / (d + l_) if d + l_ else None, f'剩 {l_}')
         elif lb.get('run') and G.get('w') is not None and G['w'].alive(): o['ai_brain'] = (True, None, '分析')
     except Exception: pass
+    U = _dual()
+    if U:
+        try:
+            m = U.main_()['id']; J2 = [w for w in list((D.S.get('jw') or {}).values()) if isinstance(w, dict) and w.get('cur')] if D is not None else []
+            if J2 and 'dance' in o:
+                x = o.pop('dance'); a = [w for w in J2 if w.get('_gid') in ('', None, m)]; b = [w for w in J2 if w not in a]
+                if a: o['dance'] = x
+                if b: o['dance_b'] = (True, sum(float(w.get('pct') or 0) for w in b) / len(b), f'同時 {len(b)} 支')
+            if 'ai_brain' in o and (G.get('gid') or m) != m:
+                o['brain_b'] = o['ai_brain']
+                if not G.get('c2on'): o.pop('ai_brain')
+        except Exception: pass
     for aid, k in (('conv', 'conv'), ('cut', 'cut'), ('thumb', 'thumb')):
         try:
             n = int(E.bg_running(k) or 0)
@@ -199,7 +217,7 @@ def _sys(E):
 
 def report(E):
     now = time.time(); W = _doing(E); acts = []; sent = {}
-    for aid, lab, kind in ACTS:
+    for aid, lab, kind in ACTS + (ACT2 if _dual() else ()):
         b, p, note = W.get(aid) or (False, None, ''); st = _state(aid, b, now) if kind == 'compute' else ('run' if b else 'idle'); sent[aid] = st
         a = {'id': aid, 'label': lab, 'kind': kind, 'state': st}
         if p is not None and b: a['prog'] = round(max(0.0, min(100.0, float(p))))
@@ -292,7 +310,7 @@ def start(E, ver=None):
 def view(E):
     now = time.time(); S['want'] = now; ok = now - float(S.get('ok') or 0) < DEAD; r = (S.get('r') or {}) if ok else {}; us = urls(E); st = S.get('st') if now - S['st_t'] < 60 else None
     if ready(E) and (st is None or now - S['st_t'] > 5) and now - S['kick'] > 3: S['kick'] = now; S['ev'].set()
-    lab = {a[0]: a[1] for a in ACTS}; app = next((u for u in us if u.startswith('https')), us[0] if us else '')
+    lab = {a[0]: a[1] for a in ACTS + ACT2}; app = next((u for u in us if u.startswith('https')), us[0] if us else '')
     return {'ok': True, 'on': ready(E), 'sw': E.cfg.get('sched_on') is not False, 'url': str(E.cfg.get('sched_url') or ''), 'has_key': bool(_key(E)), 'me': me(E), 'me_set': str(E.cfg.get('sched_me') or ''),
             'linked': ok, 'why': '' if ok else (S.get('why') or ('正在連…' if ready(E) else '還沒設定')), 'enabled': bool(r.get('enabled')) if ok else None, 'cpu_share': r.get('cpu_share'), 'reserve': r.get('reserve_now'),
             'boost': r.get('boost'), 'peers': r.get('peers') or [], 'app': app + '/' if app else '',

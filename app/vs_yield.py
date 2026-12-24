@@ -252,6 +252,9 @@ class _Win:
         for (luid, eng, who), v in per.items():
             if who == '*': tot[luid] = tot.get(luid, 0.0) + v
         luid = max(tot, key=tot.get)                                                    # 最忙的那張（通常是 NVIDIA）
+        try: import vs_gpus; NV = {c['luid']: c['id'] for c in vs_gpus.cards() if c['luid']} if vs_gpus.multi() else {}      # V0.9.12 兩張以上的 NVIDIA：每張各自算
+        except Exception: NV = {}
+        if NV and luid not in NV: luid = max(NV, key=lambda x: tot.get(x, 0.0))
         KIND = {'gpu': ('3d', 'compute', 'compute_0', 'compute_1', 'cuda', 'graphics_1'), 'enc': ('videoencode',), 'dec': ('videodecode',)}
         out = {}
         for who in ['*'] + list(groups):
@@ -259,12 +262,21 @@ class _Win:
                 vals = [v for (l_, e, w_), v in per.items() if l_ == luid and w_ == who and (e in engs or (k == 'gpu' and e.startswith('compute')))]
                 v = min(100.0, max(vals) if vals else 0.0)
                 out[k if who == '*' else f'{k}_{who}'] = v
+        if NV:                                                                          # {卡的代號: {'gpu': , 'gpu_b2': , …}}
+            by = out['by'] = {gid: {} for gid in NV.values()}
+            for (l_, e, w_), v in per.items():
+                if l_ not in NV: continue
+                for k, engs in KIND.items():
+                    if e in engs or (k == 'gpu' and e.startswith('compute')):
+                        n_ = k if w_ == '*' else f'{k}_{w_}'; D = by[NV[l_]]; D[n_] = round(min(100.0, max(D.get(n_, 0.0), v)), 1)
         try:
             mem = {}
             for name, v in self._arr(self.cm, large=True):
-                m = re.search(r'pid_(\d+)_luid', name)
+                m = re.search(r'pid_(\d+)_luid_(0x[0-9A-Fa-f]+_0x[0-9A-Fa-f]+)?', name)
                 if not m: continue
                 pid = int(m.group(1)); who = next((g for g, S in groups.items() if pid in S), 'x'); mem[who] = mem.get(who, 0) + int(v)
+                gid = NV.get((m.group(2) or '').upper())
+                if gid: D = out['by'][gid]; D['vram_' + who] = D.get('vram_' + who, 0) + int(v)
             out['vram_b'] = mem
         except Exception: pass
         return out
@@ -549,6 +561,7 @@ class Yield:
         s['cpu_vs'] = W.cpu_of(vs, now); s['cpu_tk'] = W.cpu_of(self.tk_pids, now); W.prune(vs | self.tk_pids)
         G = W.gpu({'vs': vs, 'tk': self.tk_pids})
         if G:
+            if G.get('by'): s['by'] = G['by']                                        # V0.9.12 兩張卡各自的用量
             for k in ('gpu', 'enc', 'dec'):
                 s[k] = G.get(k); s[k + '_vs'] = G.get(k + '_vs'); s[k + '_tk'] = G.get(k + '_tk')
             vb = G.get('vram_b') or {}

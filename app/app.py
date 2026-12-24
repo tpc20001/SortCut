@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.11'
+APP_VERSION = '0.9.12'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -7840,11 +7840,25 @@ def hot_update(win, pkg):
     hot_step('收掉舊畫面')
     try: win.close(); win.deleteLater()
     except Exception: pass
+    _drop_old(core, saved.get('fc_core'), mod.core, __name__, name)
     hot_step('等 1 分鐘看穩不穩')
     try: import vs_health; vs_health.hot_end(ver, time.time() - t0)
     except Exception: pass
     QTimer.singleShot(60000, hot_step)                                          # 撐過 1 分鐘才算成功
     return True
+
+
+def _drop_old(oc, of, nc, oldname, newname):
+    """V0.9.12 舊的主視窗還被兩個「通知整理」的掛鉤抓著（整個舊畫面的資料都放不掉）→ 換成新畫面的；更早以前的舊版程式也從模組表拿掉."""
+    def go():
+        try:
+            nf = sys.modules.get('fc_core')
+            for o, n in ((oc.EXT_MOVED, nc.EXT_MOVED), (getattr(of, 'EXT_HOLD', None), getattr(nf, 'EXT_HOLD', None))):
+                if o is None or n is None or o is n: continue
+                for k in list(o): o[k] = n.get(k)
+            for m in [m for m in list(sys.modules) if m.startswith('vs_app_hot_') and m not in (oldname, newname)]: sys.modules.pop(m, None)
+        except Exception: pass
+    QTimer.singleShot(5000, go)
 
 
 def _restore_files(backup):
@@ -7878,6 +7892,11 @@ class UpdPage(QWidget):
         self.b_go.setObjectName('start')
         b3 = QPushButton('🔁 改用重開程式套用'); b2 = QPushButton('📂 開 UPDATE 資料夾')
         b9 = QPushButton('🩺 主程式順不順'); b9.setToolTip('開程式、更新、關程式各花幾秒；手機請求要等多久；記憶體有沒有一直長大（用瀏覽器開）'); b9.clicked.connect(lambda: open_web_tool(self, 'hz')); r.addWidget(b9)
+        b10 = QPushButton('🎮 兩張顯示卡'); b10.setToolTip('電腦裝了第二張顯示卡時，哪件事用哪張（用瀏覽器開）；只有一張時不會出現這顆'); b10.clicked.connect(lambda: open_web_tool(self, 'gpu2')); r.addWidget(b10); b10.hide()
+        def _g2():
+            try: b10.setVisible(len(getattr(ENG.perf, 'gpus', None) or []) > 1)
+            except RuntimeError: pass
+        QTimer.singleShot(15000, _g2)
         b4 = QPushButton('☁ 檢查雲端更新'); b4.setToolTip('從 GitHub 看有沒有新版（開程式 1 分鐘後、之後每 6 小時也會自動看）')
         self.cb_cloud = QCheckBox('自動檢查'); self.cb_cloud.setChecked(ENG.cfg.get('cloud_upd') is not False)
         self.cb_cloud.toggled.connect(lambda on: ENG.cfg.set('cloud_upd', bool(on)))
@@ -8100,14 +8119,14 @@ class PerfFloat(QWidget):
         self._wb = True
         def job():
             import vs_who; v = vs_who.view(ENG)
-            return [(c['k'], c['cpu'], max(c['gpu'], c['enc'], c['dec'])) for c in v['cards']] if v['ready'] else None
+            return [(c['k'], c['cpu'], max(c['gpu'], c['enc'], c['dec']), '＋'.join(b['g'] for b in c.get('by') or [])) for c in v['cards']] if v['ready'] else None
         def ok(r):
             self._wb = False
             if r: self.who = r
         bg(job, ok, lambda _e: setattr(self, '_wb', False))
 
     def _tick(self):
-        self._who(); h = 8 + 20 * (6 if ENG.perf.gpu else 2) + (22 if ENG.perf.gpu else 2) + (122 if self.who else 0)
+        self._who(); n2 = len(getattr(ENG.perf, 'gpus', None) or []); h = 8 + (20 * (2 + 2 * n2) + 2 if n2 > 1 else 20 * (6 if ENG.perf.gpu else 2) + (22 if ENG.perf.gpu else 2)) + (122 if self.who else 0)
         if self.height() != h: self.setFixedHeight(h)
         self.update()
 
@@ -8115,6 +8134,8 @@ class PerfFloat(QWidget):
         p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); p.setBrush(QColor(12, 15, 20, 225)); p.setPen(QColor('#2f3a4a')); p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 10, 10)
         P = ENG.perf; g = P.gpu or {}
         rows = [('CPU', P.cpu, '#4dc9ff', P.H['cpu']), ('RAM', P.ram, '#b48cff', P.H['ram'])]
+        G2 = getattr(P, 'gpus', None) or []
+        if len(G2) > 1: g = {}                                                   # V0.9.12 兩張卡：下面每張各兩列（一張卡時跟以前一樣）
         if g: rows += [('GPU', g.get('util'), '#45d483', P.H['gpu']), ('壓縮', g.get('enc'), '#f0ad4e', P.H['enc']), ('解碼', g.get('dec'), '#ff6577', P.H['dec']),
                        ('VRAM', 100 * g['mem'] / g['mem_t'] if g.get('mem_t') else None, '#9aa5b3', P.H['vram'])]
         f = QFont(); f.setPixelSize(11); p.setFont(f); y = 8
@@ -8129,12 +8150,18 @@ class PerfFloat(QWidget):
                     if pts[i] is None or pts[i - 1] is None: continue
                     p.drawLine(int(x0 + (i - 1) * w / 60), int(y + 14 - pts[i - 1] / 100 * 13), int(x0 + i * w / 60), int(y + 14 - pts[i] / 100 * 13))
             p.setPen(QColor('#ffffff')); p.drawText(QRect(52, y, 120, 16), Qt.AlignCenter, '—' if val is None else f'{val:.0f}%'); y += 20
+        for u in (G2 if len(G2) > 1 else []):
+            p.setPen(QColor('#cfd6e0')); p.drawText(QRect(10, y, 48, 16), Qt.AlignLeft | Qt.AlignVCenter, u['short'][:7]); bx = QRect(60, y + 3, 112, 10); p.setPen(Qt.NoPen); p.setBrush(QColor('#1d2430')); p.drawRoundedRect(bx, 4, 4)
+            p.setBrush(QColor('#45d483')); p.drawRoundedRect(QRect(bx.x(), bx.y(), int(bx.width() * max(0, min(100, u['util'])) / 100), bx.height()), 4, 4); p.setPen(QColor('#ffffff')); p.drawText(QRect(60, y, 112, 16), Qt.AlignCenter, f"{u['util']:.0f}%")
+            p.setPen(QColor('#ff6577' if u['temp'] >= 83 else '#8a96a8')); p.drawText(QRect(178, y, 62, 16), Qt.AlignRight | Qt.AlignVCenter, f"{u['temp']:.0f}°C"); y += 20
+            p.setPen(QColor('#8a96a8')); p.drawText(QRect(60, y - 3, 182, 16), Qt.AlignLeft | Qt.AlignVCenter, f"壓縮 {u['enc']:.0f}%　解碼 {u['dec']:.0f}%　記憶體 {u['mem'] / 1024:.1f}G"); y += 20
         if g: p.setPen(QColor('#8a96a8')); p.drawText(QRect(10, y, 230, 16), Qt.AlignLeft, f"{g.get('name', '')[:22]} {g.get('temp', 0):.0f}°C"); y += 20
         if self.who:
             f2 = QFont(); f2.setPixelSize(10); p.setFont(f2)
-            for i, (k, cu, gu) in enumerate(self.who[:9]):
+            for i, (k, cu, gu, on) in enumerate(self.who[:9]):
                 r = QRect(8 + (i % 3) * 79, y + 2 + (i // 3) * 39, 76, 36); p.setBrush(QColor('#151c26')); p.setPen(QColor('#45d483' if cu >= 1 or gu >= 1 else '#2f3a4a')); p.drawRoundedRect(r, 5, 5)
                 p.setPen(QColor('#cfd6e0')); p.drawText(QRect(r.x() + 4, r.y() + 1, 70, 13), Qt.AlignLeft | Qt.AlignVCenter, self.WHO_N.get(k, k))
+                if on: p.setPen(QColor('#7fb3ff')); p.drawText(QRect(r.x() + 20, r.y() + 1, 54, 13), Qt.AlignRight | Qt.AlignVCenter, on.replace(' Ti', 'Ti')[:12])
                 for j, (nm, v, col) in enumerate((('C', cu, '#338ced'), ('G', gu, '#e76624'))):
                     yy = r.y() + 14 + j * 10; bx = QRect(r.x() + 14, yy + 3, 32, 4); p.setPen(QColor('#8a96a8')); p.drawText(QRect(r.x() + 4, yy, 10, 10), Qt.AlignLeft | Qt.AlignVCenter, nm)
                     p.setPen(Qt.NoPen); p.setBrush(QColor('#263040')); p.drawRect(bx); p.setBrush(QColor(col)); p.drawRect(QRect(bx.x(), bx.y(), int(32 * min(100, max(0, v)) / 100), 4))
@@ -8954,6 +8981,9 @@ class Main(QMainWindow):
             except Exception: pass
             def g_():
                 try:
+                    import vs_dual; vs_dual.start(ENG)
+                    import vs_dance
+                    if vs_dance.S.get('oldw') or vs_dance.HS.get('upd'): vs_dance.kick(ENG)   # V0.9.12 更新前正在看跳舞：馬上接著看
                     import vs_gpus; vs_gpus.check(ENG)                         # V0.9.11 🎮 顯示卡多了、少了、驅動不合 → 提醒（在背景問）
                 except Exception: ENG.log.err('看顯示卡')
             threading.Thread(target=g_, name='VsGpuCheck', daemon=True).start()

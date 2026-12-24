@@ -890,6 +890,13 @@ class WebServer:
         """V0.9.11 🩺 主程式順不順（只能看）."""
         import vs_health; return jresp(vs_health.view(self.E()))
 
+    def api_gpu2(self, req):
+        """V0.9.12 🎮 兩張顯示卡：GET 狀態；POST {on}｜{k, v}｜{cap, v}｜{borrow}｜{a: 'check'}."""
+        import vs_dual as U
+        E = self.E()
+        if req.method == 'GET': return jresp(U.view(E))
+        d = req.json() or {}; return jresp(U.check(E) if d.get('a') == 'check' else U.setup(E, d))
+
     def api_sched(self, req):
         """V0.9.10 🚦 效能調度：GET 只能看；POST {url, key, on, me, forget} 存這台怎麼連中央（金鑰不會再傳出來）."""
         import vs_sched as C
@@ -1838,7 +1845,7 @@ class WebServer:
                 try: du = shutil.disk_usage(r_); free, tot = du.free, du.total; break
                 except Exception: pass
             disks.append({'label': d.get('label'), 'media': d.get('media'), 'busy': d.get('busy'), 'rd': d.get('rd'), 'wr': d.get('wr'), 'th': d.get('th'), 'cv': d.get('cv'), 'free': free, 'total': tot, 'note': d.get('note'), 'eta': d.get('eta')})
-        return jresp({'ok': True, 'time': time.strftime('%H:%M:%S'), 'cpu': round(getattr(P, 'cpu', 0) or 0, 1) if P else None, 'ram': round(getattr(P, 'ram', 0) or 0, 1) if P else None,
+        return jresp({'ok': True, 'gpus': [{k: v for k, v in u.items() if k != 'id'} for u in getattr(P, 'gpus', None) or []], 'time': time.strftime('%H:%M:%S'), 'cpu': round(getattr(P, 'cpu', 0) or 0, 1) if P else None, 'ram': round(getattr(P, 'ram', 0) or 0, 1) if P else None,
                       'ram_used': getattr(P, 'ram_used', 0) if P else 0, 'ram_total': getattr(P, 'ram_total', 0) if P else 0, 'gpu': g, 'hist': H, 'disks': disks,
                       'jobs': {'th': len(E.th_active), 'cv': len(E.cv_active), 'cut': len(E.cut_q) + (1 if E.cut_cur else 0)}})
 

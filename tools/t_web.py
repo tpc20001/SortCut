@@ -12,7 +12,7 @@ def keys():
     K = ['tool/' + k for k in dict.fromkeys(re.findall(r"\['([a-z0-9]+)','[^']{1,4}','", t))]; return ['home', 'explore', 'cut', 'tools', 'set', 'tool/adv'] + K
 
 
-def visit(url, pin):
+def visit(url, pin, only=None):
     from playwright.sync_api import sync_playwright
     bad = []; cur = ['開頭']
     with sync_playwright() as p:
@@ -24,9 +24,11 @@ def visit(url, pin):
         try: pg.wait_for_selector('#pin', state='detached', timeout=40000)       # 雲端的電腦慢：等久一點
         except Exception: return ['登入沒成功：' + pg.inner_text('body')[:300]] + bad
         pg.wait_for_timeout(1500)
-        for k in keys():
+        for k in only or keys():
             cur[0] = k; n = len(bad); pg.evaluate(f"location.hash={json.dumps(k)}"); pg.wait_for_timeout(1300); t = len(pg.inner_text('body')); print('  ✔' if len(bad) == n else '  ✖', k, t, '字', flush=True)
             if t < 30: bad.append(f'{k}：整頁是空的')
+        if only:                                                                 # V0.9.12 兩張卡的資料：效能小視窗也打開看
+            cur[0] = '效能小視窗'; pg.evaluate("sysPopOpen('pf')"); pg.wait_for_timeout(3000); assert '1080 Ti' in pg.inner_text('#sysPop'), '效能小視窗沒有第二張卡'; print('  ✔ 效能小視窗', flush=True)
         b.close()
     return bad
 
@@ -49,6 +51,12 @@ def start(E, W, S, port=8597):
 
 if __name__ == '__main__':
     if len(sys.argv) > 2:
-        B = visit(sys.argv[1], Path(sys.argv[2]).read_text()); print('\n'.join(['✖ ' + x for x in B]) or 'WEB OK', flush=True); sys.exit(1 if B else 0)
+        B = visit(sys.argv[1], Path(sys.argv[2]).read_text(), sys.argv[3:]); print('\n'.join(['✖ ' + x for x in B]) or 'WEB OK', flush=True); sys.exit(1 if B else 0)
     E, W = serve(); S = W.WebServer(lambda: E, lambda: None, lambda fn: fn(), lambda: None, '0.0.00'); u, f = start(E, W, S); print('  伺服器開了', flush=True)
-    r = subprocess.run([os.environ.get('PWPY') or sys.executable, __file__, u, f]).returncode; print('  結束碼', r, '；伺服器', S.reqs, '個請求', S.err, flush=True); S.close(); os._exit(r)
+    r = subprocess.run([os.environ.get('PWPY') or sys.executable, __file__, u, f]).returncode;
+    if r == 0:                                                                   # V0.9.12 再用「兩張卡」的資料開一次有顯示卡的頁
+        import vs_gpus as G; mk = lambda i, g, n, d: {'id': g, 'i': i, 'name': 'NVIDIA GeForce ' + n, 'short': n[4:], 'mem_t': 12288, 'bus': i, 'arch': 'ampere', 'caps': {'hevc_b': d, 'nvenc': 1, 'av1_enc': False}, 'dml': i, 'luid': f'L{i}', 'disp': d}
+        C2 = [mk(0, 'a', 'RTX 3060', True), mk(1, 'b', 'GTX 1080 Ti', False)]; U2 = [dict(c, util=40, enc=1, dec=2, mem=5000, temp=66, nenc=0) for c in C2]; G.cards = lambda fresh=False: [dict(c) for c in C2]; G.use = lambda age=0: [dict(u) for u in U2]
+        type(E.perf).gpus = property(lambda s: [dict(u) for u in U2], lambda s, v: None); type(E.perf).gpu = property(lambda s: dict(U2[0]), lambda s, v: None); E.cfg.set('gpu2', {'on': True})
+        print('  兩張卡的資料', flush=True); r = subprocess.run([os.environ.get('PWPY') or sys.executable, __file__, u, f, 'tool/gpu2', 'tool/who', 'tool/dance', 'tool/ddash', 'tool/b2', 'tool/disp', 'tool/hz']).returncode
+    print('  結束碼', r, '；伺服器', S.reqs, '個請求', S.err, flush=True); S.close(); os._exit(r)

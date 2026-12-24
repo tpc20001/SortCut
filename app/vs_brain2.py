@@ -54,6 +54,9 @@ class Worker:
         env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1'); env.pop('PYTHONPATH', None); env.pop('PYTHONHOME', None)
         env['VS_APPDIR'] = str(Path(__file__).parent)
         env['VS_PPID'] = str(os.getpid())                                     # V0.8.91 工人看到主程式不在了會自己關                           # 工人要 import vs_ai_worker（借模型）
+        self.gid = _card(E); G['gid'] = self.gid                                   # V0.9.12 兩張卡時用哪張（一張卡＝空的，環境跟以前一樣）
+        if self.gid:
+            import vs_dual; e2 = vs_dual.env(self.gid); env.update({k: e2[k] for k in ('CUDA_VISIBLE_DEVICES', 'CUDA_DEVICE_ORDER', 'VS_GPU_DML') if k in e2})
         self.ready.clear(); self.err = ''; self.t0 = time.time()
         logf = open(d / 'worker.log', 'a', encoding='utf-8', errors='replace')
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=logf, text=True, encoding='utf-8', errors='replace', env=env, creationflags=NO_WINDOW | LOWPRI, bufsize=1)
@@ -102,6 +105,42 @@ class Worker:
                 except Exception: pass
 
 
+def _card(E):
+    try: import vs_dual; return vs_dual.pick(E, 'b2')
+    except Exception: return ''
+
+
+def _cards(E):
+    """V0.9.12 🎮 兩張卡（每秒叫一次，只看記憶體裡的數字）：換卡、太熱停一下、顯示卡真的是瓶頸時才請 3060 幫忙算. 回傳要停的原因."""
+    w = G.get('w'); g = getattr(w, 'gid', '') if w else ''; want = _card(E)
+    if not g and not want: _tell('card2', 'c2', None); return ''
+    import vs_dual as U, vs_gpus
+    if g != want:                                                                # 設定改了、那張卡休息了：請工人做完手上這支，換到另一張
+        G['gchg'] = G.get('gchg') or time.time()
+        if time.time() - G['gchg'] > 10 and w and w.alive() and time.time() - G.get('gst', 0) > 60:
+            G['gst'] = time.time(); E.log.w(f"🎮 AI 大腦換到 {U.label(want) or '原本的顯示卡'}")
+            for op in ('photos_stop', 'videos_stop'): threading.Thread(target=w.call, args=(op,), kwargs={'timeout': 10}, daemon=True).start()
+        return ''
+    G['gchg'] = 0; why = U.hold(E, g, 'b2'); m = U.main_(); s = G['ev'].get('photos' if (G['ev'].get('job') or {}).get('phase') == 'photos' else 'videos') or {}
+    on = bool(m and g != m['id'] and not why and U.cfg(E).get('borrow') is not False and not U._resting(m['id']) and float(s.get('ef') or 0) >= 0.6)
+    if on:
+        import vs_sched; on = not vs_sched.gate('ai_brain')                      # 3060 歸調度中心管：它說先停就不借
+    if on and not G.get('c2on'): on = U.free_main(E) and U.fits(m['id'], 'b2')     # 顯示卡是瓶頸、3060 真的閒著、記憶體夠 → 請它一起算
+    elif on and U.S['oth'].get(m['id'], 0) >= 20: on = False; U.S['bh'].append(time.time())
+    if G.get('c2on') and float(s.get('ef') or 0) < 0.4: on = False
+    G['c2on'] = on; _tell('card2', 'c2', {'dml': str(m['dml']), 'name': m['short']} if on and m['dml'] is not None else None)
+    for k, i, gid in (('gtok', not why, g), ('gtok2', on, m['id'] if m else '')):
+        if i and not G.get(k): G[k] = vs_gpus.begin('b2', gid)
+        elif not i and G.get(k): vs_gpus.end(G.pop(k))
+    return why
+
+
+def _cards_off():
+    for k in ('gtok', 'gtok2'):
+        if G.get(k): import vs_gpus; vs_gpus.end(G.pop(k))
+    G['c2on'] = False
+
+
 def src_mt():
     """V0.9.06 工人用到的三個檔，最新的那個時間（改到哪個都要換新的工人）."""
     try: return max(Path(__file__).with_name(x).stat().st_mtime for x in ('vs_b2_worker.py', 'vs_ai_worker.py', 'vs_b2_vec.py'))
@@ -114,7 +153,7 @@ def worker(E):
     with G['lock']:
         w = G['w']
         busy = any((G['ev'].get(x) or {}).get('run') for x in ('scan', 'photos', 'videos', 'lab'))   # V0.8.89 以前看「整個工作」在不在跑 → 一直在跑就永遠換不到新的工人（熱更新的修正用不到）；改成只看工人手上有沒有在做
-        if w and w.alive() and G.get('mt') and G['mt'] != mt and not busy:
+        if w and w.alive() and not busy and (G.get('mt') and G['mt'] != mt or getattr(w, 'gid', '') != _card(E)):
             old = w; G['w'] = None; threading.Thread(target=old.stop, daemon=True).start(); w = None
         if not w: w = G['w'] = Worker(E); G['mt'] = mt
     return w
@@ -294,11 +333,17 @@ def wf_get(E):
     w = E.cfg.get('b2_wf'); return dict(w) if isinstance(w, dict) else {}
 
 
+def _wf2(E):
+    w = dict(wf_get(E).get('wf') or {})
+    if _card(E) and 'hw' not in w: w['hw'] = 1                                   # V0.9.12 有第二張卡：解影片也交給它，CPU 輕很多（不行工人會自己退回 CPU）
+    return w
+
+
 def videos(E, model=None, only=None, strict=False):
     m = model or model_name(E)
     if not m: return {'ok': False, 'message': '還沒有可用的模型（在 AI 大腦 2.0 下面的「⚙ AI 元件和模型」下載一個）'}
     import vs_ai; ff, fp = ffs(E)
-    return worker(E).call('videos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, ff=ff, ffprobe=fp, strict=bool(strict), wf=wf_get(E).get('wf') or {}, roots=[only] if only else [r['path'] for r in roots(E) if r.get('video')])
+    return worker(E).call('videos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, ff=ff, ffprobe=fp, strict=bool(strict), wf=_wf2(E), roots=[only] if only else [r['path'] for r in roots(E) if r.get('video')])
 
 
 # ------------------------------------------------------------------ 第 6 步：工作（掃描 → 照片 → 影片），存在 cfg b2_job，關掉再開會接著做
@@ -463,6 +508,12 @@ def _tell(op, k, v):
     if w and w.alive(): threading.Thread(target=w.call, args=(op,), kwargs={'timeout': 10, 'v': v}, daemon=True).start()
 
 
+def _on2nd():
+    """V0.9.12 AI 大腦現在在第二張卡（調度中心管的是主要那張，不用停）."""
+    try: import vs_dual as U; g = G.get('gid') or ''; return bool(g and U.active() and g != U.main_()['id'])
+    except Exception: return False
+
+
 def _yield(E):
     """V0.8.75 跟 💃 跳舞精華輪流用顯示卡（規則跟 1.0 一樣，看 vs_dance.brain_should_pause）；只在做照片／影片時讓。
     V0.8.96：最多連續等 15 分鐘。跳舞那邊一支看很久（或卡住）一直沒換回來 → 換大腦做 15 分鐘，再換回去（以前會一直等下去）."""
@@ -475,7 +526,8 @@ def _yield(E):
                 if time.time() - t0 > YMAX: vs_dance.TURN.update(who='ai', until=time.time() + YMAX); G['yld_t0'] = 0; why = ''
             else: G['yld_t0'] = 0
         if (G['ev'].get('job') or {}).get('phase') in ('photos', 'videos'):
-            import vs_sched; w2 = vs_sched.gate('ai_brain'); why = w2 or why             # V0.9.10 🚦 調度中心說先停
+            why = _cards(E) or why
+            import vs_sched; w2 = '' if _on2nd() else vs_sched.gate('ai_brain'); why = w2 or why             # V0.9.10 🚦 調度中心說先停
             _tell('duty', 'duty', vs_sched.share('ai_brain')); _tell('unload', 'unl', bool(w2) and vs_sched.unload('ai_brain'))
     except Exception: why = ''
     if why == G.get('yld', ''): return
@@ -538,7 +590,7 @@ def _sc_wait(E):
     try: import vs_sched
     except Exception: return True
     while True:
-        w = vs_sched.gate('ai_brain')
+        w = '' if _card(E) else vs_sched.gate('ai_brain')
         if not w: return True
         if G.get('stop') or G.get('gen') is not GEN or not job_get(E).get('on'): return False
         _jev(run=True, state='run', msg=w); time.sleep(1)
@@ -597,7 +649,7 @@ def _job_run(E):
                 if n and n.get('in_p', 0) + n.get('in_v', 0) > 0: passes += 1; nxt = 'photos'
             j['phase'] = nxt; E.cfg.set('b2_job', j)
         if G.get('gen') is not GEN: return                                       # 新的一份程式接手：狀態不動
-        j = job_get(E)
+        _cards_off(); j = job_get(E)
         if j.get('phase') == 'done':
             j['on'] = False; j['end_t'] = time.time(); E.cfg.set('b2_job', j); G.pop('tst', None); G.pop('cdb', None); n = todo_stat(E) or {}
             left = n.get('in_p', 0) + n.get('in_v', 0)

@@ -304,7 +304,9 @@ def main():
     def pfl():                                                                  # V0.9.07 效能浮窗：九格
         f = A.PerfFloat(); f.show(); pump(9.0); print('  📟 浮窗', f.height(), f.who, flush=True); shot(f, 'perf_float')
         if not f.who: raise RuntimeError('效能浮窗沒有「誰在用」')
-        f.tm.stop(); f.close()
+        h1 = f.height(); f.tm.stop(); A.ENG.perf.gpus = [{'id': 'a', 'short': '3060', 'util': 42.0, 'enc': 20.0, 'dec': 8.0, 'mem': 6000.0, 'mem_t': 12288.0, 'temp': 61.0, 'disp': True}, {'id': 'b', 'short': '1080 Ti', 'util': 97.0, 'enc': 0.0, 'dec': 30.0, 'mem': 9000.0, 'mem_t': 11264.0, 'temp': 84.0, 'disp': False}]
+        f.who = [(k, 5, 40, '3060＋1080 Ti' if i < 2 else '') for i, k in enumerate(f.WHO_N)][:9]; f._wb = True; f._tick(); shot(f, 'perf_float2'); print('  📟 兩張卡時高度', h1, '→', f.height(), flush=True); A.ENG.perf.gpus = []   # V0.9.12
+        f.close()
     step('效能浮窗', pfl)
     def hot():                                                                  # V0.9.07 真的熱更新 3 次：不能當掉、舊的要收掉
         import zipfile, json, faulthandler as fh; fh.dump_traceback_later(400, exit=True)
@@ -318,6 +320,7 @@ def main():
             import cProfile, pstats, io; pr = cProfile.Profile()
             t = time.time(); pk = M.load_pkg(z); t1 = time.time(); pr.enable(); r = M.hot_update(H['w'], pk); pr.disable(); print(f'  ⚡ 熱更新 {n + 1}：{r}　檢查 {t1 - t:.1f} 秒、換 {time.time() - t1:.1f} 秒', flush=True)
             so = io.StringIO(); q_ = pstats.Stats(pr, stream=so); q_.sort_stats('cumulative').print_stats(32); q_.sort_stats('tottime').print_stats(14); print(so.getvalue()[-7500:] if n != 1 else '', flush=True)
+            if time.time() - t1 > 8: raise RuntimeError(f'熱更新花了 {time.time() - t1:.1f} 秒（超過 8 秒不發版）')
             if not r: raise RuntimeError('熱更新沒成功：' + (root / 'LOG' / 'update_log.txt').read_text(encoding='utf-8')[-1500:])
             if list((root / 'UPDATE').glob('*.zip')): raise RuntimeError('更新包留在 UPDATE 最外層：下次開機外殼會跳視窗')
             H['w'] = qa._vs_main; H['A'] = sys.modules[type(H['w']).__module__]; w_ = None; pump(6.0)
@@ -351,6 +354,10 @@ def main():
         for x in old[:1]:
             for ln in roots(x)[:25]: print('     ', ln[:300], flush=True)
         print((root / 'LOG' / 'update_log.txt').read_text(encoding='utf-8')[-3500:], flush=True); A.ENG = H['A'].ENG; w = H['w']
+    def mem():                                                                  # V0.9.12 記憶體比上一版多 20% 就不發（基準在 tools/mem_base.json；確定是合理的才改基準）
+        import vs_brain2, json; mb = vs_brain2.main_mb(); f = Path(__file__).with_name('mem_base.json'); b = json.loads(f.read_text())['mb'] if f.exists() else 0; print(f'  🧮 主程式 {mb} MB（基準 {b} MB）', flush=True)
+        if b and mb > b * 1.2: raise RuntimeError(f'記憶體 {mb} MB，比基準 {b} MB 多 20% 以上')
+    step('記憶體', mem)
     step('⚡ 熱更新 3 次', hot)
     pump(3.0)
     try:

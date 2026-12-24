@@ -41,6 +41,8 @@ def tick(E):
     try: import vs_health; vs_health.tick(E, mb)                                 # V0.9.11 🩺 記憶體曲線
     except Exception: pass
     x['n'] += 1; k = x['n']; x['mem'] = round(x['mem'] + (mb - x['mem']) / k, 1); x['memx'] = max(x['memx'], round(mb)); c = float(getattr(getattr(E, 'perf', None), 'cpu', 0) or 0); x['cpu'] = round(x['cpu'] + (c - x['cpu']) / k, 1)
+    for u in getattr(getattr(E, 'perf', None), 'gpus', None) or []:                 # V0.9.12 兩張卡：每張平均用幾 %
+        g_ = x.setdefault('g', {}).setdefault(u['short'], [0, 0.0]); g_[0] += 1; g_[1] = round(g_[1] + (float(u['util']) - g_[1]) / g_[0], 2)
     try:
         import vs_dance as DN; p = DN.per_hour_gb()
         if p: x['dgb'] = max(x.get('dgb') or 0, p)
@@ -62,6 +64,7 @@ def tick(E):
 def row(E, D, d):
     """這一天的數字：[[名字, 值, 單位]]."""
     x = D.get(d) or {}; o = [['主程式記憶體（平均）', round(x['mem'] / 1024, 2), 'GB'], ['主程式記憶體（最高）', round(x['memx'] / 1024, 2), 'GB'], ['整台 CPU（平均）', x['cpu'], '%']] if x.get('n') else []
+    for n_, v_ in sorted((x.get('g') or {}).items()): o.append([f'顯示卡 {n_}（平均）', round(v_[1], 1), '%'])
     if x.get('dgb'): o.append(['跳舞 AI 最快一小時', x['dgb'], 'GB'])
     try:
         import vs_brain2 as B; s = json.loads((B.ddir(E) / 'speed.json').read_text(encoding='utf-8')).get(d) or {}

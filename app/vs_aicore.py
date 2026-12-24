@@ -155,6 +155,8 @@ class Models:
         self.ort = ort
         av = ort.get_available_providers()
         pv = (['DmlExecutionProvider'] if 'DmlExecutionProvider' in av and not cpu else []) + (['CUDAExecutionProvider'] if 'CUDAExecutionProvider' in av and not cpu else []) + ['CPUExecutionProvider']
+        dv = os.environ.get('VS_GPU_DML') or ''                                  # SortCut V0.9.12：兩張卡時指定第幾張；沒指定＝跟以前一樣
+        if dv.isdigit(): pv = [('DmlExecutionProvider', {'device_id': dv}) if p == 'DmlExecutionProvider' else p for p in pv]
         so = ort.SessionOptions(); so.log_severity_level = 3
         def S(name):
             p = os.path.join(MD, name)
