@@ -403,11 +403,7 @@ class Perf:
 
     def _ram(self):
         if IS_WIN:
-            import ctypes
-
-            class MS(ctypes.Structure):
-                _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong), ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
-                            ('a', ctypes.c_ulonglong), ('b', ctypes.c_ulonglong), ('c', ctypes.c_ulonglong), ('d', ctypes.c_ulonglong), ('e', ctypes.c_ulonglong)]
+            import ctypes; from core import _MS as MS                            # V0.9.11 型別只建一次
             m = MS(); m.dwLength = ctypes.sizeof(MS); ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
             return m.ullTotalPhys - m.ullAvailPhys, m.ullTotalPhys
         d = {}

@@ -32,6 +32,7 @@
       lv           每個程式自己的上限 Lv 1～10（右上角 Lv 畫面設的）：cpu_cap 不超過 Lv × 10 %
   * decide_with 回傳的欄位跟第 2 版一樣，cpu_cap 一律有值（照上面算出來的 %），另外多 lv／alloc（每個程式現在分到幾 %）／members。
 """
+import ctypes
 import json
 import os
 import tempfile
@@ -99,15 +100,14 @@ def pid_alive(pid):
     except OSError: return False
 
 
+class _LII(ctypes.Structure): _fields_ = [('cbSize', ctypes.c_uint), ('dwTime', ctypes.c_uint)]      # 型別只建一次
+
+
 def idle_seconds():
     """這台電腦的鍵盤／滑鼠多久沒動（秒）；不是 Windows → None。兩邊讀到的是同一個值."""
     if os.name != 'nt': return None
     try:
-        import ctypes
-
-        class LII(ctypes.Structure):
-            _fields_ = [('cbSize', ctypes.c_uint), ('dwTime', ctypes.c_uint)]
-        li = LII(); li.cbSize = ctypes.sizeof(LII)
+        import ctypes; LII = _LII; li = LII(); li.cbSize = ctypes.sizeof(LII)
         if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li)): return None
         return max(0.0, ((ctypes.windll.kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF) / 1000.0)
     except Exception: return None

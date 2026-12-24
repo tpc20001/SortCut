@@ -328,6 +328,28 @@ def main():
             for x in old[:2]:
                 rs = [r for r in gc.get_referrers(x) if r is not old and type(r).__name__ not in ('frame', 'list_iterator')]
                 print('     舊的主視窗還在：被', Counter((type(r).__name__ + ':' + (getattr(r, '__qualname__', '') or (str(sorted(k for k in r if isinstance(k, str))[:6]) if isinstance(r, dict) else ''))[:80]) for r in rs).most_common(14), flush=True)
+        def roots(x, dep=9):                                                     # V0.9.11 舊的主視窗是誰還抓著：一層一層往上找，找到模組、執行緒、活著的東西為止
+            import gc, types
+            seen = {id(x)}; layer = [x]; par = {}; out = []; me_ = sys._getframe(); nowm = {id(m.__dict__): n for n, m in list(sys.modules.items()) if isinstance(m, types.ModuleType)}
+            def nm(o):
+                if isinstance(o, dict): return 'dict{' + ','.join(str(k)[:18] for k in list(o)[:4]) + '}'
+                return type(o).__name__ + ':' + str(getattr(o, '__qualname__', '') or getattr(o, 'name', '') or '')[:50]
+            for _ in range(dep):
+                nxt = []; ids = {id(o) for o in layer}
+                for r in gc.get_referrers(*layer):
+                    if id(r) in seen or r is layer or r is nxt or r is par or r is seen or isinstance(r, types.FrameType) and r.f_code.co_filename.endswith('ui_smoke.py'): continue
+                    seen.add(id(r)); kid = next((o for o in gc.get_referents(r) if id(o) in ids), None); par[id(r)] = (r, kid)
+                    if id(r) in nowm or isinstance(r, types.FrameType) or type(r).__name__ in ('QApplication', 'Thread'):
+                        p = []; c = r
+                        while c is not None and len(p) < 12: p.append(('模組 ' + nowm[id(c)]) if id(c) in nowm else (f'執行中 {c.f_code.co_name}' if isinstance(c, types.FrameType) else nm(c))); c = (par.get(id(c)) or (0, None))[1]
+                        out.append(' → '.join(p)); continue
+                    nxt.append(r)
+                if not nxt or len(nxt) > 60000: break
+                layer = nxt
+            return out
+        import gc; gc.collect(); old = [x for x in gc.get_objects() if type(x).__name__ == 'Main' and x is not H['w']]; print(f'  🧷 舊的主視窗還在 {len(old)} 個', flush=True)
+        for x in old[:1]:
+            for ln in roots(x)[:25]: print('     ', ln[:300], flush=True)
         print((root / 'LOG' / 'update_log.txt').read_text(encoding='utf-8')[-3500:], flush=True); A.ENG = H['A'].ENG; w = H['w']
     step('⚡ 熱更新 3 次', hot)
     pump(3.0)

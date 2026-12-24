@@ -4,6 +4,7 @@
 歸檔（初剪／收藏／待刪／原檔備份）、LOG、效能（CPU／RAM／GPU）。
 規則：所有讀硬碟、跑 FFmpeg 的事都在背景執行緒；畫面只拿結果。
 """
+import ctypes
 import urllib.request
 import os, sys, re, json, time, platform, math, random, shutil, sqlite3, threading, subprocess, traceback, queue, bisect, zipfile, fnmatch, base64, binascii, urllib.parse
 from pathlib import Path
@@ -208,6 +209,16 @@ class Log:
     def err(self, msg):
         tb = traceback.format_exc()
         if tb.strip() == 'NoneType: None': tb = ''.join(traceback.format_stack()[:-1])
+        try:                                                                     # V0.9.11 同一個錯誤一直出現：前 3 次照寫，之後 10 分鐘合成一條
+            k = (re.sub(r'\d+', '#', str(msg))[:80], re.sub(r'\d+', '#', tb.strip().splitlines()[-1])[:120]); D = self.__dict__.setdefault('_ef', {}); now = time.time(); o = D.get(k)
+            if o is None or now - o[0] > 600:
+                if o and o[1] > 3: msg = f'{msg}（剛才 10 分鐘內同樣的錯誤有 {o[1]} 次，合成這一條）'
+                if len(D) > 200: D.clear()
+                D[k] = [now, 1]
+            else:
+                o[1] += 1
+                if o[1] > 3: return
+        except Exception: pass
         self.w(f'{msg}\n{tb}', 'error_log.txt'); self.w('✖ ' + msg + '　（詳細在 error_log.txt）')
 
     def export(self, out_zip, days=7, extra=()):
@@ -339,7 +350,9 @@ class bg_io:
 
 class Store:
     def __init__(self, path):
-        self.path = Path(path); self.path.parent.mkdir(parents=True, exist_ok=True); self.lock = threading.RLock()
+        self.path = Path(path); self.path.parent.mkdir(parents=True, exist_ok=True)
+        try: import vs_health; self.lock = vs_health.DbLock()                  # V0.9.11 被誰佔著、佔多久看得到
+        except Exception: self.lock = threading.RLock()
         self.con = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30)
         self.con.execute('PRAGMA journal_mode=WAL'); self.con.execute('PRAGMA synchronous=NORMAL'); self.con.execute('PRAGMA busy_timeout=30000')
         with self.lock:
@@ -531,10 +544,7 @@ def proc_io(pid):
     """程序到現在讀了／寫了多少 bytes（Windows）；讀不到回傳 None."""
     if not IS_WIN or not pid: return None
     try:
-        import ctypes
-        class IOC(ctypes.Structure):
-            _fields_ = [(k, ctypes.c_ulonglong) for k in ('ro', 'wo', 'oo', 'rb', 'wb', 'ob')]
-        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))
+        IOC = _IOC; h = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))
         if not h: return None
         try:
             c = IOC()
@@ -774,6 +784,14 @@ def send_to_recycle(path):
 
 
 # ---------------------------------------------------------------- 效能（不用 psutil）
+class _MS(ctypes.Structure):                                                    # V0.9.11 型別只建一次（每秒建一個新的會一直多出垃圾）
+    _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong), ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
+                ('a', ctypes.c_ulonglong), ('b', ctypes.c_ulonglong), ('c', ctypes.c_ulonglong), ('d', ctypes.c_ulonglong), ('e', ctypes.c_ulonglong)]
+
+
+class _IOC(ctypes.Structure): _fields_ = [(k, ctypes.c_ulonglong) for k in ('ro', 'wo', 'oo', 'rb', 'wb', 'ob')]
+
+
 class Perf:
     def __init__(self, log):
         self.log = log; self.cpu = 0.0; self.ram = 0.0; self.ram_used = 0; self.ram_total = 0; self.gpu = None; self.H = {k: deque(maxlen=180) for k in ('cpu', 'ram', 'gpu', 'enc', 'dec', 'vram')}
@@ -821,12 +839,7 @@ class Perf:
 
     def _ram(self):
         if IS_WIN:
-            import ctypes
-
-            class MS(ctypes.Structure):
-                _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong), ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
-                            ('a', ctypes.c_ulonglong), ('b', ctypes.c_ulonglong), ('c', ctypes.c_ulonglong), ('d', ctypes.c_ulonglong), ('e', ctypes.c_ulonglong)]
-            m = MS(); m.dwLength = ctypes.sizeof(MS); ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            import ctypes; MS = _MS; m = MS(); m.dwLength = ctypes.sizeof(MS); ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
             return m.ullTotalPhys - m.ullAvailPhys, m.ullTotalPhys
         d = {}
         with open('/proc/meminfo') as fh:
@@ -909,6 +922,8 @@ class Engine:
         except Exception as ex:                                                 # 資料庫壞到打不開：不要整個程式開不起來
             if adopt is not None: raise
             self.log.err('打開資料庫'); self.db = self._recover_db(ex)
+        try: self.db.lock.log = self.log
+        except Exception: pass
         if adopt is None:                                                       # V0.2.27 開程式一瞬間：每顆硬碟在不在、是不是另一台電腦用過（沒接的不顯示）
             try: self._pack_startup()
             except Exception: self.log.err('💽 開程式檢查硬碟')
@@ -1413,10 +1428,12 @@ class Engine:
         if msg: t['msg'] = msg
 
     def shutdown(self):
-        self.stop_all = True; self.cfg.flush()
+        t_ = time.time(); ST = self.quit_steps = []; mk = lambda n: (ST.append((n, time.time() - t_ - sum(s for _n, s in ST))))   # V0.9.11 🩺 關程式每一步花幾秒
+        self.stop_all = True; self.cfg.flush(); mk('存設定')
         for m_ in ('vs_brain2', 'vs_dance'):                                    # V0.9.06 AI 大腦 2.0 的工人、跳舞的 AI 和轉檔：關程式時一起收掉
             try: sys.modules[m_] and sys.modules[m_].shutdown()
             except Exception: pass
+        mk('停 AI')
         try:
             import vs_yield; y_ = vs_yield.get()
             if y_ is not None and y_.E is self: y_.close()
@@ -1431,10 +1448,11 @@ class Engine:
         except Exception: pass
         busy = len(self.th_active) + len(self.cv_active) + (1 if self.cut_cur else 0)
         for p in list(self.procs): p.kill()
+        mk('停轉檔')
         try:                                                                     # V0.2.26 關掉前：有改過的都寫到各硬碟（之後拔走接到別台電腦就是最新的）
             if self.cfg.get('drive_pack') is not False and not os.environ.get('VIDEOSIFT_SELFTEST'): self.pack_export_due(force=True, why='（關閉程式）')
         except Exception: self.log.err('💽 關閉前寫到各硬碟')
-        e = self.prev
+        mk('寫到各硬碟'); e = self.prev
         while e is not None:                                                    # 熱更新前的舊引擎（還在做手上那部的）也一起停
             try: e.stop_all = True; e.db.close()
             except Exception: pass
@@ -2111,7 +2129,7 @@ class Engine:
     # ---------- V0.2.26 💽 資料存在各硬碟自己身上（X:\VideoSIFT\.vsdata\）：預覽圖、分級、初剪紀錄…跟著硬碟走，接到哪台電腦都直接用
     PACK_EXCL = {'roots', 'root_vol', 'parked', 'vol_label', 'park_v224', 'th_dir', 'hz', 'perf_pos', 'cut_pending', 'e_fix', 'rv_pending', 'db_uid',
                  'pack_boot_done', 'ts_host', 'pack_skip', 'last_page', 'pc_uid', 'pc_name', 'pc_color', 'pc_mark', 'pack_t',
-                 'sched_url', 'sched_secret', 'sched_on', 'sched_me', 'copy_q', 'copy_src', 'rule_last', 'free_hist', 'privacy_on', 'auto_rule_log', 'last_file', 'share_t', 'sprint', 'week_seen', 'ver_seen', 'web_tokens_ro', 'web_pin_ro_hash', 'web_pin_ro_salt', 'web_tok_meta', 'up_ac_day', 'xferq', 'xfer', 'xfer_after', 'jpg_last_move', 'bdcmp_ui', 'xfer_watch', 'xfer_hist'}   # V0.6.97 穩定搬檔清單、這台的草稿／做完後關機、JPG 上一批、比對的兩邊路徑也不帶   # V0.3.01 這台電腦自己的（影片編號、這台的硬碟代號）          # 換電腦時不帶過去的設定（跟這台電腦綁在一起的）
+                 'gpus_seen', 'gpu2', 'sched_url', 'sched_secret', 'sched_on', 'sched_me', 'copy_q', 'copy_src', 'rule_last', 'free_hist', 'privacy_on', 'auto_rule_log', 'last_file', 'share_t', 'sprint', 'week_seen', 'ver_seen', 'web_tokens_ro', 'web_pin_ro_hash', 'web_pin_ro_salt', 'web_tok_meta', 'up_ac_day', 'xferq', 'xfer', 'xfer_after', 'jpg_last_move', 'bdcmp_ui', 'xfer_watch', 'xfer_hist'}   # V0.6.97 穩定搬檔清單、這台的草稿／做完後關機、JPG 上一批、比對的兩邊路徑也不帶   # V0.3.01 這台電腦自己的（影片編號、這台的硬碟代號）          # 換電腦時不帶過去的設定（跟這台電腦綁在一起的）
     PACK_FIELDS = ('path', 'folder', 'root', 'cv_src', 'cv_del', 'cv_out', 'th_dir')
 
     # ---------- V0.2.27 🖥 這台電腦是誰（兩台都裝 SortCut 時分得出來）＋ 硬碟在兩台之間換來換去時，不會用舊的蓋掉新的

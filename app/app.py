@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.10'
+APP_VERSION = '0.9.11'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -5923,9 +5923,7 @@ def user_last_input():
     """V0.5.91 最後一次有人動滑鼠／鍵盤的時間（問 Windows，不用攔截每個畫面事件）."""
     try:
         if os.name == 'nt':
-            import ctypes
-
-            class _LII(ctypes.Structure): _fields_ = [('cbSize', ctypes.c_uint), ('dwTime', ctypes.c_uint)]
+            import ctypes; from app_handshake import _LII
             li = _LII(); li.cbSize = ctypes.sizeof(_LII)
             if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li)):
                 ms = (ctypes.windll.kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF
@@ -7739,6 +7737,15 @@ def upd_tidy():
                 if q.name == 'applied': continue
                 if vkey(z.stem) <= vkey(APP_VERSION): (d / 'applied').mkdir(exist_ok=True); os.replace(str(z), str(d / 'applied' / z.name)); upd_log(f'已經裝過的更新包收起來：{z.name}')
             except Exception: pass
+    # V0.9.11 程式自己的備份（更新前的舊程式、裝過的更新包）：各留最新 8 份，舊的清掉；清之前先寫清單
+    try:
+        Z = sorted((d / 'applied').glob('SC_V*.zip'), key=lambda z: z.stat().st_mtime)[:-8]
+        B = sorted((p for p in (ROOT / 'app_backup').iterdir() if p.is_dir() and re.fullmatch(r'\d{8}_\d{6}_before_hot_V[\d.]+', p.name)), key=lambda p: p.name)[:-8] if (ROOT / 'app_backup').is_dir() else []
+        if Z or B:
+            upd_log('清掉程式自己的舊備份（各留最新 8 份）：' + '、'.join([z.name for z in Z] + [p.name for p in B])[:1500])
+            for z in Z: z.unlink(missing_ok=True)
+            for p in B: shutil.rmtree(p, ignore_errors=True)
+    except Exception as ex: upd_log(f'清舊備份沒成（不影響使用）：{ex}')
 
 
 _HS = {'s': '', 't': 0.0}
@@ -7750,6 +7757,10 @@ def hot_step(msg=None):
     try:
         QApplication.instance()._vs_hb = time.time()                            # 有在往前走就不算卡死
         if _HS.get('s') and msg != _HS['s'] and time.time() - _HS['t'] >= 0.5: upd_log(f'　熱更新「{_HS["s"]}」花了 {time.time() - _HS["t"]:.1f} 秒')
+        try:
+            import vs_health
+            if _HS.get('s') and msg != _HS['s'] and _HS['s'] != '等 1 分鐘看穩不穩': vs_health.hot(_HS['s'], time.time() - _HS['t'])
+        except Exception: pass
         _HS.update(s=msg or '', t=time.time())
         if msg is None: f.unlink(missing_ok=True)
         else: f.write_text(json.dumps({'s': msg, 't': time.time(), 'v': APP_VERSION}, ensure_ascii=False), encoding='utf-8')
@@ -7829,7 +7840,10 @@ def hot_update(win, pkg):
     hot_step('收掉舊畫面')
     try: win.close(); win.deleteLater()
     except Exception: pass
-    hot_step('等 1 分鐘看穩不穩'); QTimer.singleShot(60000, hot_step)                                          # 撐過 1 分鐘才算成功
+    hot_step('等 1 分鐘看穩不穩')
+    try: import vs_health; vs_health.hot_end(ver, time.time() - t0)
+    except Exception: pass
+    QTimer.singleShot(60000, hot_step)                                          # 撐過 1 分鐘才算成功
     return True
 
 
@@ -7847,6 +7861,12 @@ def _restore_files(backup):
     except Exception: upd_log('還原檔案失敗：\n' + traceback.format_exc())
 
 
+def open_web_tool(w, key):
+    """V0.9.11 跟手機同一頁的工具：用瀏覽器開本機的手機網頁."""
+    if not ENG.cfg.get('web_on'): _wmsg('要先在「設定 → 手機網頁」打開「開啟手機網頁」，這一頁在那裡。', 8000); return
+    QDesktopServices.openUrl(QUrl(f"http://127.0.0.1:{int(ENG.cfg.get('web_port') or 8461)}/#tool/{key}"))
+
+
 class UpdPage(QWidget):
     def __init__(self, win):
         super().__init__(); self.win = win; self.pkg = None
@@ -7857,6 +7877,7 @@ class UpdPage(QWidget):
         r = QHBoxLayout(); v.addLayout(r); b1 = QPushButton('📦 選更新包…'); self.b_go = QPushButton('⚡ 熱更新'); self.b_go.setEnabled(False)
         self.b_go.setObjectName('start')
         b3 = QPushButton('🔁 改用重開程式套用'); b2 = QPushButton('📂 開 UPDATE 資料夾')
+        b9 = QPushButton('🩺 主程式順不順'); b9.setToolTip('開程式、更新、關程式各花幾秒；手機請求要等多久；記憶體有沒有一直長大（用瀏覽器開）'); b9.clicked.connect(lambda: open_web_tool(self, 'hz')); r.addWidget(b9)
         b4 = QPushButton('☁ 檢查雲端更新'); b4.setToolTip('從 GitHub 看有沒有新版（開程式 1 分鐘後、之後每 6 小時也會自動看）')
         self.cb_cloud = QCheckBox('自動檢查'); self.cb_cloud.setChecked(ENG.cfg.get('cloud_upd') is not False)
         self.cb_cloud.toggled.connect(lambda on: ENG.cfg.set('cloud_upd', bool(on)))
@@ -8920,7 +8941,7 @@ class Main(QMainWindow):
                     import vs_sched; vs_sched.start(ENG, APP_VERSION)              # V0.9.10 🚦 效能調度中心：有貼網址和金鑰才連
                 except Exception: pass
                 try:
-                    import vs_brain2; vs_brain2.boot(ENG)                      # V0.8.71 🧠 AI 大腦 2.0：上次沒做完的接著做
+                    if time.time() - sys.__dict__.setdefault('_vs_t_open', time.time()) > 150: import vs_brain2; vs_brain2.boot(ENG)   # V0.9.11 剛開程式：第 3 分鐘先讓跳舞看資料夾，第 6 分鐘才輪到 AI 大腦，不要一起搶硬碟　# V0.8.71 🧠 AI 大腦 2.0：上次沒做完的接著做
                 except Exception: pass
                 dt_ = time.time() - tk_
                 if dt_ > 20: ENG.log.w(f'🐢 每 3 分鐘的檢查花了 {dt_:.0f} 秒（在背景做，不會卡畫面）')   # V0.9.06
@@ -8931,6 +8952,11 @@ class Main(QMainWindow):
         def _sc_go():
             try: import vs_sched; vs_sched.start(ENG, APP_VERSION)
             except Exception: pass
+            def g_():
+                try:
+                    import vs_gpus; vs_gpus.check(ENG)                         # V0.9.11 🎮 顯示卡多了、少了、驅動不合 → 提醒（在背景問）
+                except Exception: ENG.log.err('看顯示卡')
+            threading.Thread(target=g_, name='VsGpuCheck', daemon=True).start()
         QTimer.singleShot(6000, _sc_go)                                         # V0.9.10 🚦 有貼中央網址和金鑰才會開那條線（只有開線，馬上回）
         self.dnk_ = QTimer(self); self.dnk_.timeout.connect(_dn_kick); self.dnk_.start(3 * 60 * 1000)   # V0.7.47 💃 跳舞精華全自動：3 分鐘看一次有沒有新影片
         self.cauto_ = QTimer(self); self.cauto_.timeout.connect(lambda: ENG.cfg.get('cloud_auto') is True and self._cloud_check(False)); self.cauto_.start(3 * 60 * 1000)   # V0.7.46 自動熱更新：3 分鐘看一次（原本 30 分鐘）
@@ -10159,7 +10185,7 @@ class Main(QMainWindow):
         if self._handoff: e.accept(); return                                    # 熱更新：舊視窗收掉，程式不關
         if not self.quitting and self.tray and (ENG.cfg.get('close_to_tray') or self._lite_on()):
             e.ignore(); self.to_tray(); return
-        self.quitting = True
+        self.quitting = True; tq_ = time.time()
         if self.pf is not None: self.pf.close()
         if self.tray: self.tray.hide()
         try:
@@ -10172,7 +10198,10 @@ class Main(QMainWindow):
         except Exception: pass
         try: import vs_ai as AI_; AI_.shutdown(ENG)                                # V0.7.18 關掉 AI 工人（放掉顯示卡記憶體）
         except Exception: pass
-        mark_clean_exit(); ENG.shutdown(); e.accept(); QApplication.instance().quit()
+        t1_ = time.time() - tq_; mark_clean_exit(); ENG.shutdown()
+        try: import vs_health; vs_health.quit_(ENG, time.time() - tq_, [('收畫面、網頁、AI', t1_)] + list(getattr(ENG, 'quit_steps', [])))
+        except Exception: pass
+        e.accept(); QApplication.instance().quit()
 
     def really_quit(self):
         busy = len(ENG.cv_active) + len(ENG.th_active) + (1 if ENG.cut_cur else 0)
@@ -10608,6 +10637,15 @@ def main():
     w = Main(); w.show(); app._vs_main = w
     web_apply(); QTimer.singleShot(2500, w.browse.refresh_people_filter)
     ENG.log.w(f'啟動完成：畫面出來花 {time.time() - t_boot:.1f} 秒')
+    t_win = time.time() - t_boot; bt_ = {'t': time.time(), 'n': 0}; tm_ = QTimer(app); tm_.setInterval(100)   # V0.9.11 🩺 連續 1 秒都有準時回應＝可以操作了
+
+    def _ready():
+        now = time.time(); d = now - bt_['t']; bt_['t'] = now; bt_['n'] = bt_['n'] + 1 if d < 0.25 else 0
+        if bt_['n'] < 10 and now - t_boot < 300: return
+        tm_.stop()
+        try: import vs_health; vs_health.boot(ENG, t_win, now - t_boot - 1.0, APP_VERSION)
+        except Exception: pass
+    tm_.timeout.connect(_ready); tm_.start()
     app.commitDataRequest.connect(_on_commit)                                  # Windows 關機／登出：不要擋、不要重開
     if not SELFTEST: _connect_peer(app)
     if not SELFTEST: QTimer.singleShot(20000, fix_lnk_icons)

@@ -886,6 +886,10 @@ class WebServer:
         import vs_who
         return jresp(vs_who.view(self.E()))
 
+    def api_health2(self, req):
+        """V0.9.11 🩺 主程式順不順（只能看）."""
+        import vs_health; return jresp(vs_health.view(self.E()))
+
     def api_sched(self, req):
         """V0.9.10 🚦 效能調度：GET 只能看；POST {url, key, on, me, forget} 存這台怎麼連中央（金鑰不會再傳出來）."""
         import vs_sched as C

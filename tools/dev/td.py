@@ -19,3 +19,6 @@ D.S.pop('resc', None); D.S.pop('lc', None)
 for i in range(3):
     t = time.time(); s = D.state(E); print('state', round(time.time() - t, 2), '秒', len(json.dumps(s)) // 1024, 'KB')
 t = time.time(); d = D.dash(E); print('dash', round(time.time() - t, 2), {k: d[k] for k in ('sq', 'pxgb', 'badn', 'use')}); print('✔ td')
+assert len(s['rows']) == N and all(r['st'] == 'dance' and r['out'] == r['p'] and r['oz'] == r['z'] > 0 for r in s['rows'])
+os.remove(rows0 := s['rows'][0]['p']); D._LC['t'] = 0; R = D.results(E); assert len(R) == N - 1; D.S.pop('resv', None); D._res_save(E, R, src); D.S.pop('resc'); D.S.pop('resl', None); D._LC['t'] = 0
+n = [0]; o_ = os.stat; t = time.time(); s = D.state(E); print('剛開程式的第一次', round(time.time() - t, 3), '秒'); assert len(s['rows']) == N - 1; time.sleep(3); assert D.S['resc'][0] > t; print('✔ 清單存檔')

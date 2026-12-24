@@ -4,6 +4,7 @@
 跟 1.0（vs_ai.py）完全分開：資料在 Data/ai2，工人是另一個行程；只借 1.0 的「AI 元件 Python 在哪」。
 重的事全部在背景執行緒，主程式畫面不會卡。
 """
+import ctypes
 import os, sys, json, time, threading, subprocess
 from pathlib import Path
 
@@ -1104,18 +1105,17 @@ def reap(E, force=False):
     return n
 
 
+class _PMC(ctypes.Structure):                                                   # 型別只建一次
+    _fields_ = [('cb', ctypes.c_uint32), ('PageFaultCount', ctypes.c_uint32), ('PeakWorkingSetSize', ctypes.c_size_t), ('WorkingSetSize', ctypes.c_size_t),
+                ('QuotaPeakPagedPoolUsage', ctypes.c_size_t), ('QuotaPagedPoolUsage', ctypes.c_size_t), ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t),
+                ('QuotaNonPagedPoolUsage', ctypes.c_size_t), ('PagefileUsage', ctypes.c_size_t), ('PeakPagefileUsage', ctypes.c_size_t)]
+
+
 def main_mb():
     """主程式自己用了多少記憶體（MB）."""
     if os.name != 'nt': return 0
     try:
-        import ctypes
-        from ctypes import wintypes
-
-        class PMC(ctypes.Structure):
-            _fields_ = [('cb', wintypes.DWORD), ('PageFaultCount', wintypes.DWORD), ('PeakWorkingSetSize', ctypes.c_size_t), ('WorkingSetSize', ctypes.c_size_t),
-                        ('QuotaPeakPagedPoolUsage', ctypes.c_size_t), ('QuotaPagedPoolUsage', ctypes.c_size_t), ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t),
-                        ('QuotaNonPagedPoolUsage', ctypes.c_size_t), ('PagefileUsage', ctypes.c_size_t), ('PeakPagefileUsage', ctypes.c_size_t)]
-        c = PMC(); c.cb = ctypes.sizeof(PMC)
+        import ctypes; PMC = _PMC; c = PMC(); c.cb = ctypes.sizeof(PMC)
         ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(), ctypes.byref(c), c.cb)
         return int(c.WorkingSetSize / 2 ** 20)
     except Exception: return 0

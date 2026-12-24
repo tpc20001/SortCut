@@ -75,6 +75,7 @@ def me(E):
     try:
         g = str(((getattr(getattr(E, 'perf', None), 'gpu', None) or {}).get('name')) or '')
         n = next((x for x in re.findall(r'\d{4}', g) if x in MACH), '')
+        if not n: import vs_gpus; n = vs_gpus.machine()                          # V0.9.11 主要那張看不出來：看另一張
     except Exception: pass
     if not n:
         import socket

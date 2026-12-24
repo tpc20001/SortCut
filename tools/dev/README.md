@@ -22,6 +22,9 @@
 | `jscheck.py` | 手機頁的 JavaScript 語法（node --check） |
 | `pw.py`／`pwh.py`／`mkst.py` | 用 Playwright 開手機頁、給假資料、截圖 |
 | `undef.py 檔案…` | 簡單檢查有沒有用到沒定義的名字 |
+| `tsc.py`／`pwsc.py` | 🚦 效能調度中心：接真的中央跑一遍、中央壞掉的演練／畫面 |
+| `tg.py`＋`fake_nvml.c` | 🎮 認得 0～3 張顯示卡（假的驅動） |
+| `th.py` | 🩺 資料庫鎖、錯誤合成一條、記憶體曲線、開關程式 |
 | `rel.sh`／`poll.sh` | 發版（改版本、寫更新紀錄、推上去、等雲端打包） |
 
 先 `python3 mk.py /tmp/b2t/media`，把 `ffslow.sh` 放到 `/tmp/b2t/`，再跑上面的。

@@ -38,6 +38,8 @@ def tick(E):
     try:
         import vs_brain2 as B; mb = B.main_mb()
     except Exception: mb = 0
+    try: import vs_health; vs_health.tick(E, mb)                                 # V0.9.11 🩺 記憶體曲線
+    except Exception: pass
     x['n'] += 1; k = x['n']; x['mem'] = round(x['mem'] + (mb - x['mem']) / k, 1); x['memx'] = max(x['memx'], round(mb)); c = float(getattr(getattr(E, 'perf', None), 'cpu', 0) or 0); x['cpu'] = round(x['cpu'] + (c - x['cpu']) / k, 1)
     try:
         import vs_dance as DN; p = DN.per_hour_gb()

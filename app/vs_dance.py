@@ -2387,20 +2387,54 @@ def active_view():
     return [{k: v for k, v in x.items() if k != '_o'} for x in sorted(V, key=lambda x: (x['k'], x['_o'], x['n']))]
 
 
+class _Dirs:
+    """V0.9.11 檔案在不在、多大：一個資料夾只問硬碟一次（以前每支影片問 5 次）."""
+    def __init__(self): self.d = {}
+
+    def st(self, p):
+        a, b = os.path.split(p); D = self.d.get(a)
+        if D is None:
+            D = self.d[a] = {}
+            try:
+                with os.scandir(a or '.') as it:
+                    for x in it:
+                        try: s = x.stat(); D[os.path.normcase(x.name)] = (s.st_size, s.st_mtime)
+                        except OSError: pass
+            except OSError: pass
+        return D.get(os.path.normcase(b))
+
+
+def _res_fast(E, p, C, jd):
+    """跟 _res_path 一樣，用上面那份；對不到再照原本的方式問一次（剛寫好的檔，資料夾裡的時間可能慢一點）."""
+    s = C.st(p)
+    if s:
+        n = hashlib.sha1(f'{os.path.abspath(p).lower()}|{s[0]}|{int(s[1])}'.encode('utf-8', 'replace')).hexdigest()[:20] + '.json'
+        if C.st(os.path.join(jd, n)): return jd / n
+    rp = _res_path(E, p); return rp if rp and rp.exists() else None
+
+
+def _res_f(E): return Path(E.data) / 'dance_list.json'
+
+
+def _res_save(E, R, src):
+    """V0.9.11 清單存一份：下次開程式先用它，馬上有畫面（5 分鐘最多存一次）."""
+    if len(R) <= 60 or time.time() - S.get('resv', 0) < 300: return
+    S['resv'] = time.time()
+    try: f = _res_f(E); t = f.with_suffix('.tmp'); t.write_text(json.dumps({'v': 1, 'src': src, 'R': R}, ensure_ascii=False), encoding='utf-8'); os.replace(t, f)
+    except Exception: pass
+
+
 def results(E):
     """每支影片：看了沒、幾段跳舞、多長、精華檔在哪."""
-    out = []
+    out = []; C = _Dirs(); jd = Path(jdir(E))
     for p in _list_cached(E):
-        rp = _res_path(E, p); R = None
-        if rp and rp.exists(): R = _summary(rp)
+        rp = _res_fast(E, p, C, jd); R = _summary(rp) if rp else None
         sg = (R or {}).get('_segs') or []
-        try: z = os.path.getsize(p)
-        except Exception: z = 0
-        o = (R or {}).get('_out') or ''
+        z = (C.st(p) or (0,))[0]; o = (R or {}).get('_out') or ''; os_ = C.st(o) if o else None
         w_, dy = who_of(os.path.basename(p))
         out.append({'p': p, 'n': os.path.basename(p), 'who': w_, 'day': dy, 'z': z, 'st': 'todo' if R is None else ('err' if R.get('_err') or R.get('_cut_err') else ('dance' if sg else 'none')),
                     'err': plain((R or {}).get('_err') or (R or {}).get('_cut_err')), 'dur': (R or {}).get('dur') or 0, 'segs': sg, 'dl': round(sum(b - a for a, b, _ in sg), 1),
-                    'out': o if o and os.path.exists(o) else '', 'oz': os.path.getsize(o) if o and os.path.exists(o) else 0, 'like': bool((R or {}).get('_like')), 'fav': bool((R or {}).get('_fav')),
+                    'out': o if os_ else '', 'oz': os_[0] if os_ else 0, 'like': bool((R or {}).get('_like')), 'fav': bool((R or {}).get('_fav')),
                     'by': lab((R or {}).get('_by')) if R else '', 'part': (R or {}).get('_part') or 0, 'ft': (R or {}).get('_t') or 0, 'sm': bool((R or {}).get('_sm'))})   # V0.7.78 哪台算的（比對 3060／4080）、後段壞掉只算前面幾秒
     try:
         WM = who_merge([r['who'] for r in out])
@@ -2414,12 +2448,18 @@ def _res_bg(E, src):
     if t is not None and t.is_alive(): return
     def go():
         C0 = S.get('resc'); R = results(E)
-        if S.get('resc') is C0: S['resc'] = (time.time(), R, src)                # 中途按了什麼（清掉了）：這份不算，下次重看
+        if S.get('resc') is C0: S['resc'] = (time.time(), R, src); _res_save(E, R, src)   # 中途按了什麼（清掉了）：這份不算，下次重看
     S['rest'] = threading.Thread(target=go, name='VsDanceList', daemon=True); S['rest'].start()
 
 
 def state(E):
     c = _cfg(E); I = S['inst']; J = S['job']
+    if S.get('resc') is None and c['src'] and not S.get('resl'):                 # V0.9.11 剛開程式：先給上次存的清單（馬上有畫面），背景重看
+        S['resl'] = True
+        try:
+            j_ = json.loads(_res_f(E).read_text(encoding='utf-8'))
+            if j_.get('v') == 1 and j_.get('src') == c['src'] and j_.get('R'): S['resc'] = (0.0, j_['R'], c['src'])
+        except Exception: pass
     C_ = S.get('resc')                                                           # V0.9.05 每一支都要看好幾個檔在不在：幾千支時 4 秒內不重看（按了什麼就馬上重看）
     if C_ and C_[2] == c['src'] and len(C_[1]) > 60:                              # V0.9.08 先給上次的（馬上有畫面），超過 4 秒的在背景重看，下一次更新就是新的
         R = [dict(r) for r in C_[1]]

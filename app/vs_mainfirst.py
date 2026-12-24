@@ -41,7 +41,7 @@ def beat():
 
 
 def web_begin(path):
-    R = _reg(); k = threading.get_ident(); R['web'][k] = (time.time(), str(path or ''))
+    R = _reg(); k = threading.get_ident(); R['web'][k] = (time.time(), str(path or '')); R.setdefault('ahead', {})[k] = len(R['web']) - 1
     return k
 
 
@@ -51,10 +51,13 @@ KN = sys.__dict__.setdefault('_vs_mf_known', {})                                
 def web_end(k):
     R = _reg(); v = R['web'].pop(k, None)
     if v:
-        dt = time.time() - v[0]; p = v[1]
+        dt = time.time() - v[0]; p = v[1]; ah = R.get('ahead', {}).pop(k, 0)
+        if _web_base(p):
+            try: import vs_health; vs_health.web(dt, ah)                       # V0.9.11 🩺 手機請求等多久
+            except Exception: pass
         if dt >= WEB_LIMIT and _web_base(p):
             if time.time() - float(R.get('beat') or 0) < 0.4 and R.get('max_lag', 0) < 0.4: KN[p] = KN.get(p, 0) + 1
-            slow(p, dt)
+            slow(p, dt, ah)
     if v and _web_counts(v[1]):
         dt = time.time() - v[0]
         if dt >= WEB_LIMIT: trip(f'手機的請求等了 {dt:.1f} 秒（{v[1][:40]}）')
@@ -63,13 +66,13 @@ def web_end(k):
 SL = sys.__dict__.setdefault('_vs_mf_slow', {})
 
 
-def slow(p, dt):
+def slow(p, dt, ah=0):
     """V0.9.05 手機請求超過 2.5 秒：寫進 LOG（同一個 10 分鐘最多寫一次，附次數、最久幾秒）."""
     o = SL.setdefault(p, [0, 0.0, 0.0]); o[0] += 1; o[1] = max(o[1], dt)
     if time.time() - o[2] < 600: return
     o[2] = time.time()
     for E in list(_reg().get('engs') or [])[-1:]:
-        try: E.log.w(f'🐢 手機請求慢：{p[:60]} {dt:.1f} 秒（到現在 {o[0]} 次、最久 {o[1]:.1f} 秒）'); break
+        try: E.log.w(f'🐢 手機請求慢：{p[:60]} {dt:.1f} 秒（到現在 {o[0]} 次、最久 {o[1]:.1f} 秒' + (f'；來的時候前面有 {ah} 個還在做' if ah else '') + '）'); break
         except Exception: pass
 
 

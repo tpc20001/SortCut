@@ -10,3 +10,4 @@ try:
     r = W.view(E); K = {c['k']: c for c in r['cards']}; print(r['ready'], r['err'], {k: (c['cpu'], c['gpu'], c['n']) for k, c in K.items()}, flush=True)
     assert r['ready'] and K['px']['cpu'] > 5 and K['px']['n'] >= 1 and K['main']['cpu'] > 5 and K['b2']['cpu'] == 0; print('WHO OK', flush=True)
 finally: a.kill(); b.kill()
+import vs_gpus as G_; print('DXGI', G_._dxgi(), flush=True); assert os.name != 'nt' or G_._dxgi(), 'DXGI 列不出來'; assert G_.cards() == [] and not G_.multi()
