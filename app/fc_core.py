@@ -448,7 +448,7 @@ def _keep(adopt, k, make):
     return v if v is not None else make()
 
 
-EXT_HOLD = {'fn': None}                                                       # 嵌在 SortCut 裡：VS 設的讓路規則
+EXT_HOLD = sys.__dict__.setdefault('_vs_exth', {'fn': None})                                                       # 嵌在 SortCut 裡：VS 設的讓路規則
 
 
 class Engine:

@@ -745,6 +745,7 @@ class WebServer:
         if a not in ('dash', 'hello', 'take', 'prog'): DN.S.pop('resc', None)
         if a == 'install': return jresp(DN.install(E))
         if a == 'badback': return jresp(DN.bad_back(E))
+        if a == 'fb': return jresp(DN.feedback(E, d.get('p'), d.get('k'), d.get('t')))   # V0.9.13 🚩 這段不是跳舞／有漏掉的
         if a == 'fast': return jresp(DN.fast_set(E, str(d.get('v') or '')))
         if a == 'start': return jresp(DN.start(E))
         if a == 'stop': return jresp(DN.stop(E))
@@ -864,6 +865,8 @@ class WebServer:
         if a == 'ex_add': return jresp(B2.ex_add(E, d.get('paths') or []))      # V0.9.08 🚫 排除資料夾
         if a == 'ex_del': return jresp(B2.ex_del(E, d.get('path') or ''))
         if a == 'bad_dirs': return jresp(B2.bad_dirs(E))
+        if a == 'ex_sug': return jresp(B2.ex_sug(E))
+        if a == 'minpx': return jresp(B2.minpx_set(E, d.get('v')))
         if a == 'start': return jresp(B2.job_start(E, d.get('folder') or None, d.get('model') or None))
         if a == 'stop': return jresp(B2.job_stop(E))
         if a == 'pause': return jresp(B2.pause(E, d.get('why') or ''))
@@ -900,7 +903,13 @@ class WebServer:
     def api_sched(self, req):
         """V0.9.10 🚦 效能調度：GET 只能看；POST {url, key, on, me, forget} 存這台怎麼連中央（金鑰不會再傳出來）."""
         import vs_sched as C
-        E = self.E(); return jresp(C.view(E) if req.method == 'GET' else C.setup(E, req.json() or {}))
+        E = self.E()
+        if req.method == 'GET': return jresp(C.view(E))
+        d = req.json() or {}; return jresp(C.test(E) if d.get('a') == 'test' else C.setup(E, d))
+
+    def api_dispatch(self, req):
+        """V0.9.13 🚦 公版按鈕（/api/dispatch/btn，只讀）：小圓點、說明、公版畫面的網址（當場算，不存）."""
+        import vs_sched as C; return jresp(C.btn())
 
     def api_ai(self, req):
         """V0.8.98 ⚙ AI 元件和模型（AI 大腦 2.0 用；AI 大腦 1.0 拿掉了）：GET 看狀態；POST {a: install|quick|dl|dl_stop|rm|use|cpu|old_del}."""

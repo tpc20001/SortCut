@@ -20,7 +20,7 @@ git commit -q -m "V$VER：$TITLE" -m "Co-Authored-By: Claude Opus 5.6 <noreply@a
 SHA=$(git rev-parse HEAD)
 git push -q origin main
 echo "pushed $SHA"
-for i in $(seq 1 110); do
+for i in $(seq 1 260); do
   sleep 5
   J=$(curl -s "https://api.github.com/repos/tpc20001/sortcut/actions/runs?head_sha=$SHA&per_page=5")
   ST=$(echo "$J" | python3 -c "import sys,json

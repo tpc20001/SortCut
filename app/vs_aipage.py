@@ -12,7 +12,7 @@ from PySide6.QtGui import QDesktopServices
 PAGES = (('b2', '🧠 打開 AI 大腦 2.0（找照片、影片）', '打字就找照片、影片；選資料夾、建索引、AI 元件和模型都在這一頁', True),
          ('b2lab', '🧪 AI 大腦分析', '用同一個測試資料夾，把每個模型都跑一遍，比誰準、誰快', False),
          ('who', '📟 誰在用 CPU／GPU', 'AI 大腦、跳舞、轉 480p、轉檔…每一件現在用了幾 %', False),
-         ('disp', '🚦 效能調度', '三台電腦、四套軟體現在各用多少；要調順位按裡面的按鈕開「調度 App」', False))
+         ('disp', '🚦 效能調度', '連到 1060 的調度中心；右上角的 🚦 打開三台電腦、四套軟體的全貌（只能看）', False))
 
 
 class AiPage(QWidget):

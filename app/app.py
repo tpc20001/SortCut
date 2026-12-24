@@ -8,12 +8,12 @@ from collections import OrderedDict, deque
 
 from PySide6.QtCore import Qt, QTimer, QObject, Signal, Slot, QRect, QRectF, QPoint, QPointF, QSize, QUrl, QEvent, QMimeData, qInstallMessageHandler
 from PySide6.QtGui import (QPainter, QColor, QPixmap, QImage, QIcon, QFont, QPen, QAction, QKeySequence, QShortcut, QDesktopServices, QPainterPath, QCursor, QFontMetrics, QLinearGradient, QRadialGradient, QWindow)
-from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QToolButton, QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QListWidget, QListWidgetItem,
                                QTreeWidget, QTreeWidgetItem, QSplitter, QStackedWidget, QScrollArea, QComboBox, QSpinBox, QCheckBox, QLineEdit, QFileDialog,
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.12'
+APP_VERSION = '0.9.13'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -5961,6 +5961,23 @@ class ModeSwitch(QFrame):
         self.setStyleSheet('QFrame#msw{background:rgba(127,140,160,0.14);border:1px solid rgba(127,140,160,0.30);border-radius:12px}')
 
 
+def make_dispatch_button(win):
+    """V0.9.13 🚦 公版按鈕（效能調度 公版 v3 第 4 節，大小、顏色、字都不要改）：底下那條顏色＝連線狀態；按下去開中央的公版畫面（只能看），還沒設定就開設定那一頁."""
+    b = QToolButton(); b.setText('🚦'); b.setFixedSize(28, 28); b.setAutoRaise(True); b._o = None
+
+    def tick():
+        try: import vs_sched; x = vs_sched.btn()
+        except Exception: return
+        if b._o == (x['tip'], x['dot']): return
+        b._o = (x['tip'], x['dot']); b.setToolTip(x['tip']); b.setStyleSheet(f"QToolButton{{border:1px solid #374151;border-bottom:3px solid {x['dot']};border-radius:8px;background:#111827;font-size:16px}}")
+
+    def click():
+        import vs_sched; u = vs_sched.btn()
+        if u['url'] and u['mode'] != 'off': QDesktopServices.openUrl(QUrl(u['url']))
+        else: open_web_tool(win, 'disp')
+    b.clicked.connect(click); t = QTimer(b); t.timeout.connect(tick); t.start(5000); tick(); return b
+
+
 class LvBadge(QWidget):
     """V0.5.71 右上角小小的 Lv 1～10：10 格小長條＋數字（紅＝讓路給 TikLive 中，綠＝全速）。點一下看為什麼、改設定."""
     clicked = Signal()
@@ -7840,7 +7857,7 @@ def hot_update(win, pkg):
     hot_step('收掉舊畫面')
     try: win.close(); win.deleteLater()
     except Exception: pass
-    _drop_old(core, saved.get('fc_core'), mod.core, __name__, name)
+    _drop_old(core, saved.get('fc_core'), mod.core, __name__, name, saved.get('fc_fcore'))
     hot_step('等 1 分鐘看穩不穩')
     try: import vs_health; vs_health.hot_end(ver, time.time() - t0)
     except Exception: pass
@@ -7848,14 +7865,14 @@ def hot_update(win, pkg):
     return True
 
 
-def _drop_old(oc, of, nc, oldname, newname):
-    """V0.9.12 舊的主視窗還被兩個「通知整理」的掛鉤抓著（整個舊畫面的資料都放不掉）→ 換成新畫面的；更早以前的舊版程式也從模組表拿掉."""
+def _drop_old(oc, of, nc, oldname, newname, ff=None):
+    """V0.9.13 舊的主視窗還被「通知整理」的掛鉤抓著（整個舊畫面的資料都放不掉）→ 不是新畫面掛的就拿掉（新畫面打開「整理」時會自己掛上）；更早的舊版程式也從模組表拿掉."""
     def go():
         try:
-            nf = sys.modules.get('fc_core')
-            for o, n in ((oc.EXT_MOVED, nc.EXT_MOVED), (getattr(of, 'EXT_HOLD', None), getattr(nf, 'EXT_HOLD', None))):
-                if o is None or n is None or o is n: continue
-                for k in list(o): o[k] = n.get(k)
+            mine = lambda f: newname in (getattr(getattr(f, '__self__', None), '__class__', type(None)).__module__, getattr(f, '__globals__', {}).get('__name__'))
+            for o in {id(d): d for d in (oc.EXT_MOVED, nc.EXT_MOVED, getattr(ff, 'MOVED', None), getattr(of, 'EXT_HOLD', None), getattr(sys.modules.get('fc_core'), 'EXT_HOLD', None)) if d is not None}.values():
+                for k in list(o):
+                    if o[k] is not None and not mine(o[k]): o[k] = None
             for m in [m for m in list(sys.modules) if m.startswith('vs_app_hot_') and m not in (oldname, newname)]: sys.modules.pop(m, None)
         except Exception: pass
     QTimer.singleShot(5000, go)
@@ -8161,7 +8178,7 @@ class PerfFloat(QWidget):
             for i, (k, cu, gu, on) in enumerate(self.who[:9]):
                 r = QRect(8 + (i % 3) * 79, y + 2 + (i // 3) * 39, 76, 36); p.setBrush(QColor('#151c26')); p.setPen(QColor('#45d483' if cu >= 1 or gu >= 1 else '#2f3a4a')); p.drawRoundedRect(r, 5, 5)
                 p.setPen(QColor('#cfd6e0')); p.drawText(QRect(r.x() + 4, r.y() + 1, 70, 13), Qt.AlignLeft | Qt.AlignVCenter, self.WHO_N.get(k, k))
-                if on: p.setPen(QColor('#7fb3ff')); p.drawText(QRect(r.x() + 20, r.y() + 1, 54, 13), Qt.AlignRight | Qt.AlignVCenter, on.replace(' Ti', 'Ti')[:12])
+                if on: p.setPen(QColor('#7fb3ff')); p.drawText(QRect(r.x() + 50, r.y() + 1, 24, 13), Qt.AlignRight | Qt.AlignVCenter, '+'.join(x[:1] for x in on.split('＋')))   # 3＝3060、1＝1080 Ti
                 for j, (nm, v, col) in enumerate((('C', cu, '#338ced'), ('G', gu, '#e76624'))):
                     yy = r.y() + 14 + j * 10; bx = QRect(r.x() + 14, yy + 3, 32, 4); p.setPen(QColor('#8a96a8')); p.drawText(QRect(r.x() + 4, yy, 10, 10), Qt.AlignLeft | Qt.AlignVCenter, nm)
                     p.setPen(Qt.NoPen); p.setBrush(QColor('#263040')); p.drawRect(bx); p.setBrush(QColor(col)); p.drawRect(QRect(bx.x(), bx.y(), int(32 * min(100, max(0, v)) / 100), 4))
@@ -8816,7 +8833,7 @@ class Main(QMainWindow):
         self.b_bg = QPushButton('🖥 後台'); self.b_hide = QPushButton('🌙 縮到背景'); self.b_hide.setToolTip('縮到右下角，預覽圖和轉檔在背景繼續做')
         self.b_cover = QPushButton('🏠 封面'); self.b_cover.setToolTip('回到封面（Ctrl+L）：畫面上不留任何影片內容，背景照常做')
         for b_ in (self.b_perf, self.b_bg, self.b_hide, self.b_cover): b_.setObjectName('pill'); top.addWidget(b_)
-        self.lv = LvBadge(); self.lv.clicked.connect(self.open_yield); top.addWidget(self.lv)            # V0.5.71 🤝 右上角 Lv 1～10（讓路給 TikLive）
+        self.lv = LvBadge(); self.lv.clicked.connect(self.open_yield); top.addWidget(self.lv); self.dsp = make_dispatch_button(self); top.addWidget(self.dsp)            # V0.5.71 🤝 右上角 Lv 1～10（讓路給 TikLive）
         self._lv_t = QTimer(self); self._lv_t.timeout.connect(self._lv_tick); self._lv_t.start(2000)
         self._rm_last = getattr(ENG, 'remap_msg', ''); self._rm_t = QTimer(self); self._rm_t.timeout.connect(self._rm_tick); self._rm_t.start(10000)   # V0.6.52 搬硬碟這類重要通知，跑的時候也跳出來
         self.b_cover.clicked.connect(self.show_cover)

@@ -1,20 +1,17 @@
-"""🚦 效能調度中心的客戶端（V0.9.10；規格：專案文件「效能調度中心規格（跨軟體）」v2，中央在 1060 的 TikLive）.
+"""🚦 效能調度中心：SortCut 這邊的接法（V0.9.13 起照「公版 v3」；中央在 1060 的 TikLive）.
 
-每 5 秒把「這台的 SortCut 在做什麼」報給中央，中央回「可不可以跑、可以用多少」. 只有調度 App 能改設定，這裡只能看.
-- 沒貼中央網址和金鑰＝不啟用，一切照原本的方式（budget.json、讓路等級）.
-- 中央 20 秒沒回、或使用者把調度關著 → resp() 回 None → 各處照原本的方式跑. 絕不因為中央壞了就停擺.
-- 開工：先報「在等」→ 中央點頭 → 才開始；被叫停：停在安全的地方，回報「在等」.
-隱私：回報只有數字、動作名稱、狀態；不放檔名、路徑、帳號. 金鑰只存在這台的設定，不寫進 LOG、不傳給畫面、不跟著硬碟走.
-只有一條背景線在連網路；其他地方（畫面、跳舞、AI 大腦）只看記憶體裡最近一次的回答，不會等網路.
+跟中央講話的是公版客戶端 sched_client.py（TikLive 發的，三套軟體同一個檔，不要改它）；這個檔只負責：
+- 把 SortCut 現在在做什麼整理成動作清單、把設定（網址、金鑰）交給公版客戶端
+- 給 AI 大腦、跳舞、轉檔問的幾個小函式（gate、share、unload、cpu、resp、peer）：只看記憶體裡最近一次的回答，不會等網路
+沒貼網址和金鑰＝不啟用；中央 20 秒沒回、或調度關著 → resp() 是 None＝照原本的方式跑（budget.json、讓路等級）.
+隱私：回報只有數字、動作名稱、狀態. 金鑰和帶金鑰的網址只在這台記憶體和設定裡，不寫進 LOG、不傳給畫面以外的地方、不跟著硬碟走.
 """
-import json
-import os
 import re
 import sys
-import threading
 import time
 import urllib.parse
-import urllib.request
+
+import sched_client as SC
 
 DEAD = 20.0
 ACTS = (('ai_brain', 'AI 大腦', 'compute'), ('dance', '跳舞分析', 'compute'), ('to480', '轉 480p', 'encode'), ('smooth', '精華轉順滑版', 'encode'),
@@ -22,8 +19,7 @@ ACTS = (('ai_brain', 'AI 大腦', 'compute'), ('dance', '跳舞分析', 'compute
 ACT2 = (('dance_b', '跳舞（第二張卡）', 'cpu'), ('brain_b', 'AI 大腦（第二張卡）', 'cpu'))     # V0.9.12 兩張卡：第二張上的工作跟中央管的那張卡無關 → 報成不佔顯示卡，有人要整張 3060 時照樣跑
 MACH = ('1060', '3060', '4080')
 S = sys.__dict__.setdefault('_vs_sched', {})                                    # 熱更新後還是同一份
-for _k, _v in (('r', None), ('ok', 0.0), ('url', ''), ('fails', 0), ('why', ''), ('sent', {}), ('hold', {}), ('go', {}), ('eta', {}), ('st', None), ('st_t', 0.0), ('want', 0.0), ('me', ''), ('ev', None), ('kick', 0.0)): S.setdefault(_k, _v)
-if S['ev'] is None: S['ev'] = threading.Event()
+for _k, _v in (('D', None), ('E', None), ('hold', {}), ('go', {}), ('eta', {}), ('me', ''), ('kick', 0.0), ('mode', '')): S.setdefault(_k, _v)
 GEN = object()
 
 
@@ -57,12 +53,12 @@ def setup(E, d):
         if str(d['url']).strip() and not urls(E): E.cfg.set('sched_url', old or ''); return {'ok': False, 'message': '網址看不懂，要像 https://…:9060/ 這樣'}
     k = re.sub(r'\s+', '', str(d.get('key') or ''))
     if k:
-        if not re.fullmatch(r'[0-9A-Za-z_\-]{16,128}', k): return {'ok': False, 'message': '金鑰看起來不對（要從調度 App 按「🔑」複製整串）'}
+        if not re.fullmatch(r'[0-9a-f]{32,64}', k): return {'ok': False, 'message': '金鑰看起來不對（要從調度 App 按「🔑」複製整串）'}
         E.cfg.set('sched_secret', k)
     if d.get('on') is not None: E.cfg.set('sched_on', bool(d['on']))
-    if d.get('forget'): E.cfg.set('sched_secret', ''); S['r'] = None; S['ok'] = 0.0
+    if d.get('forget'): E.cfg.set('sched_secret', '')
     if d.get('me') in ('',) + MACH: E.cfg.set('sched_me', d['me']); S['me'] = ''
-    S.update(url='', fails=0, why='', ok=0.0, r=None, st=None); start(E); S['ev'].set()
+    start(E, force=True)
     if not ready(E): return {'ok': True, 'message': '存好了（網址和金鑰都有才會開始連）'}
     return {'ok': True, 'message': '存好了，正在連中央…'}
 
@@ -87,20 +83,20 @@ def me(E):
 
 # ---------------------------------------------------------------- 給其他地方問的（只看記憶體，馬上回）
 def resp():
-    """中央最近一次的回答；超過 20 秒沒連上、或調度關著（只看）→ None＝照原本的方式跑."""
-    r = S.get('r')
-    if not r or not r.get('enabled') or time.time() - float(S.get('ok') or 0) > DEAD: return None
-    return r
+    """中央最近一次的回答；沒設定、超過 20 秒沒連上、或調度關著（只看）→ None＝照原本的方式跑."""
+    D = S.get('D')
+    try: return D.r if D is not None and D.mode() == 'central' and isinstance(D.r, dict) else None
+    except Exception: return None
 
 
 def _a(aid):
-    r = resp(); a = (r.get('actions') or {}).get(aid) if r else None
+    r = resp(); a = r.get('actions') if r else None; a = a.get(aid) if isinstance(a, dict) else None
     return a if isinstance(a, dict) else None
 
 
 def peer(app):
     """同一台的另一套（例如 TikLive）也接上中央了 → 不要再用舊的「一人一半」."""
-    r = resp(); return bool(r and app in (r.get('peers') or []))
+    r = resp(); return bool(r and isinstance(r.get('peers'), list) and app in r['peers'])
 
 
 def gate(aid):
@@ -108,12 +104,12 @@ def gate(aid):
     r = resp(); now = time.time()
     if r is None: S['go'][aid] = now; S['hold'].pop(aid, None); return ''
     a = _a(aid); why = ''; ask = False
-    if a is None or S['sent'].get(aid) not in ('wait', 'run'):
+    if a is None or S['D'].acked.get(aid) not in ('wait', 'run'):
         why = '🚦 先問一下調度中心'; ask = now - S['kick'] > 1
     elif a.get('go') is False: why = '🚦 調度中心：先讓別的軟體用顯示卡（它做完會自己接著跑）'
     if why:
         S['hold'][aid] = now
-        if ask: S['kick'] = now; S['ev'].set()                                   # 不等 5 秒，馬上去問（要先記下「在等」再叫）
+        if ask: S['kick'] = now; S['D'].poke()                                   # 不等 5 秒，馬上去問（要先記下「在等」再叫）
     else: S['go'][aid] = now; S['hold'].pop(aid, None)
     return why
 
@@ -215,116 +211,66 @@ def _sys(E):
     return o, use
 
 
-def report(E):
-    now = time.time(); W = _doing(E); acts = []; sent = {}
+def actions(E):
+    """公版客戶端每次回報前來拿：這套「所有」的動作，沒在跑的報 idle."""
+    now = time.time(); W = _doing(E); acts = []
     for aid, lab, kind in ACTS + (ACT2 if _dual() else ()):
-        b, p, note = W.get(aid) or (False, None, ''); st = _state(aid, b, now) if kind == 'compute' else ('run' if b else 'idle'); sent[aid] = st
+        b, p, note = W.get(aid) or (False, None, ''); st = _state(aid, b, now) if kind == 'compute' else ('run' if b else 'idle')
         a = {'id': aid, 'label': lab, 'kind': kind, 'state': st}
         if p is not None and b: a['prog'] = round(max(0.0, min(100.0, float(p))))
         if note and b: a['note'] = note[:24]
         e = S['eta'].get(aid)
         if e and now - e[0] < 6 and st == 'run': a['eta_s'] = round(e[1])
         acts.append(a)
-    y, use = _sys(E); o = {'v': 2, 'from': me(E), 'app': 'SortCut', 'ver': 'V' + str(S.get('ver') or ''), 'sys': y, 'use': use, 'actions': acts}
-    try:
-        import app_handshake; i = app_handshake.idle_seconds()
-        if i is not None: o['idle_s'] = round(i)
-    except Exception: pass
-    return o, sent
+    _tell(E); return acts
 
 
-class _NoRedir(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k): return None                            # 不跟著轉址走：金鑰只給使用者填的那個網址
+def _tell(E):
+    """連上、斷線、調度打開關掉：變了才寫一行 LOG."""
+    D = S.get('D'); m = D.mode() if D is not None else 'off'
+    if m == S['mode']: return
+    old = S['mode']; S['mode'] = m
+    t = {'central': '照中央給的份量跑', 'view': '連著，調度關著（只看、照原本的方式跑）', 'fallback': f"{D.why or '連不到中央'} → 先照原本的方式跑，會一直重試" if D is not None else '', 'off': '沒設定'}[m]
+    if old or m != 'fallback': E.log.w(f'🚦 效能調度（這台是 {me(E)}）：{t}')
 
 
-def _http(url, k='', obj=None, timeout=4):
-    h = {'User-Agent': 'SortCut'}
-    if k: h['X-Sched-Key'] = k
-    if obj is not None: h['Content-Type'] = 'application/json'
-    rq = urllib.request.Request(url, data=json.dumps(obj).encode('utf-8') if obj is not None else None, headers=h)
-    with urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedir()).open(rq, timeout=timeout) as r: d = json.loads(r.read(300000).decode('utf-8'))
-    if not isinstance(d, dict): raise ValueError('回的不是預期的格式')
-    return d
+def _idle():
+    try: import app_handshake; return app_handshake.idle_seconds()
+    except Exception: return None
 
 
-def _say(ex):
-    c = getattr(ex, 'code', None)
-    if c == 401: return '金鑰不對（到調度 App 按「🔑」再複製一次）'
-    if c: return f'中央回了錯誤 {c}'
-    if isinstance(ex, ValueError): return '中央回的內容看不懂'
-    return '連不到中央（1060 的 TikLive 沒開、或這台的 Tailscale 沒連）'
-
-
-def _clean(r):
-    """中央的回答只留認得的、型別對的（怪東西進不來）."""
-    num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v else None
-    b = r.get('boost') if isinstance(r.get('boost'), dict) else None
-    return {'enabled': r.get('enabled') is True, 'next_s': num(r.get('next_s')), 'cpu_share': num(r.get('cpu_share')), 'reserve_now': num(r.get('reserve_now')),
-            'actions': {str(k): {'go': v.get('go') is not False, 'share': num(v.get('share')), 'unload': v.get('unload') is True} for k, v in r['actions'].items() if isinstance(v, dict)},
-            'boost': {'app': str(b.get('app') or '')[:24], 'until': num(b.get('until')) or 0} if b and b.get('app') else None, 'peers': [str(x) for x in r['peers']] if isinstance(r.get('peers'), list) else []}
-
-
-def step(E):
-    """回報一次；回下次幾秒後再報."""
-    rep, sent = report(E); k = _key(E); us = urls(E); g = S.get('url')
-    if g in us: us = [g] if S['fails'] < 3 else [g] + [u for u in us if u != g]
-    for u in us:
-        try:
-            r = _http(u + '/api/sched/report', k, rep)
-            if not r.get('ok') or not isinstance(r.get('actions'), dict): S['why'] = str(r.get('message') or '中央回的內容看不懂')[:80]; continue
-            r = _clean(r); new = not S['ok'] or time.time() - S['ok'] > DEAD; was = bool((S.get('r') or {}).get('enabled'))
-            S.update(sent=sent, r=r, ok=time.time(), url=u, fails=0, why='')
-            if new or was != bool(r.get('enabled')): E.log.w(f"🚦 調度中心：連上了（這台是 {rep['from']}，{'照中央給的份量跑' if r.get('enabled') else '調度關著，只看、照原本的方式跑'}）")
-            try: return max(1.0, min(30.0, float(r.get('next_s') or 5)))
-            except (TypeError, ValueError): return 5.0
-        except Exception as ex: S['why'] = _say(ex)
-    S['fails'] += 1
-    if S['fails'] == 4: E.log.w(f"🚦 調度中心：{S['why']} → 先照原本的方式跑，會一直重試")
-    return 5.0 if S['fails'] < 6 else 30.0
-
-
-def _loop(E, gen):
-    while S.get('gen') is gen:
-        t = 5.0
-        try:
-            if ready(E):
-                t = step(E)
-                if time.time() - S['want'] < 20 and S['url'] and S['ok']:        # 有人在看「效能調度」才去拿三台的全貌
-                    try: S['st'] = _http(S['url'] + '/api/sched/state', _key(E)); S['st_t'] = time.time()
-                    except Exception: pass
-        except Exception as ex: S['why'] = f'回報出錯（{type(ex).__name__}）'
-        S['ev'].wait(t); S['ev'].clear()
-
-
-def start(E, ver=None):
-    """開程式、熱更新、存設定時叫；已經在跑就不重開；沒設定就不開線."""
+def start(E, ver=None, force=False):
+    """開程式、熱更新、存設定時叫；設定沒變、已經在跑就不動；沒設定就不開線."""
     if ver: S['ver'] = str(ver).lstrip('Vv')
-    t = S.get('th'); al = t is not None and t.is_alive()
-    if al and S.get('thg') is GEN and S.get('E') is E: return
-    if not al and not ready(E): return
-    S['E'] = E; S['thg'] = GEN; S['gen'] = g = object(); S['ev'].set()          # 舊的那條（舊版程式、舊的引擎）看到 gen 換了就自己結束
-    S['th'] = threading.Thread(target=_loop, args=(E, g), name='VsSched', daemon=True); S['th'].start()
+    D = S.get('D'); sig = (tuple(urls(E)), hash(_key(E)), me(E), ready(E)); S['E'] = E
+    if D is not None and not force and S.get('gen') is GEN and S.get('sig') == sig: return
+    if not ready(E):
+        if D is not None: D.stop(); S['D'] = None
+        S.update(sig=sig, gen=GEN, mode=''); return
+    N = SC.Dispatch(app='SortCut', ver='V' + str(S.get('ver') or ''), urls=urls(E), key=_key(E), actions=lambda: actions(S['E']), machine=me(E), sys_fn=lambda: _sys(S['E'])[0], idle_fn=_idle, old_ui_removed=False)
+    if D is not None:
+        if S.get('sig') == sig: N.r, N.ok_t, N.url, N.acked, N.peers, N.safe = D.r, D.ok_t, D.url, D.acked, D.peers, D.safe      # 熱更新：接著用剛才的回答，中間不會斷
+        D.stop()
+    S.update(D=N, sig=sig, gen=GEN); N.start(); N.poke()
 
 
-# ---------------------------------------------------------------- 只能看的畫面
+# ---------------------------------------------------------------- 畫面（三台電腦的全貌一律開中央的公版畫面，這裡不自己畫）
+def btn():
+    """🚦 按鈕：{mode, tip, dot, url, icon}；網址當場算，不存."""
+    D = S.get('D')
+    if D is None: return {'mode': 'off', 'tip': SC.BTN['tip']['off'], 'dot': SC.BTN['dot']['off'], 'url': '', 'icon': SC.BTN['icon']}
+    return D.btn()
+
+
+def test(E):
+    """設定頁的「測試」：每個網址通不通（不用金鑰）."""
+    D = S.get('D') or SC.Dispatch('SortCut', '', [], '', list, machine='x', idle_fn=None); L = [[u, D.ping(u)] for u in urls(E)]
+    return {'ok': True, 'tests': L, 'message': '還沒填網址' if not L else '✔ 連得到中央' if any(x[1] for x in L) else '✖ 都連不到：1060 的 TikLive 要 V1.5.57 以上、這台的 Tailscale 要連著'}
+
+
 def view(E):
-    now = time.time(); S['want'] = now; ok = now - float(S.get('ok') or 0) < DEAD; r = (S.get('r') or {}) if ok else {}; us = urls(E); st = S.get('st') if now - S['st_t'] < 60 else None
-    if ready(E) and (st is None or now - S['st_t'] > 5) and now - S['kick'] > 3: S['kick'] = now; S['ev'].set()
-    lab = {a[0]: a[1] for a in ACTS + ACT2}; app = next((u for u in us if u.startswith('https')), us[0] if us else '')
-    return {'ok': True, 'on': ready(E), 'sw': E.cfg.get('sched_on') is not False, 'url': str(E.cfg.get('sched_url') or ''), 'has_key': bool(_key(E)), 'me': me(E), 'me_set': str(E.cfg.get('sched_me') or ''),
-            'linked': ok, 'why': '' if ok else (S.get('why') or ('正在連…' if ready(E) else '還沒設定')), 'enabled': bool(r.get('enabled')) if ok else None, 'cpu_share': r.get('cpu_share'), 'reserve': r.get('reserve_now'),
-            'boost': r.get('boost'), 'peers': r.get('peers') or [], 'app': app + '/' if app else '',
-            'mine': [{'id': i, 'label': lab.get(i, i), 'state': s, **{k: ((r.get('actions') or {}).get(i) or {}).get(k) for k in ('go', 'share')}} for i, s in S['sent'].items()], 'central': _slim(st)}
-
-
-def _slim(st):
-    """中央給的三台全貌 → 只留畫面要的（怪東西進不來）."""
-    if not isinstance(st, dict) or not isinstance(st.get('machines'), dict): return None
-    M = []
-    for m, x in st['machines'].items():
-        if not isinstance(x, dict): continue
-        y = x.get('sys') if isinstance(x.get('sys'), dict) else {}; dk = [d.get('busy') for d in (y.get('disk') or []) if isinstance(d, dict) and isinstance(d.get('busy'), (int, float))]
-        A = [{'app': str(a.get('app'))[:24], 'from': str(a.get('from'))[:16], 'on': bool(a.get('on')),
-              'acts': [{k: c.get(k) for k in ('label', 'state', 'prog', 'note', 'share', 'why', 'kind')} for c in (a.get('actions') or []) if isinstance(c, dict) and c.get('state') in ('run', 'wait')]} for a in (x.get('apps') or []) if isinstance(a, dict)]
-        M.append({'m': str(m)[:16], 'active': bool(x.get('active')), 'idle_s': x.get('idle_s'), 'reserve': x.get('reserve_now'), 'cpu': y.get('cpu'), 'gpu': y.get('gpu'), 'ram': y.get('ram'), 'vram': y.get('vram'), 'disk': max(dk) if dk else None, 'apps': A})
-    return {'enabled': bool(st.get('enabled')), 'M': M}
+    D = S.get('D'); b = btn(); r = (D.r if D is not None and D.linked() and isinstance(D.r, dict) else None) or {}; A = r.get('actions') if isinstance(r.get('actions'), dict) else {}; lab = {a[0]: a[1] for a in ACTS + ACT2}
+    g = lambda i, k: (A.get(i) if isinstance(A.get(i), dict) else {}).get(k)
+    return {'ok': True, 'on': ready(E), 'sw': E.cfg.get('sched_on') is not False, 'url': str(E.cfg.get('sched_url') or ''), 'has_key': bool(_key(E)), 'me': me(E), 'me_set': str(E.cfg.get('sched_me') or ''), 'mode': b['mode'], 'tip': b['tip'], 'dot': b['dot'], 'open': b['url'],
+            'cpu_share': r.get('cpu_share'), 'reserve': r.get('reserve_now'), 'def': 'http://127.0.0.1:9061' if me(E) == '1060' else 'https://desktop-797chjd.tail7f02d7.ts.net:9060',
+            'mine': [{'id': i, 'label': lab.get(i, i), 'state': s, 'go': g(i, 'go'), 'share': g(i, 'share')} for i, s in list((D.mine if D is not None else {}).items())]}

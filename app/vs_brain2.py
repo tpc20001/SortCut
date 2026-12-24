@@ -239,6 +239,29 @@ def ex_del(E, path):
     return dict(r, ok=True, message=f"好了：{r.get('on', 0):,} 個檔回來了，按「建索引」會接著做還沒做的")
 
 
+SYSD = ('steamapps', 'program files', 'program files (x86)', 'windows', 'appdata', 'node_modules', 'site-packages', '__pycache__', 'epic games', 'riot games', 'battle.net', 'unity', 'unrealengine', 'programdata', 'android sdk', '$recycle.bin', 'cache', 'caches', 'thumbnails', 'icons', 'textures', 'sprites', 'gamedata', 'minecraft', 'emoji', 'stickers')
+
+
+def ex_sug(E):
+    """V0.9.13 💡 看起來是程式、遊戲的資料夾（只是建議，不會自己排除）：名字像、或裡面一大半都是打不開的／很小的檔."""
+    R = _qall(E, 'SELECT folder, COUNT(*), SUM(state=-1), SUM(size<8000) FROM files WHERE state IN (0,1,-1,4) GROUP BY folder LIMIT 300000') or []; X = [os.path.normcase(x).rstrip(os.sep) + os.sep for x in exs(E)]; rt = [x['path'].rstrip(os.sep) for x in roots(E)]; C = {}
+    for f, n, b, z in R:
+        if not f or any((os.path.normcase(f) + os.sep).startswith(x) for x in X): continue
+        r = next((x for x in rt if os.path.normcase(f + os.sep).startswith(os.path.normcase(x + os.sep))), None)
+        if r is None: continue
+        P = [x for x in f[len(r):].replace('/', os.sep).split(os.sep) if x]; k = next((i for i, x in enumerate(P) if x.lower() in SYSD), None)
+        if k is None and not (n >= 30 and ((b or 0) >= n * .6 or (z or 0) >= n * .9)): continue
+        d = os.sep.join([r] + P[:k + 1]) if k is not None else f
+        if os.path.normcase(d) == os.path.normcase(r): continue
+        o = C.setdefault(d, {'p': d, 'n': 0, 'bad': 0, 'why': '名字像程式或遊戲的資料夾' if k is not None else '大多是打不開或很小的檔'}); o['n'] += n; o['bad'] += b or 0
+    T = set(top_only(list(C))); L = sorted((o for o in C.values() if o['p'] in T), key=lambda o: -o['n'])[:12]; return {'ok': True, 'rows': L, 'message': '' if L else '沒看到像程式、遊戲的資料夾'}
+
+
+def minpx_set(E, v):
+    v = int(v or 0); v = v if v in (0, 64, 128, 256) else 0; E.cfg.set('b2_minpx', v); G.pop('cdb', None); G.pop('tst', None); w = G.get('w'); r = w.call('minpx', timeout=60, v=v, back=v == 0) if w and w.alive() else {}
+    return {'ok': True, 'message': f'小於 {v} 點的圖不看（圖示、表情）；已經做好的不動' if v else '全部的圖都看' + (f"，之前跳過的 {r.get('n'):,} 張回到待做" if r.get('n') else '')}
+
+
 def bad_dirs(E, lim=15):
     """壞檔最多的資料夾（照加進來的資料夾往下兩層分）：[{p, bad, n}]."""
     R = _qall(E, 'SELECT path FROM files WHERE state=-1 LIMIT 200000') or []; rt = sorted((x['path'].rstrip(os.sep) for x in roots(E)), key=len, reverse=True); C = {}
@@ -315,7 +338,7 @@ def photos(E, model=None, only=None, strict=False):
     m = model or model_name(E)
     if not m: return {'ok': False, 'message': '還沒有可用的模型（在 AI 大腦 2.0 下面的「⚙ AI 元件和模型」下載一個）'}
     import vs_ai
-    return worker(E).call('photos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, strict=bool(strict), roots=[only] if only else [r['path'] for r in roots(E) if r.get('photo')])
+    return worker(E).call('photos', timeout=60, mdata=str(vs_ai.adir(E)), model=m, minpx=int(E.cfg.get('b2_minpx') or 0), ff=ffs(E)[0], strict=bool(strict), roots=[only] if only else [r['path'] for r in roots(E) if r.get('photo')])
 
 
 # ------------------------------------------------------------------ 第 4 步：影片抽畫面（ffmpeg 用主程式找到的那一份）
@@ -835,7 +858,7 @@ def todo_stat(E):
 WHY = (('秒沒有新畫面', '等太久都沒有畫面（硬碟太忙或被限速）'), ('卡住', '卡住太久'), ('工人在做這支時關掉', 'AI 工人做到一半關掉'), ('模型算不動', '模型算不動（顯示卡出錯？）'),
        ('moov atom', '影片沒錄完（檔案不完整）'), ('Invalid data', '檔案壞了（裡面不是影片）'), ('抽不到畫面', '抽不到畫面（檔案壞了、太短或不是影片）'),
        ('UnidentifiedImage', '圖片打不開（壞了或不是圖片）'), ('cannot identify image', '圖片打不開（壞了或不是圖片）'), ('truncated', '圖片不完整'), ('DecompressionBomb', '圖片太大'),
-       ('Permission', '沒有權限讀'), ('MemoryError', '記憶體不夠'), ('No such file', '檔案不見了'))
+       ('Permission', '沒有權限讀（不是壞檔）'), ('WinError 5]', '沒有權限讀（不是壞檔）'), ('WinError 32]', '別的程式正在用（之後再試）'), ('being used by another', '別的程式正在用（之後再試）'), ('Unsupported', '這種格式不支援（不是壞檔）'), ('unsupported', '這種格式不支援（不是壞檔）'), ('Decoder', '這種格式不支援（不是壞檔）'), ('not implemented', '這種格式不支援（不是壞檔）'), ('MemoryError', '記憶體不夠'), ('No such file', '檔案不見了'))
 
 
 def _why(er):
@@ -900,7 +923,7 @@ def diag(E, st):
 
 def status(E):
     """V0.8.96 不再每次都去問工人（工人在忙時這裡會卡好幾秒，還會害「🛟 主程式優先」以為程式卡住、把 FFmpeg 壓到 5%）：數字直接唯讀看資料庫."""
-    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['ex'] = exs(E); st['model'] = model_name(E); st['imodel'] = index_model(E); st['auto'] = bool(E.cfg.get('b2_auto')); st['speed'] = speed(E)
+    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['ex'] = exs(E); st['minpx'] = int(E.cfg.get('b2_minpx') or 0); st['model'] = model_name(E); st['imodel'] = index_model(E); st['auto'] = bool(E.cfg.get('b2_auto')); st['speed'] = speed(E)
     n = todo_stat(E)
     if n is not None:
         st['n'] = n; st['info'] = dict(st.get('info') or {}, **{k: n[k] for k in ('files', 'done', 'todo', 'bad', 'gone', 'photos', 'videos')})
@@ -1167,7 +1190,6 @@ def main_mb():
     """主程式自己用了多少記憶體（MB）."""
     if os.name != 'nt': return 0
     try:
-        import ctypes; PMC = _PMC; c = PMC(); c.cb = ctypes.sizeof(PMC)
-        ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(), ctypes.byref(c), c.cb)
-        return int(c.WorkingSetSize / 2 ** 20)
+        k = ctypes.WinDLL('kernel32'); k.GetCurrentProcess.restype = ctypes.c_void_p; f = k.K32GetProcessMemoryInfo; f.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]; f.restype = ctypes.c_int
+        c = _PMC(); c.cb = ctypes.sizeof(_PMC); return int(c.WorkingSetSize / 2 ** 20) if f(k.GetCurrentProcess(), ctypes.addressof(c), c.cb) else 0
     except Exception: return 0

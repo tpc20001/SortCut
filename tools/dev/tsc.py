@@ -26,22 +26,25 @@ class Hd(BaseHTTPRequestHandler):
     def do_GET(s): s.go('GET')
     def do_POST(s): s.go('POST')
 srv = ThreadingHTTPServer(('127.0.0.1', 0), Hd); srv.daemon_threads = True; PT = srv.server_port; threading.Thread(target=srv.serve_forever, daemon=True).start(); U = f'http://127.0.0.1:{PT}'
-assert C.gate('ai_brain') == '' and C.resp() is None and not C.ready(E); C.start(E, '0.9.10'); assert C.S.get('th') is None; print('✔ 沒設定：不開線、照原本的')
+assert C.gate('ai_brain') == '' and C.resp() is None and not C.ready(E); C.start(E, '0.9.10'); assert C.S.get('D') is None; print('✔ 沒設定：不開線、照原本的')
 assert not C.setup(E, {'url': 'ftp://x'})['ok'] and not C.setup(E, {'key': '短'})['ok']
-C.setup(E, {'url': U, 'key': 'f' * 48}); time.sleep(1); v = C.view(E); assert not v['linked'] and '金鑰' in v['why'], v
-C.setup(E, {'key': K.key(W)}); h.wait(lambda: C.view(E)['linked'], 10, what='連上'); assert C.resp() is None and C.gate('dance') == ''; v = C.view(E); assert v['enabled'] is False and v['me'] == '3060' and K.key(W) not in json.dumps(v); print('✔ 連上了；調度關著＝照原本的；兩張卡也認得是 3060')
-rep = json.dumps(C.report(E)[0], ensure_ascii=False); assert K.key(W) not in rep and '/tmp' not in rep; print('  ', rep[:300])
-K.cfg(W)['enabled'] = True; K.st(W)['calc'] = None; C.S['ev'].set(); h.wait(lambda: C.resp(), 10, what='開啟')
+C.setup(E, {'url': U, 'key': 'f' * 48}); time.sleep(2.5); v = C.view(E); assert v['mode'] == 'fallback' and '金鑰' in v['tip'], v
+C.setup(E, {'key': K.key(W)}); h.wait(lambda: C.view(E)['mode'] == 'view', 10, what='連上'); assert C.resp() is None and C.gate('dance') == ''; v = C.view(E); assert v['me'] == '3060' and K.key(W) not in json.dumps(v) and v['open'].startswith(U + '/view#v=') and C.test(E)['tests'][0][1]; print('✔ 連上了；調度關著＝照原本的；兩張卡也認得是 3060')
+rep = json.dumps(C.S['D'].report(), ensure_ascii=False); assert K.key(W) not in rep and '/tmp' not in rep; print('  ', rep[:300])
+K.cfg(W)['enabled'] = True; K.st(W)['calc'] = None; C.S['D'].poke(); h.wait(lambda: C.resp(), 10, what='開啟')
 def comfy(state, ex=True): return K.ingest(W, {'v': 2, 'from': '3060', 'app': 'ComfyRemote', 'actions': [{'id': 'gen_video', 'label': '生影片', 'kind': 'compute', 'exclusive': ex, 'state': state}]})
 # --- AI 大腦：開工先問、叫停、放掉模型、接著做完
 if not os.path.isdir('/tmp/b2t/media'): subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), 'mk.py'), '/tmp/b2t/media'], check=True)
-B.root_add(E, '/tmp/b2t/media'); B.job_start(E)
+M3 = '/tmp/b2t/media3'
+if not os.path.isdir(M3) or len(os.listdir(M3)) < 9000: os.makedirs(M3, exist_ok=True); subprocess.run(['/usr/local/bin/python3', '-c', f"from PIL import Image\nfor i in range(9000): Image.new('RGB', (64, 48), (i % 251, i % 241, i % 256)).save('{M3}/p%05d.jpg' % i)"], check=True)
+SL = [1]; osh = C.share; C.share = lambda a: 6.0 if a == 'ai_brain' and SL[0] else osh(a)      # 假模型太快：放慢才看得到讓路
+B.root_add(E, M3); B.job_start(E)
 ST = lambda a: K.st(W)['rep'].get(('3060', 'SortCut'), {}).get('acts') and {x['id']: x['state'] for x in K.st(W)['rep'][('3060', 'SortCut')]['acts']}[a]
-h.wait(lambda: ST('ai_brain') == 'run', 60, .1, what='AI 大腦在跑'); print('✔ AI 大腦：先問、拿到、才跑', C.S['r']['actions']['ai_brain'])
+h.wait(lambda: ST('ai_brain') == 'run', 60, .1, what='AI 大腦在跑'); print('✔ AI 大腦：先問、拿到、才跑', C.S['D'].r['actions']['ai_brain'])
 t0 = time.time(); r = comfy('wait'); go = h.wait(lambda: comfy('wait')['actions']['gen_video']['go'], 40, .3, what='讓出來'); print(f'✔ ComfyRemote 要整張卡：{time.time() - t0:.1f} 秒拿到'); assert time.time() - t0 < 15
 for i in range(8): comfy('run'); time.sleep(1)
 a = h.cnt(); comfy('run'); time.sleep(3); assert h.cnt() == a and ST('ai_brain') == 'wait', (a, h.cnt()); print('✔ 讓路中真的停著', a, B.G.get('yld'))
-comfy('idle'); h.wait(lambda: not B.job_get(E).get('on'), 200, what='AI 大腦做完'); print('✔ 接著做完了', h.cnt()); assert not h.cnt().get('p0') and not h.cnt().get('v0')
+SL[0] = 0; comfy('idle'); h.wait(lambda: not B.job_get(E).get('on'), 200, what='AI 大腦做完'); print('✔ 接著做完了', h.cnt()); assert not h.cnt().get('p0') and not h.cnt().get('v0')
 h.wait(lambda: ST('ai_brain') == 'idle', 30, what='做完報 idle')
 # --- 跳舞：重新載入真的 vs_dance，假的 tlm_ai
 sys.modules.pop('vs_dance'); import vs_dance as D; D.S['job']['run'] = True; D.S['job']['cur'] = 'x.mp4'; T = '/tmp/b2t/tsc'; shutil.rmtree(T, ignore_errors=True); os.makedirs(T + '/tlm_ai')
@@ -71,16 +74,18 @@ th, R = dance(8); time.sleep(4); assert th.is_alive() and ST('dance') == 'wait',
 th, R = dance(12); time.sleep(6); t0 = time.time(); [(comfy('wait'), time.sleep(1)) for _ in range(9)]; th.join(20); assert R.get('r') and time.time() - t0 < 30, R; print('✔ 快看完的：讓它看完'); comfy('idle'); D.S['job']['run'] = False
 # --- 份量：TikLive 也在搶（中 2：低 1）
 def tl(s): return K.ingest(W, {'v': 2, 'from': '3060', 'app': 'TikLive', 'actions': [{'id': 'ai_dance', 'label': 'AI 看跳舞', 'kind': 'compute', 'state': s}]})
-D.S['job']['run'] = True; C.S['go']['dance'] = time.time() + 30; tl('run'); C.S['ev'].set(); time.sleep(1); tl('run'); C.S['ev'].set(); time.sleep(1.5); print('  份量', D.ai_cap(E), 'cpu', C.cpu(), C.S['r']['peers']); assert 25 <= D.ai_cap(E) <= 40 and C.peer('TikLive') and D.sb_share(E) == 90
+D.S['job']['run'] = True; C.S['go']['dance'] = time.time() + 30; tl('run'); C.S['D'].poke(); time.sleep(1); tl('run'); C.S['D'].poke(); time.sleep(1.5); print('  份量', D.ai_cap(E), 'cpu', C.cpu(), C.S['D'].r['peers']); assert 25 <= D.ai_cap(E) <= 40 and C.peer('TikLive') and D.sb_share(E) == 90
 D.S['job']['run'] = False; C.S['go'].clear()
-v = C.view(E); time.sleep(6); v = C.view(E); assert v['central'] and any(m['m'] == '3060' and m['apps'] for m in v['central']['M']); json.dump(v, open('/tmp/b2t/sched_view.json', 'w'), ensure_ascii=False)
+v = C.view(E); json.dump(v, open('/tmp/b2t/sched_view.json', 'w'), ensure_ascii=False)
+import urllib.request as ur; hd = {'X-Sched-View': v['open'].split('#v=')[1]}; st = json.loads(ur.urlopen(ur.Request(U + '/api/sched/state', headers=hd)).read()); assert '3060' in st['machines']; print('✔ 只能看的金鑰打得開公版畫面的資料')
 # --- 演練：中央壞掉
-MODE['m'] = 'odd'; C.S['ev'].set(); time.sleep(1); assert C.gate('ai_brain') != None and C.share('dance') == 100 and C.cpu() is None and D.ai_cap(E) >= 10; C.view(E); print('✔ 回奇怪的東西：不出錯')
+MODE['m'] = 'odd'; C.S['D'].poke(); time.sleep(1); assert C.gate('ai_brain') != None and C.share('dance') in (None, 100) and C.cpu() is None and D.ai_cap(E) >= 10; C.view(E); print('✔ 回奇怪的東西：不出錯')
 for m in ('slow', 'bad', '500', 'dead'):
-    MODE['m'] = 'ok'; C.S['fails'] = 0; C.S['ev'].set(); h.wait(lambda: C.resp(), 15, what='恢復')
+    MODE['m'] = 'ok'; C.S['D'].fails = 0; C.S['D'].poke(); h.wait(lambda: C.resp(), 15, what='恢復')
     if m == 'dead': srv.shutdown(); srv.server_close()
     MODE['m'] = m; t0 = time.time(); mx = 0
     while C.resp() is not None:
         t = time.time(); C.gate('dance'); C.view(E); D.ai_cap(E); mx = max(mx, time.time() - t); time.sleep(.2); assert time.time() - t0 < 30
-    t = time.time(); assert C.gate('ai_brain') == '' and time.time() - t < .05; print(f'✔ {m}：{time.time() - t0:.0f} 秒回到原本的做法，問一次最久 {mx * 1000:.1f} 毫秒', C.S['why'])
+    t = time.time(); assert C.gate('ai_brain') == '' and time.time() - t < .05; assert C.btn()['mode'] == 'fallback'; print(f'✔ {m}：{time.time() - t0:.0f} 秒回到原本的做法，問一次最久 {mx * 1000:.1f} 毫秒', C.btn()['tip'])
+import importlib; old = C.S['D']; [sys.modules.pop(m) for m in ('vs_sched', 'sched_client')]; import vs_sched as C2; C2.start(E, '0.9.99'); assert C2.S['D'] is not old and old._stop and C2.S['D'].ver == 'V0.9.99'; C2.setup(E, {'on': False}); assert C2.S['D'] is None and C2.gate('dance') == '' and C2.btn()['mode'] == 'off'; print('✔ 熱更新換手、先不要連')
 B.shutdown(); print('全部通過'); os._exit(0)

@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 import pw
 from playwright.async_api import async_playwright
 async def main():
-    V = json.load(open('/tmp/b2t/sched_view.json', encoding='utf-8')); errs = []; off = dict(V, on=False, has_key=False, linked=False, central=None, mine=[], app='', url=''); bad = dict(V, linked=False, central=None, why='連不到中央（1060 的 TikLive 沒開、或這台的 Tailscale 沒連）'); X = {'v': V}
+    V = json.load(open('/tmp/b2t/sched_view.json', encoding='utf-8')); errs = []; off = dict(V, on=False, has_key=False, mode='off', tip='效能調度：還沒設定中央網址和金鑰', dot='#6b7280', mine=[], open='', url=''); bad = dict(V, mode='fallback', dot='#ef4444', tip='效能調度：連不到中央（保底，照原本的方式跑）（連不到中央（URLError））'); X = {'v': V}
     async with async_playwright() as p:
         b = await p.chromium.launch()
         for w in (390, 1200):
@@ -12,9 +12,9 @@ async def main():
             async def handle(route):
                 path = re.sub(r'^https?://[^/]+', '', route.request.url).split('?')[0]
                 if path == '/': return await route.fulfill(status=200, content_type='text/html; charset=utf-8', body=pw.PAGE)
-                body = {'/api/login': {'ok': True, 'token': 't'}, '/api/sched': X['v']}.get(path, {'ok': True}); return await route.fulfill(status=200, content_type='application/json', body=json.dumps(body, ensure_ascii=False))
+                body = {'/api/login': {'ok': True, 'token': 't'}, '/api/sched': X['v'], '/api/dispatch/btn': {'mode': X['v']['mode'], 'tip': X['v']['tip'], 'url': X['v']['open'], 'dot': X['v']['dot']}, '/api/yield': {'ok': True, 'level': 7, 'on': True, 'col': '#8bc34a'}}.get(path, {'ok': True}); return await route.fulfill(status=200, content_type='application/json', body=json.dumps(body, ensure_ascii=False))
             await pg.route('**/*', handle); await pg.goto('http://x.test/'); await pg.wait_for_timeout(400); await pg.fill('#pin', '1234'); await pg.keyboard.press('Enter'); await pg.wait_for_timeout(600)
             for n, v in (('on', V), ('off', off), ('bad', bad)):
-                X['v'] = v; await pg.evaluate("location.hash='tool/who'"); await pg.wait_for_timeout(200); await pg.evaluate("location.hash='tool/disp'"); await pg.wait_for_timeout(700); await pg.screenshot(path=f'/tmp/b2t/sc_{w}_{n}.png')
+                X['v'] = v; await pg.evaluate("location.hash='tool/who'"); await pg.wait_for_timeout(200); await pg.evaluate("location.hash='tool/disp'"); await pg.wait_for_timeout(5300 if n != 'off' else 700); await pg.screenshot(path=f'/tmp/b2t/sc_{w}_{n}.png')
         print('errs', errs); await b.close()
 asyncio.run(main())

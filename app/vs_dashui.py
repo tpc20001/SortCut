@@ -76,6 +76,12 @@ header .bar>.lvb{order:30;margin-left:8px}
 body.pc header .bar>.lvb{order:0;margin:6px 0 0;align-self:flex-start}
 @media (max-width:620px){header .bar>.msw{width:calc(100% - 64px)}header .bar>.lvb{order:21;margin:6px 0 2px 6px;height:40px;padding:0 8px;flex-direction:column;gap:2px;justify-content:center;width:56px;box-sizing:border-box}
   header .bar>.lvb .lvbars{height:12px}header .bar>.lvb .lvbars i{width:2.5px}}
+/* ---- 🚦 公版按鈕（效能調度 公版 v3 第 4 節：大小、顏色不要改；只有擺哪裡是自己的） ---- */
+.dsp{position:relative;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;border:1px solid #374151;background:#111827;font-size:16px;line-height:1;text-decoration:none;cursor:pointer;flex:0 0 auto;box-sizing:border-box}
+.dsp i{position:absolute;right:-2px;bottom:-2px;width:8px;height:8px;border-radius:50%;border:1.5px solid #0b0f14;background:#6b7280}
+.dsp[data-m=central] i{background:#22c55e}.dsp[data-m=view] i{background:#9ca3af}.dsp[data-m=fallback] i{background:#ef4444}
+header .bar>.dsp{order:30;margin-left:6px}body.pc header .bar>.dsp{order:0;margin:6px 0 0;align-self:flex-start}
+@media (max-width:620px){header .bar>.dsp{order:21;margin:12px auto 2px 8px}}
 """
 
 JS = r"""
@@ -108,6 +114,11 @@ function lvSet(v){LVV=v;document.querySelectorAll('.lvb').forEach(el=>{const on=
   const m=document.getElementById('lvm');if(m)lvBody(m.firstElementChild)}
 async function lvTick(){if(!LVF||document.hidden)return;try{const v=await LVF();if(v&&v.level!=null)lvSet(v)}catch(e){}}
 function lvStart(fn){LVF=fn;lvTick();setInterval(lvTick,3000)}
+// ---- 🚦 效能調度（公版按鈕）：放在 Lv 旁邊；url 只在這一刻用，不要存起來
+async function dspTick(){if(document.hidden)return;const L=document.getElementById('lvb');if(!L)return;let b=document.getElementById('dsp');
+  if(!b){b=document.createElement('a');b.id='dsp';b.className='dsp';b.target='_blank';b.rel='noopener';b.dataset.m='off';b.append('🚦',document.createElement('i'));L.after(b)}
+  try{const j=await(await fetch('/api/dispatch/btn',{cache:'no-store',credentials:'same-origin'})).json();if(!j||!j.mode)return;b.dataset.m=j.mode;b.title=j.tip;if(j.url&&j.mode!=='off'){b.href=j.url;b.target='_blank'}else{b.href='/#tool/disp';b.target='_self'}}catch(e){}}
+setInterval(dspTick,5000);[600,2500].forEach(x=>setTimeout(dspTick,x));
 function lvBody(box){const v=LVV||{},U=v.use||{},L=v.L||{},N={cpu:'CPU',gpu:'顯示卡',enc:'編碼 NVENC',dec:'解碼',vram:'顯示卡記憶體'},f=x=>x==null?'—':Math.round(x)+'%';
   const tk=!v.tk?'':v.tk_cfg===false?'⚪ 這台不讓路給 TikLive（另一台電腦用）：只看整台電腦忙不忙來調速':v.tk_link?`✅ TikLive 已連上（${dzE(v.tk_ver||'')}）：錄影 ${v.tk_rec||0} 間、轉檔 ${v.tk_conv||0}、字幕 ${v.tk_stt?'跑':'沒跑'}`:(v.tk?'🟡 TikLive 有在跑，還沒更新到 TK_V1.0.84（用量測的）':'⚪ 這台沒有看到 TikLive');
   const R=Object.entries(v.R||{}).filter(([k,x])=>x).map(([k,x])=>`${N[k]||k} ${x}%`).join('、')||'沒有';

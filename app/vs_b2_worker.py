@@ -411,11 +411,32 @@ class Worker:
                     if p: st['off'].append(p); log(f'掃描：找不到 {p}（硬碟沒接上？）這次先跳過，裡面的資料不動')
                     continue
                 st['root'] = p; self.scan_root(p, bool(R.get('photo')), bool(R.get('video')), tuple(x.lower() for x in pext), tuple(x.lower() for x in vext), {x.lower() for x in skip}, st)
+            if not getattr(self, 'stop_scan', False): st['moved'] = self.moved()
             if getattr(self, 'stop_scan', False): end = 'stopped'
-            st.update(run=False, end=end, msg=f"看完了：{st['seen']:,} 個檔案（新的 {st['new']:,}、改過 {st['chg']:,}、不見了 {st['gone']:,}" + (f"、找回來 {st['back']:,}" if st['back'] else '') + '）' + (f"；找不到 {len(st['off'])} 個資料夾（硬碟沒接上？）" if st['off'] else ''))
+            if st.get('moved'): st['new'] = max(0, st['new'] - st['moved']); st['gone'] = max(0, st['gone'] - st['moved'])
+            st.update(run=False, end=end, msg=f"看完了：{st['seen']:,} 個檔案（新的 {st['new']:,}、改過 {st['chg']:,}、不見了 {st['gone']:,}" + (f"、找回來 {st['back']:,}" if st['back'] else '') + (f"、搬家或改名 {st['moved']:,}（不用重做）" if st.get('moved') else '') + '）' + (f"；找不到 {len(st['off'])} 個資料夾（硬碟沒接上？）" if st['off'] else ''))
         except Exception as ex:
             log(traceback.format_exc()); st.update(run=False, end='error', why=f'{type(ex).__name__}: {ex}'[:200], msg=f'掃描出錯：{ex}'[:200])
         self.stop_scan = False; st['off'] = st['off'][:5]; out(st)
+
+    def moved(self):
+        """V0.9.13 「不見了」而且做好過的，跟剛出現的新檔大小、時間一樣 → 是搬家或改名：把做好的接過去，不用重做.
+        大小＋時間（差不到 2 秒）要剛好只對到一個；對到好幾個時檔名也要一樣."""
+        G = {}
+        for i, p, k, z, mt in self.db.q('SELECT id, path, kind, size, mtime FROM files WHERE state=2 AND nf>0 AND size>2000'): G.setdefault((k, z), []).append((i, p, mt or 0))
+        if not G: return 0
+        n = 0; used = set()
+        for i, p, k, z, mt in self.db.q('SELECT id, path, kind, size, mtime FROM files WHERE state=0 AND nf=0 AND size>2000'):
+            L = [x for x in G.get((k, z)) or [] if x[0] not in used and abs(x[2] - (mt or 0)) <= 2]
+            if len(L) > 1: L = [x for x in L if os.path.basename(x[1]).lower() == os.path.basename(p).lower()]
+            if len(L) != 1: continue
+            o = L[0][0]
+            if os.path.exists(L[0][1]): continue
+            used.add(o)
+            def wr(c): c.execute('DELETE FROM files WHERE id=?', (i,)); c.execute("UPDATE files SET path=?, folder=?, mtime=?, state=1, tries=0, err='' WHERE id=?", (p, os.path.dirname(p), mt, o))
+            self.db.tx(wr); n += 1
+        if n: self.db.full += 1; self.db.commit(); log(f'搬家或改名的 {n} 個：接回做好的資料')
+        return n
 
     def scan_file(self, fp, photo, video, pext, vext, st):
         """V0.8.85 單一個檔案：新的→待做、改過→重做."""
@@ -752,7 +773,7 @@ class Worker:
             c.execute('DELETE FROM frames WHERE file_id=?', (fid,))
             c.executemany('INSERT INTO frames(file_id, ts, emb) VALUES(?,?,?)', [(fid, ts, e.tobytes()) for (ts, _), e in zip(F, E_)])
             c.execute('INSERT OR REPLACE INTO thumbs(file_id, jpg) VALUES(?,?)', (fid, cov))
-            c.execute("UPDATE files SET state=1, dur=?, nf=?, err='', t=? WHERE id=?", (dur, len(F), now, fid))
+            c.execute("UPDATE files SET state=CASE WHEN state=3 THEN 3 ELSE 1 END, dur=?, nf=?, err='', t=? WHERE id=?", (dur, len(F), now, fid))   # V0.9.13 做到一半被排除的：資料留著、不要又跑回來
         self.db.tx(wr); return len(F), float(dur or 0)
 
     def fail(self, fid, er):
@@ -920,9 +941,12 @@ class Worker:
         order = np.argsort(-best); sel = [i for i in order[:max(lim, 5)] if z[i] >= zmin]
         if len(sel) < 5: sel = list(order[:5])
         sel = sel[:lim]; Sv = S if nf == len(S) else S[np.repeat(use, E['n'])]; fthr = float(Sv.mean() + zmin * (Sv.std() or 1e-6)); out_ = []
+        seen = {}
         for i in sel:
             e = E[J[i]]; a_ = int(e['a']); b_ = a_ + int(e['n']); fid = int(e['fid']); p, k, d, _m = F.get(fid, ('', '', 0, 0))
             ss = S[a_:b_]; tt = ts[a_:b_]; j = int(np.argmax(ss)); segs = []
+            dk = (k, round(float(d or 0), 1), int(e['n']), float(best[i]), float(ss.sum()))    # V0.9.13 同一張（同一支）存了好幾份：每一格畫面的分數都一模一樣 → 收成一格
+            if len(QV) and dk in seen: seen[dk].setdefault('dup', []).append(p); continue
             if k == 'v':
                 hi = np.flatnonzero(ss >= fthr)
                 if not len(hi): hi = [j]                                         # 沒有特別高分的畫面：只給最好的那一秒
@@ -931,7 +955,7 @@ class Worker:
                     if segs and t_ - segs[-1][1] <= 30: segs[-1][1] = t_; segs[-1][2] = max(segs[-1][2], sc)
                     else: segs.append([t_, t_, sc])
                 segs = sorted(segs, key=lambda x: -x[2])[:10]; segs.sort()
-            out_.append({'id': fid, 'path': p, 'kind': k, 'dur': d or 0, 'score': round(float(best[i]), 4), 'z': round(float(z[i]), 2), 'ts': float(tt[j]), 'segs': [[round(a, 1), round(b, 1), round(c, 4)] for a, b, c in segs]})
+            seen[dk] = o_ = {'id': fid, 'path': p, 'kind': k, 'dur': d or 0, 'score': round(float(best[i]), 4), 'z': round(float(z[i]), 2), 'ts': float(tt[j]), 'segs': [[round(a, 1), round(b, 1), round(c, 4)] for a, b, c in segs]}; out_.append(o_)
         return {'ok': True, 'items': out_, 'n_frames': nf, 'n_files': len(J), 'terms': T if len(T) > 1 else [], 'ms': int((time.time() - t0) * 1000)}
 
     # ---------------------------------------------------------- 第 8 步：列表（沒打字也列得出全部，包括還沒做的）
@@ -991,11 +1015,30 @@ class Worker:
         self.mname = name
         return self.models.get(name)
 
+    minpx = 0; ff1 = ''
+
+    def by_ff(self, fp):
+        if not self.ff1: return None
+        import subprocess
+        try:
+            if os.path.getsize(fp) < 200: return None
+            for inp in (fp, 'pipe:0'):                                           # 直接開；不行再用「看內容、不看副檔名」的方式
+                with open(fp, 'rb') as f: p = subprocess.run([self.ff1, '-hide_banner', '-nostdin'][:2 if inp != fp else 3] + ['-loglevel', 'error', '-i', inp, '-frames:v', '1', '-vf', "scale='min(1024,iw)':-2", '-f', 'image2pipe', '-c:v', 'png', '-'], capture_output=True, timeout=40, creationflags=NOWIN | LOWPRI, stdin=subprocess.DEVNULL if inp == fp else f)
+                if p.returncode == 0 and len(p.stdout) > 100: return Image.open(io.BytesIO(p.stdout)).convert('RGB')
+            return None
+        except Exception: return None
+
+    def op_minpx(self, r):
+        """V0.9.13 太小的圖（圖示、表情）不看；改小或關掉 → 之前跳過的回到待做."""
+        n = max(0, int(r.get('v') or 0)); old = self.minpx; self.minpx = n; k = self.db.q('SELECT COUNT(*) FROM files WHERE state=4')[0][0]
+        if k and (r.get('back') or n < old): self.db.x('UPDATE files SET state=0 WHERE state=4'); self.db.commit(); self.db.full += 1
+        return {'n': k}
+
     def op_photos(self, r):
         """背景做照片（不等）：r = {mdata: 1.0 的資料夾（模型在裡面）, model, roots:[路徑…]（空＝全部）, batch}."""
         if np is None: return {'ok': False, 'message': '這台沒有 numpy／PIL'}
         if getattr(self, 'ph', None) and self.ph.is_alive(): return {'ok': False, 'message': '照片已經在做了'}
-        self.stop_ph = False
+        self.stop_ph = False; self.minpx = int(r.get('minpx') or 0); self.ff1 = str(r.get('ff') or '')
         self.ph = threading.Thread(target=self.photos_run, args=(str(r.get('mdata') or ''), str(r.get('model') or ''), r.get('roots') or [], int(r.get('batch') or 32), bool(r.get('strict'))), name='B2Photos', daemon=True)
         self.ph.start(); return {'started': True}
 
@@ -1016,8 +1059,12 @@ class Worker:
             def load(it):
                 fid, fp = it[0], it[1]
                 try:
-                    im, w, h = V.load_image(fp, max(getattr(M, 'size', 224) * 2, 384)); return fid, fp, im, V.thumb_bytes(im), ''
+                    im, w, h = V.load_image(fp, max(getattr(M, 'size', 224) * 2, 384))
+                    if self.minpx and max(w, h) < self.minpx: return fid, fp, None, None, 'small'
+                    return fid, fp, im, V.thumb_bytes(im), ''
                 except Exception as ex:
+                    im = self.by_ff(fp)                                          # V0.9.13 圖片程式打不開的（有些 HEIC、AVIF、壞一點的 JPG）→ 用 FFmpeg 再試一次
+                    if im is not None: return fid, fp, im, V.thumb_bytes(im), ''
                     try: there = os.path.exists(fp)
                     except OSError: there = False
                     return fid, fp, None, None, (f'{type(ex).__name__}: {ex}'[:200] if there else 'gone')
@@ -1031,7 +1078,7 @@ class Worker:
                     nxt = (LL, [pool.submit(load, x) for x in LL])
                 L, FU = nxt; seen = {x[0] for x in L}                            # V0.9.03 這批在算的時候，下一批已經在讀了
                 LL = [x for x in self.todo('p', R, B * 2, 'folder, path', before=run0) if x[0] not in seen][:B]; nxt = (LL, [pool.submit(load, x) for x in LL]) if LL else None
-                R_ = [f.result() for f in FU]; ok = [x for x in R_ if x[2] is not None]; gone = [x for x in R_ if x[2] is None and x[4] == 'gone']; bad = [x for x in R_ if x[2] is None and x[4] != 'gone']
+                R_ = [f.result() for f in FU]; ok = [x for x in R_ if x[2] is not None]; gone = [x for x in R_ if x[2] is None and x[4] == 'gone']; small = [x[0] for x in R_ if x[4] == 'small']; bad = [x for x in R_ if x[2] is None and x[4] not in ('gone', 'small')]
                 for x in gone: self.file_gone(x[0], x[1], R or [])               # 整顆硬碟不見 → SysErr（這一段先停，資料不動）
                 E_ = []
                 if ok:
@@ -1050,9 +1097,10 @@ class Worker:
                         c.execute('DELETE FROM frames WHERE file_id=?', (fid,))
                         c.execute('INSERT INTO frames(file_id, ts, emb) VALUES(?,0,?)', (fid, np.asarray(e, dtype=np.float16).tobytes()))
                         c.execute('INSERT OR REPLACE INTO thumbs(file_id, jpg) VALUES(?,?)', (fid, tb))
-                        c.execute("UPDATE files SET state=1, nf=1, err='', t=? WHERE id=?", (now, fid))
+                        c.execute("UPDATE files SET state=CASE WHEN state=3 THEN 3 ELSE 1 END, nf=1, err='', t=? WHERE id=?", (now, fid))
+                    for fid in small: c.execute('UPDATE files SET state=4, tries=0, err=?, t=? WHERE id=? AND state=0', ('太小的圖（你設定不看）', now, fid))
                     for fid, fp, _, _, er in bad:
-                        c.execute("UPDATE files SET state=-1, tries=tries+1, err=?, t=? WHERE id=?", (er, now, fid))
+                        c.execute("UPDATE files SET state=CASE WHEN state=3 THEN 3 ELSE -1 END, tries=tries+1, err=?, t=? WHERE id=?", (er, now, fid))
                 self.db.tx(wr)
                 st['done'] += len(ok); st['bad'] += len(bad); st['cur'] = L[-1][1]; st['left'] = max(0, st['left'] - len(L))
                 rt.add(len(ok), len(ok)); self.beat('照片')

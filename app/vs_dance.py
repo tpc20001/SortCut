@@ -1250,6 +1250,10 @@ def finish(E, p, R, J=None):
         try: rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
         except Exception: pass
     release(p); jr_write(E, p, R)
+    try:                                                                         # V0.9.13 搬回去再看的：記有幾支其實是好的
+        bk = E.cfg.get('dance_back') or {}
+        if p in (bk.get('wait') or []): g_ = 'bad' if R.get('_bad') or R.get('_err') else 'ok'; bk = dict(bk, wait=[x for x in bk['wait'] if x != p]); bk[g_] = int(bk.get(g_) or 0) + 1; E.cfg.set('dance_back', bk)
+    except Exception: pass
     FT.append(time.time()); del FT[:-3000]
     try: FZ.append((time.time(), os.path.getsize(p))); del FZ[:-3000]           # V0.8.47 每小時看完幾 GB（完成時間改用 GB 算）
     except OSError: pass                                      # V0.7.86 每小時看完幾支（全部電腦一起算）
@@ -1762,12 +1766,18 @@ def bad_back(E):
             if not os.path.isfile(t) or os.path.exists(p): miss += 1; continue
             os.makedirs(os.path.dirname(p), exist_ok=True); os.replace(t, p); rp = _res_path(E, p)
             if rp and rp.exists() and json.loads(rp.read_text(encoding='utf-8')).get('_bad'): rp.unlink()
-            n += 1
+            n += 1; BK_ = S.setdefault('bkadd', []); BK_.append(p)
         except Exception: miss += 1
+    if S.get('bkadd'): o_ = E.cfg.get('dance_back') or {}; E.cfg.set('dance_back', {'t': time.time(), 'wait': (list(o_.get('wait') or []) + S.pop('bkadd'))[-3000:], 'ok': int(o_.get('ok') or 0), 'bad': int(o_.get('bad') or 0)})
     if n:
         try: os.replace(L, L.with_name(f"_待查清單_{time.strftime('%Y%m%d-%H%M%S')}.txt"))
         except OSError: pass
     S.pop('pxfail', None); S.pop('badn', None); return {'ok': True, 'n': n, 'message': f'{n} 支搬回去了，會再看一次' if n else '沒有可以搬回去的'}
+
+
+def back_brief(E):
+    b = E.cfg.get('dance_back') or {}; ok, bad, w = int(b.get('ok') or 0), int(b.get('bad') or 0), len(b.get('wait') or [])
+    return f'搬回去再看的：{ok} 支其實是好的、{bad} 支真的壞' + (f'、還有 {w} 支等著看' if w else '') if ok or bad or w else ''
 
 
 def bad_count(E):
@@ -2470,7 +2480,7 @@ def dash(E):
             'rest': {'n': len(rest), 'gb': gb(rz), 'eta': int(rz / pbps) if pbps > 0 and px_on else 0},
             'conv': {'n': len(conv), 'pct': round(sum(J_[p].get('pct', 0) for p in conv) / len(conv)) if conv else 0, 'mbps': round(pbps / 1e6, 2), 'per_h': round(pph, 1), 'free': PXS.get('free'), 'msg': PXS.get('msg') or ''},
             'ready': {'n': len(ready), 'gb': gb(sum(pxz(p) for p in ready)), 'src_gb': gb(sum(Z[p] for p in ready))},
-            'given': {'n': len(given)}, 'sq': sq_min(), 'pxgb': px_gb(E), 'badn': bad_count(E), 'use': _use(E),
+            'given': {'n': len(given)}, 'sq': sq_min(), 'pxgb': px_gb(E), 'badn': bad_count(E), 'back': back_brief(E), 'use': _use(E),
             'helpers': H,
             'local': {'n': len(loc), 'x': (ls or {}).get('x'), 'mb': (ls or {}).get('mb'), 'on': _cfg(E).get('local', True) is not False},
             'ai': {'x': round(xs, 2), 'mbps': round(ai_bps / 1e6, 2), 'left_h': round(lsec / 3600, 1), 'est': est, 'eta': int(lsec / xs) if xs > 0 else 0}}
@@ -2707,6 +2717,27 @@ def set_level(E, who, g):
     if g: L[who] = g
     else: L.pop(who, None)
     c['lv'] = L; E.cfg.set('dance', c); return {'ok': True}
+
+
+def feedback(E, p, k, t=None):
+    """V0.9.13 🚩 使用者說「這段不是跳舞」（t＝精華裡第幾秒）或「有漏掉的」：記在這支的結果和 Data/dance/回報.jsonl，之後調準度用；不會動到影片."""
+    if k not in ('extra', 'miss') or not file_ok(E, p): return {'ok': False, 'message': '找不到這支'}
+    r = {'t': round(time.time()), 'k': k, 'f': os.path.basename(p)}
+    def f(R):
+        if k == 'extra':
+            x = float(t or 0); a = 0.0
+            for s in R.get('_segs') or []:
+                if a <= x < a + (s[1] - s[0]) + 0.01: r['seg'] = [s[0], s[1]]; break
+                a += s[1] - s[0]
+        R.setdefault('_fb', []).append({x: r[x] for x in ('t', 'k', 'seg') if x in r}); del R['_fb'][:-20]
+    if not _edit_res(E, p, f): return {'ok': False, 'message': '這支沒有結果'}
+    try:
+        with open(jdir(E) / '回報.jsonl', 'a', encoding='utf-8') as o: o.write(json.dumps(r, ensure_ascii=False) + '\n')
+    except Exception: pass
+    return {'ok': True, 'message': '記下來了，之後調整 AI 會用到' + (f"（{_mmss(r['seg'][0])}～{_mmss(r['seg'][1])} 不是跳舞）" if r.get('seg') else '')}
+
+
+def _mmss(s): s = int(s); return f'{s // 60}:{s % 60:02d}'
 
 
 def mark(E, p, like=None, fav=None):

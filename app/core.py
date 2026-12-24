@@ -909,7 +909,7 @@ def _keep(adopt, k, make):
     return v if v is not None else make()
 
 
-EXT_MOVED = {'fn': None}                                                     # V0.5.38 SortCut 搬了檔（待刪、歸檔）→ 通知整理（FileCompare）
+EXT_MOVED = sys.__dict__.setdefault('_vs_extm', {'fn': None})                                                     # V0.5.38 SortCut 搬了檔（待刪、歸檔）→ 通知整理（FileCompare）
 
 
 class Engine:

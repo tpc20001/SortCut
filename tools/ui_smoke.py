@@ -356,6 +356,7 @@ def main():
         print((root / 'LOG' / 'update_log.txt').read_text(encoding='utf-8')[-3500:], flush=True); A.ENG = H['A'].ENG; w = H['w']
     def mem():                                                                  # V0.9.12 記憶體比上一版多 20% 就不發（基準在 tools/mem_base.json；確定是合理的才改基準）
         import vs_brain2, json; mb = vs_brain2.main_mb(); f = Path(__file__).with_name('mem_base.json'); b = json.loads(f.read_text())['mb'] if f.exists() else 0; print(f'  🧮 主程式 {mb} MB（基準 {b} MB）', flush=True)
+        if os.name == 'nt' and not mb: raise RuntimeError('量不到主程式的記憶體')
         if b and mb > b * 1.2: raise RuntimeError(f'記憶體 {mb} MB，比基準 {b} MB 多 20% 以上')
     step('記憶體', mem)
     step('⚡ 熱更新 3 次', hot)
