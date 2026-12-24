@@ -324,6 +324,19 @@ MIGRATE = [('tag', "TEXT DEFAULT ''"), ('bmk', "TEXT DEFAULT ''"), ('still', 'RE
 # th_state: 0 未做 1 做中 2 好了 3 失敗 4 沒有畫面　cv_state: 0 無 1 排隊 2 轉檔中 3 完成 4 失敗 5 取消
 
 
+class bg_io:
+    """V0.9.07 這一段（同一條執行緒）用 Windows 的「背景模式」：CPU、硬碟都讓給別人."""
+    def __enter__(self): self._p(0x10000); return self
+    def __exit__(self, *_a): self._p(0x20000)
+
+    @staticmethod
+    def _p(v):
+        if not IS_WIN: return
+        try:
+            import ctypes; k = ctypes.windll.kernel32; k.GetCurrentThread.restype = ctypes.c_void_p; k.SetThreadPriority(ctypes.c_void_p(k.GetCurrentThread()), v)
+        except Exception: pass
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path); self.path.parent.mkdir(parents=True, exist_ok=True); self.lock = threading.RLock()
@@ -354,6 +367,15 @@ class Store:
             c.execute('PRAGMA busy_timeout=2000'); c.row_factory = sqlite3.Row; self._ui_con = c
         return c
 
+    def _rcon(self):
+        """V0.9.07 每條執行緒自己的唯讀連線（執行緒結束就跟著關）."""
+        L = self.__dict__.setdefault('_rl', threading.local()); c = getattr(L, 'c', None)
+        if c is None: c = L.c = self.ro_open()
+        return c
+
+    def ro_open(self):
+        c = sqlite3.connect(str(self.path), check_same_thread=False, timeout=5); c.execute('PRAGMA query_only=1'); c.row_factory = sqlite3.Row; return c
+
     def _bgw(self, sql, a, many=False):
         """主執行緒的寫入擠不進去：交給背景排隊寫（畫面不等）."""
         def w():
@@ -371,6 +393,11 @@ class Store:
         elif self._ui():
             try: return self.con.execute(sql, a).fetchall()
             finally: self.lock.release()
+        if self.lock.acquire(timeout=0.5 if sql.lstrip()[:6].upper() == 'SELECT' else -1):
+            try: return self.con.execute(sql, a).fetchall()
+            finally: self.lock.release()
+        try: return self._rcon().execute(sql, a).fetchall()                       # V0.9.07 手機、背景的查詢也不排隊：別人佔著很久，就用自己的唯讀連線讀
+        except sqlite3.OperationalError: pass
         with self.lock: return self.con.execute(sql, a).fetchall()
 
     def one(self, sql, a=()):
@@ -379,6 +406,11 @@ class Store:
         elif self._ui():
             try: return self.con.execute(sql, a).fetchone()
             finally: self.lock.release()
+        if self.lock.acquire(timeout=0.5 if sql.lstrip()[:6].upper() == 'SELECT' else -1):
+            try: return self.con.execute(sql, a).fetchone()
+            finally: self.lock.release()
+        try: return self._rcon().execute(sql, a).fetchone()                       # V0.9.07 手機、背景的查詢也不排隊：別人佔著很久，就用自己的唯讀連線讀
+        except sqlite3.OperationalError: pass
         with self.lock: return self.con.execute(sql, a).fetchone()
 
     def _uiw(self, sql, a, many):
@@ -1496,7 +1528,10 @@ class Engine:
             self.log.w(f'資料庫備份（{why}）：跳過，資料庫檢查有問題，保留原本的備份'); return ''
         try:
             dst = sqlite3.connect(str(out))
-            with self.db.lock: self.db.con.backup(dst)
+            with bg_io():                                                       # V0.9.07 用自己的連線抄（以前整段鎖住資料庫，抄完之前手機、畫面都在等）
+                src = self.db.ro_open()
+                try: src.backup(dst)
+                finally: src.close()
             try: dst.execute('PRAGMA journal_mode=DELETE')                     # 備份檔不要是 WAL（不然打開會留下 -wal／-shm）
             except Exception: pass
             dst.close()
@@ -1525,8 +1560,16 @@ class Engine:
 
     def db_check(self):
         """PRAGMA quick_check：True＝正常。結果放在 db_health（畫面會提醒）."""
+        t0 = time.time()
         try:
-            r = self.db.one('PRAGMA quick_check'); ok = (r[0] if r else '') == 'ok'; msg = '' if ok else str(r[0] if r else '?')
+            with bg_io():                                                       # V0.9.07 自己的連線、低優先：以前鎖著資料庫檢查，剛重開（還沒快取）要好幾分鐘，手機和畫面全部卡住
+                c = self.db.ro_open()
+                try: r = c.execute('PRAGMA quick_check').fetchone()
+                finally: c.close()
+            ok = (r[0] if r else '') == 'ok'; msg = '' if ok else str(r[0] if r else '?')
+            if ok: self.cfg.set('db_ok_t', int(time.time())); self.log.w(f'資料庫檢查花了 {time.time() - t0:.0f} 秒（在旁邊做，不擋手機和畫面）')
+        except sqlite3.OperationalError as ex:                                  # 忙、被鎖住：不是壞掉，照上次的結果
+            self.log.w(f'資料庫檢查：這次沒檢查成（{ex}）'); return self.db_health.get('ok') is not False
         except Exception as ex: ok = False; msg = f'{type(ex).__name__}: {ex}'
         was = self.db_health.get('ok'); self.db_health.update(ok=ok, msg=msg, t=time.time())
         if was is None or was != ok: self.log.w('資料庫檢查：' + ('✔ 正常' if ok else f'⚠ 有問題：{msg[:300]}（可以到 設定 → 資料庫備份 →「↩ 從備份還原」）'))
@@ -1622,10 +1665,10 @@ class Engine:
         self.db_health.update(recovered=used or 'new', recover_msg=msg); self.log.w('⚠ ' + msg); return st
 
     def _backup_loop(self):
-        self.db_check()
-        for _ in range(90):
+        for _ in range(90 if os.environ.get('VIDEOSIFT_SELFTEST') else 900):     # V0.9.07 開程式 15 分鐘後才檢查、備份（以前一開就檢查，跟載入搶硬碟）
             if not self.alive(): return
             time.sleep(1)
+        if time.time() - float(self.cfg.get('db_ok_t') or 0) > 20 * 3600: self.db_check()
         while self.alive():
             try:
                 if self.cfg.get('db_backup') is not False:
@@ -6488,6 +6531,14 @@ class Engine:
     def info(self):
         c = self.info_c
         if time.time() - c['t'] < 4: return c['v']                              # V0.6.67 4 秒內重用（分級、轉檔這些有變動時會馬上歸零重算）
+        lk = self.__dict__.setdefault('_info_lk', threading.Lock())             # V0.9.07 有人正在算就用上次的（以前每秒多一條執行緒排隊，資料庫一慢就堆幾百條）
+        if not lk.acquire(blocking=not c['v']): return c['v']
+        try:
+            if time.time() - c['t'] < 4: return c['v']
+            return self._info_calc(c)
+        finally: lk.release()
+
+    def _info_calc(self, c):
         q = lambda s, a=(): (self.db.one(s, a) or [0])[0] or 0
         lt = time.localtime(); day0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
         try:                                                                    # V0.6.62 15 次全表掃描 → 1 次（大影片庫手機每 3 秒問一次，省很多）

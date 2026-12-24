@@ -77,7 +77,7 @@ def step(name, fn):
 
 def main():
     import faulthandler
-    faulthandler.dump_traceback_later(300, exit=True)                           # 卡住 5 分鐘：印出卡在哪一行再結束（看 LOG 就知道）
+    faulthandler.dump_traceback_later(420, exit=True)                           # 卡住 7 分鐘：印出卡在哪一行再結束（看 LOG 就知道）
     if os.name == 'nt' and not os.environ.get('QT_QPA_FONTDIR'): os.environ['QT_QPA_FONTDIR'] = os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'Fonts')   # 截圖要有中文字
     from PySide6.QtWidgets import QApplication
     no_modal()
@@ -301,6 +301,26 @@ def main():
         print(f'  💤 閒著 10 秒 CPU {time.process_time() - c0:.2f} 秒', flush=True)
         so = io.StringIO(); pstats.Stats(pr, stream=so).sort_stats('tottime').print_stats(12); print(so.getvalue()[-3500:], flush=True)
     step('閒著的 CPU', idle)
+    def pfl():                                                                  # V0.9.07 效能浮窗：九格
+        f = A.PerfFloat(); f.show(); pump(9.0); print('  📟 浮窗', f.height(), f.who, flush=True); shot(f, 'perf_float')
+        if not f.who: raise RuntimeError('效能浮窗沒有「誰在用」')
+        f.tm.stop(); f.close()
+    step('效能浮窗', pfl)
+    def hot():                                                                  # V0.9.07 真的熱更新 3 次：不能當掉、舊的要收掉
+        import zipfile, json, faulthandler as fh; fh.dump_traceback_later(400, exit=True)
+        H = {'w': w, 'A': A}
+        for n in range(3):
+            M = H['A']; z = M.upd_cloud_dir() / f'SC_V9.9.{n:02d}.zip'
+            with zipfile.ZipFile(z, 'w') as zf:
+                for p in (KIT / 'app').iterdir():
+                    if p.is_file(): zf.writestr('app/' + p.name, p.read_bytes())
+                zf.writestr('manifest.json', json.dumps({'version': f'9.9.{n:02d}', 'requires_launcher': 1}))
+            t = time.time(); pk = M.load_pkg(z); t1 = time.time(); r = M.hot_update(H['w'], pk); print(f'  ⚡ 熱更新 {n + 1}：{r}　檢查 {t1 - t:.1f} 秒、換 {time.time() - t1:.1f} 秒', flush=True)
+            if not r: raise RuntimeError('熱更新沒成功：' + (root / 'LOG' / 'update_log.txt').read_text(encoding='utf-8')[-1500:])
+            if list((root / 'UPDATE').glob('*.zip')): raise RuntimeError('更新包留在 UPDATE 最外層：下次開機外殼會跳視窗')
+            H['w'] = qa._vs_main; H['A'] = sys.modules[type(H['w']).__module__]; pump(6.0)
+        A.ENG = H['A'].ENG
+    step('⚡ 熱更新 3 次', hot)
     pump(3.0)
     try:
         w.quitting = True; w.close(); pump(0.5); A.ENG.shutdown() if hasattr(A.ENG, 'shutdown') else None

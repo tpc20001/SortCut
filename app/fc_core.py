@@ -288,6 +288,15 @@ class Store:
             c.execute('PRAGMA busy_timeout=2000'); c.row_factory = sqlite3.Row; self._ui_con = c
         return c
 
+    def _rcon(self):
+        """V0.9.07 每條執行緒自己的唯讀連線（執行緒結束就跟著關）."""
+        L = self.__dict__.setdefault('_rl', threading.local()); c = getattr(L, 'c', None)
+        if c is None: c = L.c = self.ro_open()
+        return c
+
+    def ro_open(self):
+        c = sqlite3.connect(str(self.path), check_same_thread=False, timeout=5); c.execute('PRAGMA query_only=1'); c.row_factory = sqlite3.Row; return c
+
     def _bgw(self, sql, a, many=False):
         """主執行緒的寫入擠不進去：交給背景排隊寫（畫面不等）."""
         def w():
@@ -305,6 +314,11 @@ class Store:
         elif self._ui():
             try: return self.con.execute(sql, a).fetchall()
             finally: self.lock.release()
+        if self.lock.acquire(timeout=0.5 if sql.lstrip()[:6].upper() == 'SELECT' else -1):
+            try: return self.con.execute(sql, a).fetchall()
+            finally: self.lock.release()
+        try: return self._rcon().execute(sql, a).fetchall()                       # V0.9.07 手機、背景的查詢也不排隊：別人佔著很久，就用自己的唯讀連線讀
+        except sqlite3.OperationalError: pass
         with self.lock: return self.con.execute(sql, a).fetchall()
 
     def one(self, sql, a=()):
@@ -313,6 +327,11 @@ class Store:
         elif self._ui():
             try: return self.con.execute(sql, a).fetchone()
             finally: self.lock.release()
+        if self.lock.acquire(timeout=0.5 if sql.lstrip()[:6].upper() == 'SELECT' else -1):
+            try: return self.con.execute(sql, a).fetchone()
+            finally: self.lock.release()
+        try: return self._rcon().execute(sql, a).fetchone()                       # V0.9.07 手機、背景的查詢也不排隊：別人佔著很久，就用自己的唯讀連線讀
+        except sqlite3.OperationalError: pass
         with self.lock: return self.con.execute(sql, a).fetchone()
 
     def _uiw(self, sql, a, many):
@@ -353,10 +372,9 @@ class Store:
                 raise
 
     def backup_to(self, dst):
-        with self.lock:
-            b = sqlite3.connect(str(dst))
-            try: self.con.backup(b)
-            finally: b.close()
+        b = sqlite3.connect(str(dst)); s = self.ro_open()                      # V0.9.07 用自己的連線抄，不鎖住整理的資料庫
+        try: s.backup(b)
+        finally: b.close(); s.close()
 
     def close(self):
         with self.lock:
@@ -771,7 +789,7 @@ class Engine:
 
     # ================================================================ 資料庫每日備份
     def _backup_loop(self):
-        for _ in range(60):
+        for _ in range(60 if os.environ.get('VIDEOSIFT_SELFTEST') else 1200):    # V0.9.07 剛開程式先不備份
             if not self.alive(): return
             time.sleep(1)
         while self.alive():

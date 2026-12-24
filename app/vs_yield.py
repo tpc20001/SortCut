@@ -16,6 +16,7 @@ TikLive 還沒更新（沒有 tiklive.json）也照樣有用：用程式名稱�
 分 3D／Compute／VideoEncode／VideoDecode）；硬碟忙碌＝PDH LogicalDisk；NVENC 條數＝nvidia-smi。
 沒有 Qt。演算法（Gov）是純函式，Linux 也能測。
 """
+import ctypes
 import json
 import math
 import os
@@ -139,6 +140,24 @@ class Gov:
 
 
 # ---------------------------------------------------------------- Windows 量測（ctypes，不用另外裝）
+def _mk_item(num):
+    class VAL(ctypes.Structure): _fields_ = [('CStatus', ctypes.c_ulong), ('v', num)]
+
+    class ITEM(ctypes.Structure): _fields_ = [('name', ctypes.c_wchar_p), ('v', VAL)]
+    return ITEM
+
+
+_ITEM = {False: _mk_item(ctypes.c_double), True: _mk_item(ctypes.c_longlong)}
+
+
+class _PE(ctypes.Structure):
+    _fields_ = [('dwSize', ctypes.c_ulong), ('cntUsage', ctypes.c_ulong), ('th32ProcessID', ctypes.c_ulong), ('th32DefaultHeapID', ctypes.c_void_p), ('th32ModuleID', ctypes.c_ulong),
+                ('cntThreads', ctypes.c_ulong), ('th32ParentProcessID', ctypes.c_ulong), ('pcPriClassBase', ctypes.c_long), ('dwFlags', ctypes.c_ulong), ('szExeFile', ctypes.c_wchar * 260)]
+
+
+class _CR(ctypes.Structure): _fields_ = [('ControlFlags', ctypes.c_ulong), ('CpuRate', ctypes.c_ulong)]
+
+
 class _Win:
     def __init__(self):
         import ctypes
@@ -170,11 +189,7 @@ class _Win:
         except Exception: self.pdh = None
 
     def _arr(self, counter, large=False):
-        c = self.c
-
-        class VAL(c.Structure): _fields_ = [('CStatus', c.c_ulong), ('v', c.c_longlong if large else c.c_double)]
-
-        class ITEM(c.Structure): _fields_ = [('name', c.c_wchar_p), ('v', VAL)]
+        c = self.c; ITEM = _ITEM[large]                                         # V0.9.07 只定義一次：以前每 2 秒定義好幾個新的，c.POINTER() 會永遠記住 → 開越久記憶體越大
         size = c.c_ulong(0); cnt = c.c_ulong(0); FMT = (0x00000400 if large else 0x00000200) | 0x00008000
         self.pdh.PdhGetFormattedCounterArrayW(counter, FMT, c.byref(size), c.byref(cnt), None)
         if not size.value: return []
@@ -185,11 +200,7 @@ class _Win:
 
     def procs(self):
         """[(pid, ppid, exe 小寫)]."""
-        c = self.c; w = self.w
-
-        class PE(c.Structure):
-            _fields_ = [('dwSize', w.DWORD), ('cntUsage', w.DWORD), ('th32ProcessID', w.DWORD), ('th32DefaultHeapID', c.c_void_p), ('th32ModuleID', w.DWORD),
-                        ('cntThreads', w.DWORD), ('th32ParentProcessID', w.DWORD), ('pcPriClassBase', c.c_long), ('dwFlags', w.DWORD), ('szExeFile', c.c_wchar * 260)]
+        c = self.c; PE = _PE
         self.k.CreateToolhelp32Snapshot.restype = c.c_void_p
         h = self.k.CreateToolhelp32Snapshot(2, 0); out = []
         if not h or h == c.c_void_p(-1).value: return out
@@ -271,9 +282,7 @@ class _Win:
         return {n.upper(): max(0.0, min(100.0, 100.0 - float(v))) for n, v in self._arr(self.cd) if re.fullmatch(r'[A-Za-z]:', n or '')}
 
     def _cr(self, job, pct):
-        c = self.c; w = self.w
-
-        class CR(c.Structure): _fields_ = [('ControlFlags', w.DWORD), ('CpuRate', w.DWORD)]
+        c = self.c; CR = _CR
         x = CR(); x.ControlFlags = 0; x.CpuRate = 0
         if pct is not None: x.ControlFlags = 0x1 | 0x4; x.CpuRate = int(max(1, min(100, float(pct))) * 100)   # ENABLE | HARD_CAP；CpuRate 以 1/100 % 計
         if not self.k.SetInformationJobObject(c.c_void_p(job), 15, c.byref(x), c.sizeof(x)): raise OSError(f'SetInformationJobObject 失敗 {self.k.GetLastError()}')

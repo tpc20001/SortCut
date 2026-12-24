@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.06'
+APP_VERSION = '0.9.07'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -7723,26 +7723,68 @@ def upd_log(msg):
     except Exception: pass
 
 
+def upd_cloud_dir():
+    """V0.9.07 下載的更新包放 UPDATE\\cloud：外殼（EXE）開機只看 UPDATE 最外層，放那裡的話，熱更新中途程式斷掉、重開時會跳一個「已更新至…」等人按確定才載入."""
+    d = ROOT / 'UPDATE' / 'cloud'; d.mkdir(parents=True, exist_ok=True); return d
+
+
+def upd_tidy():
+    """V0.9.07 UPDATE 最外層已經裝過（不比現在新）的更新包收進 applied：不然下次開機外殼又套一次、又跳視窗；舊的甚至會蓋回舊版."""
+    d = ROOT / 'UPDATE'
+    for q, keep in ((d, 0), (d / 'cloud', 0), (d / 'applied', 5)):
+        try: Z = sorted(q.glob('SC_V*.zip'), key=lambda z: vkey(z.stem))
+        except Exception: continue
+        for z in Z:
+            try:
+                if q.name == 'applied': continue
+                if vkey(z.stem) <= vkey(APP_VERSION): (d / 'applied').mkdir(exist_ok=True); os.replace(str(z), str(d / 'applied' / z.name)); upd_log(f'已經裝過的更新包收起來：{z.name}')
+            except Exception: pass
+
+
+def hot_step(msg=None):
+    """V0.9.07 熱更新做到哪一步（中途整個程式不見，下次開起來才知道斷在哪）。None＝做完了."""
+    f = ROOT / 'Data' / 'hot_step.json'
+    try:
+        QApplication.instance()._vs_hb = time.time()                            # 有在往前走就不算卡死
+        if msg is None: f.unlink(missing_ok=True)
+        else: f.write_text(json.dumps({'s': msg, 't': time.time(), 'v': APP_VERSION}, ensure_ascii=False), encoding='utf-8')
+    except Exception: pass
+
+
+def hot_step_last():
+    f = ROOT / 'Data' / 'hot_step.json'
+    try: d = json.loads(f.read_text(encoding='utf-8')); f.unlink(); return d
+    except Exception: return None
+
+
 def hot_update(win, pkg):
     """熱更新：寫入新程式 → 用全新的模組建新引擎、新視窗 → 交接 → 收掉舊視窗。背景工作不停、程式不關。
     任何一步失敗：檔案還原、模組還原，舊視窗照常用（更新包放進 UPDATE，下次開程式時再試）。回傳 True／False."""
     code = HERE; ver = pkg['version']; t0 = time.time()
     upd_log(f'熱更新開始：V{APP_VERSION} → V{ver}（{Path(pkg["path"]).name}）')
     backup = ROOT / 'app_backup' / f'{time.strftime("%Y%m%d_%H%M%S")}_before_hot_V{ver}'
+    guard = ROOT / 'UPDATE' / f'SC_V{ver}.zip'; own_ = guard.exists()             # 只有「正在寫檔」這一兩秒放一份在 UPDATE 最外層：寫到一半斷電，外殼開機會補裝完整
     try:
+        hot_step('備份舊程式')
         shutil.copytree(code, backup, ignore=shutil.ignore_patterns('__pycache__'))
+        if not own_: guard.parent.mkdir(exist_ok=True); shutil.copy2(pkg['path'], guard)
+        hot_step('寫入新程式')
         for n, data in pkg['files'].items():
             dst = code / n; tmp = dst.with_name(dst.name + '.new'); tmp.write_bytes(data); os.replace(str(tmp), str(dst))
         shutil.rmtree(code / '__pycache__', ignore_errors=True)
         t1 = time.time(); npyc = _write_pyc(code, pkg.get('codes')); upd_log(f'熱更新：寫好檔案 {t1 - t0:.1f} 秒、預先編好 {npyc} 個 .pyc {time.time() - t1:.1f} 秒')
+        if not own_: guard.unlink(missing_ok=True)
     except Exception as ex:
-        _restore_files(backup); upd_log(f'熱更新失敗（寫檔）：{ex}\n{traceback.format_exc()}')
+        _restore_files(backup); upd_log(f'熱更新失敗（寫檔）：{ex}\n{traceback.format_exc()}'); hot_step()
+        try: own_ or guard.unlink(missing_ok=True)
+        except Exception: pass
         try: win.msg(f'⚠ 更新失敗：寫入新程式失敗，已還原，程式照常使用（{ex}）', 20000)   # V0.6.16 不跳視窗
         except Exception: pass
         return False
     mods = sorted({p.stem for p in code.glob('*.py')} - {'app'}); saved = {m: sys.modules.get(m) for m in mods}
     new_eng = None
     try:
+        hot_step('載入新程式')
         for m in mods: sys.modules.pop(m, None)
         importlib.invalidate_caches()
         name = f'vs_app_hot_{int(time.time() * 1000)}'
@@ -7750,7 +7792,7 @@ def hot_update(win, pkg):
         spec.loader.exec_module(mod)
         if not hasattr(mod, 'hot_start'): raise RuntimeError('這個版本不支援熱更新')
         state = win.export_state(); state.update(hot_from=APP_VERSION, hot_to=ver, hot_notes=pkg.get('notes') or [])
-        new_win, new_eng = mod.hot_start(ENG, state)
+        hot_step('建新畫面'); new_win, new_eng = mod.hot_start(ENG, state)
     except Exception as ex:
         err = traceback.format_exc()
         if new_eng is not None:
@@ -7762,27 +7804,27 @@ def hot_update(win, pkg):
         try: sys.modules.pop(name, None)
         except Exception: pass
         _restore_files(backup)
-        try:
-            d = ROOT / 'UPDATE'; d.mkdir(exist_ok=True)
-            if Path(pkg['path']).parent.resolve() != d.resolve(): shutil.copy2(pkg['path'], d / Path(pkg['path']).name)
-        except Exception: pass
-        upd_log(f'熱更新失敗（新版載入）：{ex}\n{err}')
-        QMessageBox.warning(win, '無法熱更新', f'新版沒辦法在執行中載入，已經還原成 V{APP_VERSION}，背景工作沒有受影響。\n\n'
-                            f'更新包放在 UPDATE 資料夾，下次打開程式時會自動套用（失敗會自動退回）。\n\n{ex}'); return False
+        upd_log(f'熱更新失敗（新版載入）：{ex}\n{err}'); hot_step(); win._hot_fail = ver    # V0.9.07 這版不再自動試（等下一版）；也不放進 UPDATE，下次開機才不會跳視窗
+        timed_box(win, '這次沒有更新成功', f'V{ver} 沒辦法在執行中載入，已經還原成 V{APP_VERSION}，背景工作沒有受影響。\n\n等下一版再自動更新；想現在換，到「版本與更新」按「改用重開程式套用」。\n\n{ex}', 30); return False
+    hot_step('舊畫面交接')
     try: win.handoff()                                                          # 舊視窗：計時器停、托盤收起來；引擎不動
     except Exception: upd_log('舊視窗交接時有錯誤（不影響新版）：\n' + traceback.format_exc())
+    hot_step('新引擎開始')
     try: new_eng.start()                                                        # 新引擎開始接新工作，舊引擎退休（手上的做完）
     except Exception: upd_log('新引擎啟動時有錯誤：\n' + traceback.format_exc())
+    hot_step('顯示新畫面')
     try: new_win.show_after_hot(state)
     except Exception: upd_log('新視窗顯示時有錯誤：\n' + traceback.format_exc()); new_win.show()
     app = QApplication.instance(); app._vs_main = new_win; app._vs_eng = new_eng
     try:
         p = Path(pkg['path']); d = ROOT / 'UPDATE'
-        if p.parent.resolve() == d.resolve(): (d / 'applied').mkdir(exist_ok=True); os.replace(str(p), str(d / 'applied' / p.name))
+        if p.parent.resolve() in (d.resolve(), (d / 'cloud').resolve()): (d / 'applied').mkdir(exist_ok=True); os.replace(str(p), str(d / 'applied' / p.name))
     except Exception: pass
     upd_log(f'熱更新完成：V{APP_VERSION} → V{ver}，{time.time() - t0:.1f} 秒（備份 {backup.name}）')
+    hot_step('收掉舊畫面')
     try: win.close(); win.deleteLater()
     except Exception: pass
+    QTimer.singleShot(60000, hot_step)                                          # 撐過 1 分鐘才算成功
     return True
 
 
@@ -7852,7 +7894,7 @@ class UpdPage(QWidget):
         except Exception as ex:
             self.info.setText(f'<b>{Path(p).name}</b><br><span style="color:#ff6577">不能用這個更新包：{ex}</span>'); upd_log(f'更新包不能用：{p}：{ex}'); return False
         self.pkg = pkg; d = vkey(pkg['version']); c = vkey(APP_VERSION)
-        way = '升級' if d > c else ('相同版本（重新套用）' if d == c else '⚠ 降版（退回舊版）')
+        self.win._hot_fail = ''; way = '升級' if d > c else ('相同版本（重新套用）' if d == c else '⚠ 降版（退回舊版）')
         h = f'<b>{Path(p).name}</b>　V{APP_VERSION} → <b>V{pkg["version"]}</b>（{way}）'
         if pkg['notes']: h += '<br>' + '<br>'.join('• ' + str(x) for x in pkg['notes'])
         h += ('<br><span style="color:#45d483">可以熱更新：程式不用關。</span>' if pkg['hot_ok'] else
@@ -8020,10 +8062,26 @@ class JobsPopup(QFrame):
 class PerfFloat(QWidget):
     def __init__(self):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint); self.setAttribute(Qt.WA_TranslucentBackground); self.resize(250, 150); self.drag = None
+        self.who = None; self._wb = False; self._wn = 0
         self.tm = QTimer(self); self.tm.timeout.connect(self._tick); self.tm.start(1000)
 
+    WHO_N = {'b2': '🧠 AI 大腦', 'dance': '💃 跳舞', 'px': '🔵 480p', 'conv': '🔁 轉檔', 'smooth': '✨ 順滑版', 'thumb': '🖼 預覽圖', 'main': '🖥 主程式', 'tk': '🟣 TikLive', 'other': '⬜ 其他'}
+
+    def _who(self):
+        """V0.9.07 📟 誰在用 CPU／GPU：九格縮小放在最下面（浮窗開著才量；在背景問，畫面不等）."""
+        self._wn += 1
+        if self._wb or self._wn % 2 or not self.isVisible(): return
+        self._wb = True
+        def job():
+            import vs_who; v = vs_who.view(ENG)
+            return [(c['k'], c['cpu'], max(c['gpu'], c['enc'], c['dec'])) for c in v['cards']] if v['ready'] else None
+        def ok(r):
+            self._wb = False
+            if r: self.who = r
+        bg(job, ok, lambda _e: setattr(self, '_wb', False))
+
     def _tick(self):
-        h = 8 + 20 * (6 if ENG.perf.gpu else 2) + (22 if ENG.perf.gpu else 2)
+        self._who(); h = 8 + 20 * (6 if ENG.perf.gpu else 2) + (22 if ENG.perf.gpu else 2) + (122 if self.who else 0)
         if self.height() != h: self.setFixedHeight(h)
         self.update()
 
@@ -8045,7 +8103,16 @@ class PerfFloat(QWidget):
                     if pts[i] is None or pts[i - 1] is None: continue
                     p.drawLine(int(x0 + (i - 1) * w / 60), int(y + 14 - pts[i - 1] / 100 * 13), int(x0 + i * w / 60), int(y + 14 - pts[i] / 100 * 13))
             p.setPen(QColor('#ffffff')); p.drawText(QRect(52, y, 120, 16), Qt.AlignCenter, '—' if val is None else f'{val:.0f}%'); y += 20
-        if g: p.setPen(QColor('#8a96a8')); p.drawText(QRect(10, y, 230, 16), Qt.AlignLeft, f"{g.get('name', '')[:22]} {g.get('temp', 0):.0f}°C")
+        if g: p.setPen(QColor('#8a96a8')); p.drawText(QRect(10, y, 230, 16), Qt.AlignLeft, f"{g.get('name', '')[:22]} {g.get('temp', 0):.0f}°C"); y += 20
+        if self.who:
+            f2 = QFont(); f2.setPixelSize(10); p.setFont(f2)
+            for i, (k, cu, gu) in enumerate(self.who[:9]):
+                r = QRect(8 + (i % 3) * 79, y + 2 + (i // 3) * 39, 76, 36); p.setBrush(QColor('#151c26')); p.setPen(QColor('#45d483' if cu >= 1 or gu >= 1 else '#2f3a4a')); p.drawRoundedRect(r, 5, 5)
+                p.setPen(QColor('#cfd6e0')); p.drawText(QRect(r.x() + 4, r.y() + 1, 70, 13), Qt.AlignLeft | Qt.AlignVCenter, self.WHO_N.get(k, k))
+                for j, (nm, v, col) in enumerate((('C', cu, '#338ced'), ('G', gu, '#e76624'))):
+                    yy = r.y() + 14 + j * 10; bx = QRect(r.x() + 14, yy + 3, 32, 4); p.setPen(QColor('#8a96a8')); p.drawText(QRect(r.x() + 4, yy, 10, 10), Qt.AlignLeft | Qt.AlignVCenter, nm)
+                    p.setPen(Qt.NoPen); p.setBrush(QColor('#263040')); p.drawRect(bx); p.setBrush(QColor(col)); p.drawRect(QRect(bx.x(), bx.y(), int(32 * min(100, max(0, v)) / 100), 4))
+                    p.setPen(QColor('#ffffff')); p.drawText(QRect(r.x() + 46, yy, 28, 10), Qt.AlignRight | Qt.AlignVCenter, f'{v:.0f}%')
         p.end()
 
     def mousePressEvent(self, e):
@@ -8782,6 +8849,7 @@ class Main(QMainWindow):
         self.zoom_l.setText(f"{THEME_MODE['zoom']}%")
         self.pf = None
         if getattr(ENG, 'remap_msg', ''): QTimer.singleShot(2500, lambda: self.msg('💽 ' + ENG.remap_msg, 30000))
+        QTimer.singleShot(20000, upd_tidy)
         QTimer.singleShot(3000, arm_watchdog)                                   # V0.1.75 閃退自動重開（熱更新上來的、舊版沒開的也會開；已經開了就跳過）
         if ENG.cfg.get('perf_float'): self.b_perf.setChecked(True)
         self.tray = None
@@ -8958,6 +9026,7 @@ class Main(QMainWindow):
             if not r['newer']:
                 if manual: QMessageBox.information(self, '☁ 檢查更新', f'已經是最新版（V{APP_VERSION}）')
                 return
+            if not manual and getattr(self, '_hot_fail', '') == v: return      # V0.9.07 這版剛剛換不成功：不要每 3 分鐘再試一次
             if not manual and ENG.cfg.get('cloud_auto') is True and not I.get('shell_only'):    # V0.6.29 有新版自動熱更新（使用者 5 分鐘沒碰電腦才換，不打斷你）
                 try:
                     import app_handshake as HS_; idle_ = HS_.idle_seconds()
@@ -8984,7 +9053,7 @@ class Main(QMainWindow):
         st = {'g': 0, 't': 0}
 
         def job():
-            z = CU.download(I['zip'], ROOT / 'UPDATE' / Path(I['zip']).name.split('?')[0], I.get('zip_sha256', ''), cb=lambda g, t: st.update(g=g, t=t))
+            z = CU.download(I['zip'], upd_cloud_dir() / Path(I['zip']).name.split('?')[0], I.get('zip_sha256', ''), cb=lambda g, t: st.update(g=g, t=t))
             return str(z), ''                                                   # V0.6.16 使用者不要換外殼：永遠只下載程式包、熱更新
 
         def prog():
@@ -10099,7 +10168,7 @@ class Main(QMainWindow):
         self.quitting = True; mark_clean_exit()
         exe = sys.executable; rest = [a for a in sys.argv[1:] if a != '--restart' and not a.startswith('--oldpid=')] + ['--restart', f'--oldpid={os.getpid()}']
         args = rest if getattr(sys, 'frozen', False) else [str(HERE / 'app.py')] + rest
-        try: subprocess.Popen([exe] + args, cwd=str(ROOT), creationflags=0x00000008 if core.IS_WIN else 0)
+        try: subprocess.Popen([exe] + args, cwd=str(ROOT), creationflags=0x00000008 if core.IS_WIN else 0); close_box_run()
         except Exception as ex: QMessageBox.warning(self, '重新開啟', f'沒辦法自己重開，請手動打開程式：{ex}')
         self.close()
 
@@ -10265,6 +10334,45 @@ def hot_start(old_eng, state):
 
 
 # ============================================================ V0.1.75 閃退自動重開
+CLOSEBOX_PS1 = r'''param([string]$pname, [int]$secs = 120, [string]$log = '')
+Add-Type @"
+using System; using System.Text; using System.Runtime.InteropServices;
+public class ScBox {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+}
+"@
+$end = (Get-Date).AddSeconds($secs); $seen = @{}
+while ((Get-Date) -lt $end) {
+  $h = [IntPtr]::Zero
+  while ($true) {
+    $h = [ScBox]::FindWindowEx([IntPtr]::Zero, $h, '#32770', 'VideoSift')
+    if ($h -eq [IntPtr]::Zero) { break }
+    $q = [uint32]0; [void][ScBox]::GetWindowThreadProcessId($h, [ref]$q)
+    $n = ''; try { $n = (Get-Process -Id $q -ErrorAction Stop).ProcessName } catch {}
+    if ($n -ne $pname) { continue }
+    if (-not $seen.ContainsKey("$h")) { $seen["$h"] = Get-Date; continue }
+    if (((Get-Date) - $seen["$h"]).TotalSeconds -ge 5) {
+      [void][ScBox]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); $seen["$h"] = Get-Date
+      if ($log) { Add-Content -LiteralPath $log -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] launcher message box closed automatically" -Encoding UTF8 }
+    }
+  }
+  Start-Sleep -Milliseconds 700
+}
+'''
+
+
+def close_box_run(secs=120):
+    """V0.9.07 重開後，外殼（EXE）如果跳「已更新至…」的小視窗，5 秒後自動幫忙按掉，不會停在那裡等人."""
+    if not core.IS_WIN or not getattr(sys, 'frozen', False): return
+    try:
+        p = ENG.data / 'vs_closebox.ps1'; p.write_text(CLOSEBOX_PS1, encoding='utf-8-sig')
+        subprocess.Popen(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', str(p), '-pname', Path(sys.executable).stem, '-secs', str(secs),
+                          '-log', str(ROOT / 'LOG' / 'update_log.txt')], creationflags=0x08000000 | 0x00000200, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception: ENG.log.err('自動按掉小視窗')
+
+
 WATCHDOG_PS1 = r'''param([int]$procid, [string]$flag, [string]$exe, [string]$argline, [string]$cwd, [string]$log, [long]$ft = 0)
 try {
   $p = Get-Process -Id $procid -ErrorAction SilentlyContinue
@@ -10275,6 +10383,8 @@ if (Test-Path -LiteralPath $flag) { Remove-Item -LiteralPath $flag -ErrorAction 
 $t = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 Add-Content -LiteralPath $log -Value "[$t] watchdog: SortCut (PID $procid) did not exit normally -> restarting" -Encoding UTF8
 if ($argline) { Start-Process -FilePath $exe -ArgumentList $argline -WorkingDirectory $cwd } else { Start-Process -FilePath $exe -WorkingDirectory $cwd }
+$cb = Join-Path (Split-Path -Parent $PSCommandPath) 'vs_closebox.ps1'
+if (Test-Path -LiteralPath $cb) { & $cb -pname ([IO.Path]::GetFileNameWithoutExtension($exe)) -secs 120 }
 '''
 
 
@@ -10340,6 +10450,9 @@ def arm_watchdog(win=None):
     app = QApplication.instance()
     if getattr(app, '_vs_wd_armed', False) or SELFTEST: return
     app._vs_wd_armed = True; app.aboutToQuit.connect(mark_clean_exit)
+    hs_ = hot_step_last(); upd_tidy(); hs_m = ''
+    if hs_ and time.time() - hs_.get('t', 0) < 86400:
+        hs_m = f'上次熱更新做到「{hs_.get("s")}」就斷了，已經自己重開。'; upd_log('⚠ ' + hs_m)
     try:
         st = json.loads(run_state_path().read_text(encoding='utf-8')) if run_state_path().exists() else {}
     except Exception: st = {}
@@ -10350,7 +10463,7 @@ def arm_watchdog(win=None):
         if safe:
             try: ENG.bg_all(True); ENG.log.w(f'⚠ 10 分鐘內閃退 {len(crashes)} 次：背景工作先全部暫停（到「⏯ 後台」按繼續）')
             except Exception: ENG.log.err('閃退後暫停背景')
-        QTimer.singleShot(4000, lambda: _wmsg('⚠ 上次程式意外關閉（閃退）' + ('，已經自動重開，' if '--after-crash' in sys.argv else '，') +
+        QTimer.singleShot(4000, lambda: _wmsg('⚠ ' + (hs_m or '上次程式意外關閉（閃退）') + ('，已經自動重開，' if '--after-crash' in sys.argv else '，') +
                                               ('短時間閃退好幾次，背景工作先全部暫停（到「⏯ 後台」按繼續）' if safe else '背景工作、轉檔排隊、初剪會接著做') + '（LOG 有紀錄）', 20000))
     try: run_state_path().write_text(json.dumps({'pid': os.getpid(), 't': time.time(), 'clean': False, 'crashes': crashes, 'ver': APP_VERSION}), encoding='utf-8')
     except Exception: pass
@@ -10359,7 +10472,7 @@ def arm_watchdog(win=None):
         ENG.log.w(f'⚠ 10 分鐘內閃退 {len(crashes)} 次：這次先不開看門狗（避免一直重開），請看 LOG／crash_dump.txt')
         QTimer.singleShot(5000, lambda: _wmsg(f'⚠ 10 分鐘內閃退 {len(crashes)} 次，這次先不自動重開；請把 LOG 資料夾傳給我看', 30000)); return
     try:
-        ps1 = ENG.data / 'vs_watchdog.ps1'; ps1.write_text(WATCHDOG_PS1, encoding='utf-8-sig')
+        ps1 = ENG.data / 'vs_watchdog.ps1'; ps1.write_text(WATCHDOG_PS1, encoding='utf-8-sig'); (ENG.data / 'vs_closebox.ps1').write_text(CLOSEBOX_PS1, encoding='utf-8-sig')
         exe = sys.executable; rest = [a for a in sys.argv[1:] if a not in ('--restart', '--after-crash') and not a.startswith('--oldpid=')] + ['--restart', '--after-crash']
         args = rest if getattr(sys, 'frozen', False) else [str(HERE / 'app.py')] + rest
         flag = ENG.data / f'clean_exit_{os.getpid()}.flag'

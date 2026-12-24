@@ -61,6 +61,7 @@ jobs:
           python -m pip install --disable-pip-version-check -q playwright
           python tools/t_web.py; if ($LASTEXITCODE -ne 0) { Write-Error '手機頁測試沒過'; exit 1 }
           python tools/t_who.py; if ($LASTEXITCODE -ne 0) { Write-Error '誰在用 測試沒過'; exit 1 }
+          python tools/t_box.py; if ($LASTEXITCODE -ne 0) { Write-Error '自動按掉小視窗 測試沒過'; exit 1 }
       - name: 電腦版畫面測試（真的開起來，有錯就不發版）
         timeout-minutes: 8
         env:

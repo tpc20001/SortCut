@@ -1756,14 +1756,15 @@ class WebServer:
         if req.method != 'POST' or not req.body: return jresp({'ok': False, 'message': '沒有收到檔案'})
         nm = re.sub(r'[^\w.\-]', '_', req.q('name') or 'VS_update.zip')
         if not nm.lower().endswith('.zip'): nm += '.zip'
-        d = E.root / 'UPDATE'; d.mkdir(exist_ok=True); p = d / nm; p.write_bytes(req.body)
+        d = E.root / 'UPDATE' / 'cloud'; d.mkdir(parents=True, exist_ok=True); p = d / nm; p.write_bytes(req.body)   # V0.9.07 不放最外層（外殼開機會跳視窗）
         try: pkg = M.load_pkg(p)
         except Exception as ex:
             try: p.unlink()
             except Exception: pass
             return jresp({'ok': False, 'message': f'這個更新包不能用：{ex}'})
         E.log.w(f'📱 手機：上傳更新包 {nm}（V{pkg["version"]}）')
-        if not pkg.get('hot_ok'): return jresp({'ok': True, 'message': f'已放進 UPDATE（V{pkg["version"]}），這版要重開程式才會套用'})
+        if not pkg.get('hot_ok'):
+            os.replace(str(p), str(E.root / 'UPDATE' / nm)); return jresp({'ok': True, 'message': f'已放進 UPDATE（V{pkg["version"]}），這版要重開程式才會套用'})
         def go():
             try:
                 W.upd.pkg = pkg; M.hot_update(W, pkg)
