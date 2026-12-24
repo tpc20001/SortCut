@@ -927,7 +927,8 @@ class Worker:
                 Z_ = lambda s: (s - s.mean()) / (float(s.std()) or 1e-6)
                 S = Z_(S); lo = S.copy(); su = S
                 for v in QV[1:]: z_ = Z_(C.scores(v)); np.minimum(lo, z_, out=lo); su = su + z_
-                S = (0.6 * lo + 0.4 * su / len(QV)).astype(np.float32)
+                jt = np.asarray(Mo().embed_text('和'.join(T)), dtype=np.float32).reshape(-1)        # V0.9.14 再把幾個詞合成一句話看一次：純色、圖案那種「每一樣都沾一點」的不會排到前面
+                S = (0.45 * lo + 0.2 * su / len(QV) + 0.35 * Z_(C.scores(jt))).astype(np.float32)
         kind = str(r.get('kind') or ''); roots = [os.path.normpath(x).rstrip(os.sep) + os.sep for x in (r.get('roots') or []) if x]; t0_ = float(r.get('t0') or 0); t1_ = float(r.get('t1') or 0) or 9e18
         use = live
         if kind or roots or t0_ or t1_ < 9e18:                                   # 照片／影片、資料夾、日期（檔案的時間）
