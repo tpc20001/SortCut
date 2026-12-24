@@ -53,6 +53,8 @@ def main():
     r = B.search(e, '紅色、藍色'); print('好幾樣', nm(r), r['terms']); assert len(r['terms']) == 2
     if not FAKE:                                                                  # V0.9.13 兩個詞用真的照片測（貓那張照片裡真的有兩支遙控器）
         for q, w in (('貓、遙控器', 'cats'), ('熊、草地', 'bear'), ('電視、椅子', 'room')): r = B.search(e, q); g = w in ' '.join(nm(r)[:2]); print('✔' if g else '✖', q, nm(r), [(x['score'], x['z']) for x in r['items'][:6]], r['terms']); bad += [] if g else [q]
+    if not FAKE:                                                                  # V0.9.14 診斷：單獨一個詞、整句話各自排第幾（不算對錯）
+        for q in ('電視', '椅子', '電視和椅子', '沙發', '餐桌', '有電視和椅子的房間', '貓', '遙控器', '貓和遙控器'): r = B.search(e, q); print('🔬', q, [(os.path.basename(x['path']), x['score']) for x in r['items'][:7]])
     i = next(x['id'] for x in B.listing(e, kind='p')['items'] if '綠色' in x['path']); r = B.search(e, '', like=i); print('以圖找圖', nm(r)); assert '綠色' in nm(r)[1]
     assert not B.search(e, '紅色', t0=time.time() + 86400)['items']
     # 🧪 分析

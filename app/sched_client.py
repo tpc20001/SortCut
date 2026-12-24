@@ -19,7 +19,8 @@
 """
 import hashlib, hmac, json, os, re, socket, subprocess, threading, time, urllib.error, urllib.request
 
-SPEC = 3
+SPEC = 3                                                                        # 公版第幾版（跟中央講的話、畫面、按鈕）
+REV = 2                                                                         # 這個檔第幾次修（2：SortCut 提的兩點——ctypes 型別只建一次；多張顯示卡時只認這三台的代號）
 DEAD = 20.0                                                                     # 幾秒連不到中央就當它不在
 MACHINES = {'DESKTOP-797CHJD': '1060', 'THE_TOWER_3060': '3060', 'LAPTOP-ACTDRP6N': '4080'}
 COLORS = {'1060': '#22c55e', '3060': '#f97316', '4080': '#8b5cf6'}             # 共用規則 1：綠 1、橘 3、紫 4
@@ -30,14 +31,17 @@ BTN = {'icon': '🚦', 'size_px': 28, 'radius_px': 8, 'dot_px': 8,              
 
 
 def which_machine():
-    """我是哪一台：先看顯示卡名稱（1060／3060／4080），看不出來再用電腦名稱；都不行回空字串（請讓使用者在設定選）."""
+    """我是哪一台：先看顯示卡名稱（只認 1060／3060／4080；一台裝兩張卡、另一張是別的型號也不會認錯），看不出來再用電腦名稱；都不行回空字串（請讓使用者在設定選）."""
     try:
         o = subprocess.run(['nvidia-smi', '--query-gpu=name', '--format=csv,noheader'], capture_output=True, text=True, timeout=6,
                            creationflags=0x08000000 if os.name == 'nt' else 0).stdout
-        m = re.search(r'(?:RTX|GTX)\s*(\d{4})', o or '', re.I)
-        if m: return m.group(1)
+        for n in re.findall(r'(?:RTX|GTX)\s*(\d{4})', o or '', re.I):
+            if n in COLORS: return n
     except Exception: pass
     return MACHINES.get(socket.gethostname().upper(), '')
+
+
+_LII = []                                                                       # ctypes 的型別只建一次：每次呼叫都建，5 秒一次會一直多出收不掉的垃圾
 
 
 def idle_seconds():
@@ -45,8 +49,10 @@ def idle_seconds():
     if os.name != 'nt': return None
     try:
         import ctypes
-        class LII(ctypes.Structure): _fields_ = [('cbSize', ctypes.c_uint), ('dwTime', ctypes.c_uint)]
-        x = LII(); x.cbSize = ctypes.sizeof(LII)
+        if not _LII:
+            class LII(ctypes.Structure): _fields_ = [('cbSize', ctypes.c_uint), ('dwTime', ctypes.c_uint)]
+            _LII.append(LII)
+        LII = _LII[0]; x = LII(); x.cbSize = ctypes.sizeof(LII)
         if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(x)): return None
         return ((ctypes.windll.kernel32.GetTickCount() - x.dwTime) & 0xFFFFFFFF) / 1000.0
     except Exception: return None
