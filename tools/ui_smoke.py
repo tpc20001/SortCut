@@ -308,7 +308,7 @@ def main():
     step('效能浮窗', pfl)
     def hot():                                                                  # V0.9.07 真的熱更新 3 次：不能當掉、舊的要收掉
         import zipfile, json, faulthandler as fh; fh.dump_traceback_later(400, exit=True)
-        H = {'w': w, 'A': A}
+        nonlocal w; H = {'w': w, 'A': A}; w = None
         for n in range(3):
             M = H['A']; z = M.upd_cloud_dir() / f'SC_V9.9.{n:02d}.zip'
             with zipfile.ZipFile(z, 'w') as zf:
@@ -320,8 +320,14 @@ def main():
             so = io.StringIO(); q_ = pstats.Stats(pr, stream=so); q_.sort_stats('cumulative').print_stats(32); q_.sort_stats('tottime').print_stats(14); print(so.getvalue()[-7500:] if n != 1 else '', flush=True)
             if not r: raise RuntimeError('熱更新沒成功：' + (root / 'LOG' / 'update_log.txt').read_text(encoding='utf-8')[-1500:])
             if list((root / 'UPDATE').glob('*.zip')): raise RuntimeError('更新包留在 UPDATE 最外層：下次開機外殼會跳視窗')
-            H['w'] = qa._vs_main; H['A'] = sys.modules[type(H['w']).__module__]; pump(6.0)
-        print((root / 'LOG' / 'update_log.txt').read_text(encoding='utf-8')[-3500:], flush=True); A.ENG = H['A'].ENG
+            H['w'] = qa._vs_main; H['A'] = sys.modules[type(H['w']).__module__]; w_ = None; pump(6.0)
+            import gc; from collections import Counter; aw = qa.allWidgets(); tl = [x for x in qa.topLevelWidgets()]
+            print(f'  🧹 第 {n + 1} 次後：畫面元件 {len(aw)} 個、最外層 {len(tl)} 個', Counter(type(x).__module__ + '.' + type(x).__name__ for x in tl).most_common(12), flush=True)
+            old = [x for x in gc.get_objects() if type(x).__name__ == 'Main' and x is not H['w']]
+            for x in old[:2]:
+                rs = [r for r in gc.get_referrers(x) if r is not old and type(r).__name__ not in ('frame', 'list_iterator')]
+                print('     舊的主視窗還在：被', Counter((type(r).__name__ + ':' + (getattr(r, '__qualname__', '') or (str(sorted(k for k in r if isinstance(k, str))[:6]) if isinstance(r, dict) else ''))[:80]) for r in rs).most_common(14), flush=True)
+        print((root / 'LOG' / 'update_log.txt').read_text(encoding='utf-8')[-3500:], flush=True); A.ENG = H['A'].ENG; w = H['w']
     step('⚡ 熱更新 3 次', hot)
     pump(3.0)
     try:

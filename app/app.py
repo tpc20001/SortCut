@@ -8723,7 +8723,9 @@ def wheel_install():
 
 class Main(QMainWindow):
     def __init__(self, adopt=None):
-        try: QApplication.instance().setStyleSheet(theme_qss(ENG.cfg.get('ui_theme') or 'dark', ENG.cfg.get('ui_zoom') or 100))   # V0.1.53 TikLive 樣式（熱更新也馬上換）
+        try:
+            qs_ = theme_qss(ENG.cfg.get('ui_theme') or 'dark', ENG.cfg.get('ui_zoom') or 100); qa_ = QApplication.instance()
+            if qa_.styleSheet() != qs_: qa_.setStyleSheet(qs_)                  # V0.9.09 熱更新時樣式沒變就不重套（每個元件都要重算，舊視窗也在，要十幾秒～幾分鐘）   # V0.1.53 TikLive 樣式（熱更新也馬上換）
         except Exception: pass
         try: wheel_install()                                                     # V0.6.34 滾輪速度＋絲滑
         except Exception: pass
