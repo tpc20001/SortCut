@@ -923,12 +923,11 @@ class Worker:
             if QV[0] is None: return {'ok': False, 'message': '這個檔還沒做好，不能拿來找'}
             if QV[0].shape[0] != C.dim: return {'ok': False, 'message': '模型跟建索引時用的不一樣（要重做或換回原本的模型）'}
             S = C.scores(QV[0]); E, ts, F, live = C.E, C.T, C.F, C.live
-            if len(QV) > 1:                                                      # 好幾樣：每一樣先換成「比平均高多少」才能比，再看最弱的那一樣（都要有）和平均
+            if len(QV) > 1:                                                      # 好幾樣：每一樣合成一句話看一次，再看最弱的那一樣（都要有）
                 Z_ = lambda s: (s - s.mean()) / (float(s.std()) or 1e-6)
-                S = Z_(S); lo = S.copy(); su = S
-                for v in QV[1:]: z_ = Z_(C.scores(v)); np.minimum(lo, z_, out=lo); su = su + z_
-                jt = np.asarray(Mo().embed_text('和'.join(T)), dtype=np.float32).reshape(-1)        # V0.9.14 再把幾個詞合成一句話看一次：純色、圖案那種「每一樣都沾一點」的不會排到前面
-                S = (0.45 * lo + 0.2 * su / len(QV) + 0.35 * Z_(C.scores(jt))).astype(np.float32)
+                jt = np.asarray(Mo().embed_text('和'.join(T)), dtype=np.float32).reshape(-1); lo = Z_(S)
+                for v in QV[1:]: np.minimum(lo, Z_(C.scores(v)), out=lo)
+                S = (0.7 * Z_(C.scores(jt)) + 0.3 * lo).astype(np.float32)       # V0.9.14 以「合成一句話」的分數為主：單獨一個詞在每張都差不多時，換成比平均高多少只會放大雜訊（純色圖會排到前面）
         kind = str(r.get('kind') or ''); roots = [os.path.normpath(x).rstrip(os.sep) + os.sep for x in (r.get('roots') or []) if x]; t0_ = float(r.get('t0') or 0); t1_ = float(r.get('t1') or 0) or 9e18
         use = live
         if kind or roots or t0_ or t1_ < 9e18:                                   # 照片／影片、資料夾、日期（檔案的時間）
