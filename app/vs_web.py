@@ -729,10 +729,12 @@ class WebServer:
             if req.q('a') == 'lite':                                            # V0.7.75 幫手電腦：手機打開也先顯示小視窗那些（不給檔名）
                 h_ = DN._hcfg(E); return jresp(dict(DN.lite_state(E), lite=bool(h_['on'] and h_['lite']), mk=str(E.pc_mark()) if hasattr(E, 'pc_mark') else '', col=E.pc_color() if hasattr(E, 'pc_color') else '', upmb=DN._cfg(E).get('upmb'), dlmb=DN._cfg(E).get('dlmb'), ver=str(self.version)))
             st = DN.state(E); c_ = self.__dict__.setdefault('_murl', {'t': 0, 'u': ''})
-            if time.time() - c_['t'] > 120:
+            if time.time() - c_['t'] > 120:                                     # V0.9.08 在背景問（要開一個外面的程式，電腦忙時要好幾秒；以前每次進來都先等它）
                 c_['t'] = time.time()
-                try: c_['u'] = tailscale_info(int(E.cfg.get('web_port') or 8461)).get('url') or ''
-                except Exception: c_['u'] = ''
+                def tsi():
+                    try: c_['u'] = tailscale_info(int(E.cfg.get('web_port') or 8461)).get('url') or c_['u']
+                    except Exception: pass
+                threading.Thread(target=tsi, name='VsTsInfo', daemon=True).start()
             st['murl'] = c_['u']; return jresp(st)
         d = req.json() or {}; a = d.get('a')
         if a == 'mode_add': return jresp(DN.modes_api(E, 'add', m=d.get('m'), t=d.get('t'), note=d.get('note'), e=d.get('e'), pc=d.get('pc')))
@@ -847,7 +849,7 @@ class WebServer:
                 return Resp(code, b'', CT.get(Path(p).suffix.lower(), 'application/octet-stream'), {'Cache-Control': 'no-store'}, file=(p, a_, b_, total))
             return jresp(B2.status(E))
         d = req.json() or {}; a = d.get('a')
-        if a in ('search', 'list', 'dirs', 'ls', 'count', 'counts', 'retry_bad', 'start', 'gone_clear'):                 # V0.8.96 這幾個本來就可能要好幾秒：不要讓「🛟 主程式優先」以為程式卡住（會把這邊的 FFmpeg 壓到 5%、背景全部先停）
+        if a in ('search', 'list', 'dirs', 'ls', 'count', 'counts', 'retry_bad', 'start', 'gone_clear', 'ex_add', 'ex_del', 'bad_dirs'):                 # V0.8.96 這幾個本來就可能要好幾秒：不要讓「🛟 主程式優先」以為程式卡住（會把這邊的 FFmpeg 壓到 5%、背景全部先停）
             try: import vs_mainfirst as MF_; MF_._reg()['web'].pop(threading.get_ident(), None)
             except Exception: pass
         if a == 'roots': return jresp({'ok': True, 'roots': B2.roots(E)})
@@ -859,6 +861,9 @@ class WebServer:
         if a == 'root_add': return jresp(B2.root_add(E, d.get('path', ''), bool(d.get('photo', True)), bool(d.get('video', True))))
         if a == 'root_del': return jresp(B2.root_del(E, d.get('path', '')))
         if a == 'root_set': return jresp(B2.root_set(E, d.get('path', ''), photo=d.get('photo'), video=d.get('video')))
+        if a == 'ex_add': return jresp(B2.ex_add(E, d.get('paths') or []))      # V0.9.08 🚫 排除資料夾
+        if a == 'ex_del': return jresp(B2.ex_del(E, d.get('path') or ''))
+        if a == 'bad_dirs': return jresp(B2.bad_dirs(E))
         if a == 'start': return jresp(B2.job_start(E, d.get('folder') or None, d.get('model') or None))
         if a == 'stop': return jresp(B2.job_stop(E))
         if a == 'pause': return jresp(B2.pause(E, d.get('why') or ''))

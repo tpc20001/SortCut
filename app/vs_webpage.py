@@ -334,7 +334,7 @@ window.addEventListener('popstate',e=>{
   const d=(e.state&&e.state.bk)||0;
   if(BK.length>d){const F_=BK.splice(d);for(let i=F_.length-1;i>=0;i--){try{F_[i](true)}catch(x){}}return}
   if(e.state&&e.state.root){
-    const HM='#'+(LS.get('mode','vs')==='h265'?'dh':'dvs');if(location.hash!==HM){history.pushState({guard:1},'',HM);route();return}   // V0.8.36 最上層按返回＝回「總覽」（以前回 10 秒剪輯）
+    const HM='#dvs';if(location.hash!==HM){history.pushState({guard:1},'',HM);route();return}   // V0.8.36 最上層按返回＝回「總覽」（以前回 10 秒剪輯）
     if(Date.now()-LASTBACK<2200){history.back();return}
     LASTBACK=Date.now();toast('再按一次返回鍵離開');history.pushState({guard:1},'')}});
 function layer(el,onClose,reuse){let done=false;const close=fromBack=>{if(done)return Promise.resolve();done=true;try{onClose&&onClose()}catch(e){}el.remove();return fromBack===true?Promise.resolve():bkDone(close)};
@@ -453,17 +453,18 @@ function shell(){
   if(location.hash==='#'+b.dataset.t){window.scrollTo({top:0,behavior:'smooth'});return}closeAll().then(()=>{location.hash=b.dataset.t})};
   const hh=()=>document.documentElement.style.setProperty('--hh',$('header').offsetHeight+'px');hh();window.addEventListener('resize',hh);
   if(!SHELL){window.addEventListener('hashchange',route);SHELL=true;
-    const start=(location.hash&&!/^#(fx|rv|ppl)?$/.test(location.hash.replace(/\/.*$/,''))&&!/^#fx/.test(location.hash)?location.hash:'#'+(LS.get('mode','vs')==='h265'?'dh':'dvs'));if(location.hash!==start)try{history.replaceState(null,'',start)}catch(e){}   // V0.8.35 一打開一律先到「總覽」（不再回到上次的 10 秒剪輯：有私人影片）try{history.replaceState({root:1},'',start);history.pushState({guard:1},'',start)}catch(e){}
+    const start=(location.hash&&!/^#(fx|rv|ppl)?$/.test(location.hash.replace(/\/.*$/,''))&&!/^#fx/.test(location.hash)?location.hash:'#dvs');if(location.hash!==start)try{history.replaceState(null,'',start)}catch(e){}   // V0.8.35 一打開一律先到「總覽」（不再回到上次的 10 秒剪輯：有私人影片）try{history.replaceState({root:1},'',start);history.pushState({guard:1},'',start)}catch(e){}
     sysFabInit();setInterval(poll,3000)}
   route();poll();
 }
 // V0.5.68 🎛 模式：vs（10 秒剪輯）／h265（轉檔）；整理是另一頁（/fc/）
-function curMode(){const t=(location.hash||'').slice(1).split('/')[0];if(location.hash==='#tool/b2')return 'ai';if(t==='dh'||t==='cv')return 'h265';if(t==='dvs'||t==='fx')return 'vs';return LS.get('mode','vs')==='h265'?'h265':'vs'}
+function curMode(){const t=(location.hash||'').slice(1).split('/')[0];if(location.hash==='#tool/b2')return 'ai';if(location.hash==='#tool/dance'||location.hash==='#tool/ddash')return 'dance';if(t==='dh'||t==='cv')return 'h265';if(t==='dvs'||t==='fx')return 'vs';return LS.get('mode','vs')==='h265'?'h265':'vs'}
 function tabsHTML(m){return (m==='h265'?[['dh','📊 總覽'],['cv','🗜 轉檔工作區'],['tools','工具','tset'],['set','設定','tset']]:[['dvs','📊 總覽'],['fx','▦ 10 秒剪輯'],['tools','工具','tset'],['set','設定','tset']]).map(([t,l,c])=>`<button data-t="${t}" class="${c||''}">${l}</button>`).join('')}
 function modeSync(){const m=curMode();LS.set('mode',m);const n=$('#tabs');if(n&&n.dataset.m!==m){n.dataset.m=m;n.innerHTML=tabsHTML(m)}const w=$('#msw');if(w){w.dataset.m=m;$$('#msw button').forEach(b=>b.classList.toggle('on',b.dataset.m===m))}}
 function route(){modeSync();const h=(location.hash||'#dvs').slice(1);const [t,arg]=h.split('/');const tab=['fx','rv','ppl','tools','set','dvs','dh','cv'].includes(t)?t:(t==='tool'?'tools':(t==='person'?'ppl':'dvs'));
   S.tab=tab;LS.set('tab',tab);$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));if(S.selMode)setSel(false);if(PP.selMode)pSel(false);
   ['#cvbar','#pbar'].forEach(x=>{const b=$(x);b&&b.remove()});V().onclick=null;V().onchange=null;V().classList.remove('tq');S.gen++;
+  if(t==='tool'&&arg==='h265'){location.replace('#dh');return}   // V0.9.08 🗜 H265 從左上角拿掉，放在工具裡
   if(t==='tool'&&arg)viewTool(decodeURIComponent(arg));else if(t==='person'&&arg)viewPerson(+arg);else if(tab==='rv'||tab==='ppl'||tab==='fcx'){LS.set('tab','fx');try{history.replaceState(null,'','#fx')}catch(e){}location.href='/fc/';return}else ({fx:viewFx,tools:viewTools,set:viewSet,dvs:()=>dzShow(V(),'vs',api),dh:()=>dzShow(V(),'h265',api),cv:()=>{viewTool('conv');$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t==='cv'))}})[tab]();window.scrollTo(0,0)}
 function connBar(ok){try{if(!(S.state&&S.state.lab&&S.state.lab.conn_bar))return;let b=$('#connb');   // V0.4.02 📶 連不到電腦時頂端一直顯示，連回來自動消失
   if(ok){S._lastOk=Date.now();if(b){b.textContent='✅ 連回來了';b.style.background='#1d3a2a';setTimeout(()=>{const x=$('#connb');if(x)x.remove()},1500)}return}
@@ -539,7 +540,7 @@ async function bcClick(e){const b=e.target.closest('[data-bc]');if(!b)return fal
 document.addEventListener('click',e=>{if(e.target.closest('[data-bc]'))bcClick(e)},true);
 async function bootBar(){let d;try{d=await api('/api/bg',undefined,{quiet:true})}catch(e){return}const bt=d&&d.ok&&(d.ctl||{}).boot;let x=$('#bootBar');   // V0.8.25 剛開程式：上面一條，告訴你 2 分鐘後要開始做哪些、可以現在開始或全部先暫停
   if(!bt){if(x)x.remove();return}
-  if(!x){x=document.createElement('div');x.id='bootBar';x.style.cssText='position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 6px);z-index:9998;background:#2b2410;border:1px solid #ffc94d;color:#fff;border-radius:12px;padding:8px 10px;font-size:13px;box-shadow:0 4px 16px #0008';document.body.appendChild(x)}
+  if(!x){x=document.createElement('div');x.id='bootBar';x.style.cssText='position:fixed;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 66px);z-index:9700;background:#2b2410;border:1px solid #ffc94d;color:#fff;border-radius:12px;padding:8px 10px;font-size:13px;box-shadow:0 4px 16px #0008';document.body.appendChild(x)}
   x.innerHTML=`<b>⏳ ${bt.left} 秒後開始背景工作</b> <small style="opacity:.8">（${bt.what.map(esc).join('、')}）</small><div style="display:flex;gap:6px;margin-top:6px"><button class="pill acc" data-bc="boot_go">▶ 現在開始</button><button class="pill" data-bc="boot_pause">⏸ 全部先暫停</button><button class="pill" onclick="this.closest('#bootBar').remove()">先不管</button></div>`;
   setTimeout(()=>{if($('#bootBar'))bootBar()},5000)}
 setTimeout(bootBar,1500);
@@ -1152,7 +1153,7 @@ async function viewPerson(id){const gen=S.gen;
 const TOOLS=[['重複與相似',[['dupes','🔍','找重複的影片','大小一樣、或長度一樣大小差不多'],['sim','🧬','找畫面相似的','看預覽圖比對：轉過檔、縮小、重複下載都找得到'],['like','🎯','跟某一部相似的','從影片頁「⋯」進來']]],
   ['整理',[['rand','🎲','隨機抽一部沒看過的','不知道從哪部開始'],['stats','📊','整理成果統計','省了多少空間、每天分級幾部'],['health','🩺','影片庫健康檢查','壞掉、超短、沒畫面的']]],
   ['🆕 新功能',[['report','📈','分級報表','今天／7 天分級、剪輯、省下的空間、14 天長條圖'],['cre','👥','依作者／主播','從檔名猜作者：每個人幾部、分級了多少'],['sched','🕑','背景工作時段','轉檔、預覽圖…只在幾點到幾點做'],['csv','📤','清單匯出 CSV','檔案總管目前的資料夾＋篩選，存成 Excel 表格'],['space','💽','硬碟空間地圖','每顆硬碟 S／A／E／F／未分級 各佔多少、還剩多少'],['empty','🧹','空資料夾清理','找出一個檔都沒有的資料夾，勾選刪掉'],['week','📆','每週回顧','這 7 天分了幾部（跟前 7 天比）、上傳、剪輯、省下的空間'],['unplug','🔌','拔硬碟前看一下','每顆硬碟現在有沒有在讀寫，✅ 才拔'],['bmall','🔖','所有時間書籤','每部影片標的書籤一次列出，一按從那裡開始播'],['spr','⏱','分級衝刺','倒數 10～45 分鐘專心分級，看分了幾部、有沒有破紀錄'],['upb','📋','上傳看板','還沒傳 → 排隊中 → 今天傳好的，一按排進複製'],['upold','🧺','清理上傳資料夾','上傳資料夾裡放很久的複本丟到資源回收筒'],['mon','📅','依月份','每個月幾部、分級了多少，點一下只看那個月'],['pcs','🖥','硬碟在哪台電腦','每顆硬碟的紀錄最後是哪台電腦寫的'],['rule','⚡','規則分級','還沒分級的，用條件一次標好（可預覽、可復原）'],['flow','🚀','建議的新流程','怎麼把這些新功能串起來用（一步一步）'],['find','⌘','快速找','打幾個字找影片、資料夾、功能（跟電腦 Ctrl+K 一樣）'],['fprog','📂','各資料夾分級進度','哪個資料夾還有最多可以審的，點了直接去'],['chk','🩺','新功能自我檢查','資料庫、設定、上傳資料夾有沒有問題']]],
-  ['電腦',[['b2','🧠','AI 大腦 2.0','照片＋影片一起找，每個資料夾自己勾照片／影片；跟跳舞輪流用顯示卡（上面橘色 🧠 AI 就是這個）'],['b2lab','🧪','AI 大腦分析','用同一個測試資料夾，把每個模型都跑一遍，比誰找得準、誰跑得快'],['dance','💃','跳舞精華','螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）'],['ddash','📊','跳舞精華儀表板','3060 轉 480p、傳給 4080、AI 在看：各有多少、多快、預計多久（看完的不算）'],['who','📟','誰在用 CPU／GPU','AI 大腦、跳舞、轉 480p、轉檔、預覽圖…每一件一張卡：現在用了整台幾 % 的 CPU、顯示卡幾 %，沒在用就是 0'],['portal','📱','其他手機入口（工作／私人…）','再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
+  ['電腦',[['b2','🧠','AI 大腦 2.0','照片＋影片一起找，每個資料夾自己勾照片／影片；跟跳舞輪流用顯示卡（上面橘色 🧠 AI 就是這個）'],['b2lab','🧪','AI 大腦分析','用同一個測試資料夾，把每個模型都跑一遍，比誰找得準、誰跑得快'],['dance','💃','跳舞精華','螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）'],['ddash','📊','跳舞精華儀表板','3060 轉 480p、傳給 4080、AI 在看：各有多少、多快、預計多久（看完的不算）'],['who','📟','誰在用 CPU／GPU','AI 大腦、跳舞、轉 480p、轉檔、預覽圖…每一件一張卡：現在用了整台幾 % 的 CPU、顯示卡幾 %，沒在用就是 0'],['portal','📱','其他手機入口（工作／私人…）','再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）'],['ig','📥','IG 整理','各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'],['xfer','🚛','穩定搬檔（排隊、不卡硬碟）','左邊拉要搬的、右邊選目標，按開始就排進清單；同一顆硬碟一筆一筆、不同硬碟同時傳；硬碟塞住自動降速'],['explore','🗺','檔案總覽','像 Everything 搜尋＋哪個資料夾最大、能省多少；長按資料夾 → 轉檔'],['conv','🔁','轉檔工作區','非 MP4、H.264 → H.265；轉檔中／轉檔完成／刪原檔'],['h265','🗜','H265 總覽','轉檔瘦身：省了多少、還有多少能轉（原本在左上角）'],['learn','📈','滾動式參數','🎯 自動轉檔累積的經驗：每一類用哪種方式、CQ、抽查'],['ops','📒','操作紀錄','30 天：搬到哪、原本叫什麼，可以搬回'],['log','📜','LOG','錯誤、警告、背景工作'],['upd','🆕','版本與更新','上傳更新包，電腦熱更新']]]];
 const ADV=['b2','b2lab','ig','dance','portal','xfer'];   // V0.7.17 🧩 進階功能：這幾個＋「🆕 新功能」整組收進一格
 function advKeys(){const K=[...ADV];TOOLS.forEach(([g,L])=>{if(g.startsWith('🆕'))L.forEach(x=>K.push(x[0]))});return K}
 const TLAB={unplug:'unplug_check',bmall:'bookmarks',week:'weekly',spr:'sprint',upb:'copy_to',upold:'copy_to',find:'cmdk',fprog:'folder_prog',rule:'rules',report:'report',cre:'creators',sched:'bg_sched',csv:'list_csv',space:'space_map',empty:'empty_dirs',mon:'months',pcs:'pc_overview'};   // V0.2.53 🆕 工具對應的實驗開關
@@ -1422,7 +1423,7 @@ async function tB2Lab(){const tb=$('#tb');let T=null,S1=null,R=null,rid='',sA=''
 async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLocaleString();   // V0.8.76 🧠 AI 大腦 2.0（上半：資料夾、建索引、進度）
   const post=async(x,quiet)=>{const r=await api('/api/b2',x);if(!quiet&&r&&r.message)toast(r.message);return r};
   tb.innerHTML=`<div id="b2Top"><div class="si"><div class="row" style="gap:6px"><b class="grow">📁 要找的資料夾</b><button class="pill acc" data-b2="add">＋ 加資料夾</button></div>
-      <div class="mu" style="font-size:12px;margin-top:4px">每個資料夾自己勾 📷 照片、🎞 影片。子資料夾另外加也可以，已經做好的不會重做。</div><div id="b2Roots" style="margin-top:6px"></div></div>
+      <div class="mu" style="font-size:12px;margin-top:4px">每個資料夾自己勾 📷 照片、🎞 影片。子資料夾另外加也可以，已經做好的不會重做。</div><div id="b2Roots" style="margin-top:6px"></div><div id="b2Ex" style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px"></div></div>
     <div class="si" id="b2St"></div>
     <details class="si" id="b2Ai"><summary style="cursor:pointer;font-weight:700;color:var(--strong)">⚙ AI 元件和模型</summary><div id="b2AiB" style="margin-top:8px"><span class="mu">讀取中…</span></div></details></div><div id="b2Low"></div>`;
   function rootsHtml(R){if(!R.length)return '<div class="mu" style="padding:8px 2px">還沒有資料夾：按「＋ 加資料夾」</div>';
@@ -1430,6 +1431,8 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
       <span class="grow" style="word-break:break-all;font-size:13px">📁 ${esc(r.path)}</span>
       <button class="pill${r.photo?' acc':''}" data-b2="ph" title="照片">📷${r.photo?' ✔':''}</button><button class="pill${r.video?' acc':''}" data-b2="vd" title="影片">🎞${r.video?' ✔':''}</button>
       <button class="pill" data-b2="del" title="不再做這個資料夾（做好的資料留著）">✕</button></div>`).join('')}
+  function exHtml(X){return `<div class="row" style="gap:6px;align-items:center"><b class="grow" style="font-size:13.5px">🚫 排除的資料夾${X.length?`（${X.length}）`:''}</b><button class="pill" data-b2="exadd">＋ 排除資料夾</button></div>
+      <div class="mu" style="font-size:12px;margin-top:4px">這些資料夾（含裡面的）不看、不做、也找不到。拿掉排除就回來，做好的不用重做。</div>${X.map(p=>`<div class="row" style="gap:6px;align-items:center;margin:4px 0;padding:5px 8px;border:1px solid var(--line,#3a414d);border-radius:10px"><span class="grow" style="word-break:break-all;font-size:13px">🚫 ${esc(p)}</span><button class="pill" data-b2="exdel" data-x="${esc(p)}">不排除了</button></div>`).join('')}`}   // V0.9.08
   const hm=t=>{t=Math.max(0,Math.round(+t||0));const d_=Math.floor(t/86400),h=Math.floor(t%86400/3600),m=Math.floor(t%3600/60);return d_?`${d_} 天 ${h} 小時`:h?`${h} 小時 ${m} 分`:m?`${m} 分`:`${t} 秒`};   // V0.8.86
   const fin=t=>{const x=new Date(Date.now()+t*1000),n=new Date();const same=x.toDateString()===n.toDateString();return (same?'今天 ':`${x.getMonth()+1}/${x.getDate()} `)+String(x.getHours()).padStart(2,'0')+':'+String(x.getMinutes()).padStart(2,'0')};
   let spO=false;function stHtml(S){const j=S.job||{},e=(S.ev||{}).job||{},on=!!j.on,run=!!e.run,D=S.diag||{},n=S.n||{},ph=on||run?({scan:'看有哪些檔案',photos:'做照片',videos:'做影片',done:'做完了'}[e.phase||j.phase]||''):'';
@@ -1472,21 +1475,21 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
     if(aiFirst){aiFirst=false;if(!A.installed||!A.models.some(m=>m.have))el.open=true}
     const h=JSON.stringify(A)+'|'+((lastS&&lastS.model)||'');if(h===aiSig)return;aiSig=h;$('#b2AiB').innerHTML=aiHtml(A)}
   async function draw(){if(!$('#b2Top'))return clearInterval(T);const S=await api('/api/b2',undefined,{quiet:1}).catch(()=>null);if(!S||!$('#b2Top'))return;lastS=S;drawAi();
-    window._b2R=S.roots||[];const h=JSON.stringify([S.roots,S.job,(S.ev||{}).job,S.info,S.model,S.err,S.diag,S.n,S.auto,S.speed]);if(h===sig)return;sig=h;spO=!!$('#b2Sp[open]');$('#b2Roots').innerHTML=rootsHtml(S.roots||[]);$('#b2St').innerHTML=stHtml(S)}
-  async function pick(){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:9000;background:#0009;display:flex;align-items:flex-end;justify-content:center';
+    window._b2R=S.roots||[];const h=JSON.stringify([S.roots,S.ex,S.job,(S.ev||{}).job,S.info,S.model,S.err,S.diag,S.n,S.auto,S.speed]);if(h===sig)return;sig=h;spO=!!$('#b2Sp[open]');$('#b2Roots').innerHTML=rootsHtml(S.roots||[]);$('#b2Ex').innerHTML=exHtml(S.ex||[]);$('#b2St').innerHTML=stHtml(S)}
+  async function pick(ex){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:9000;background:#0009;display:flex;align-items:flex-end;justify-content:center';
     d.innerHTML=`<div style="background:var(--panel,#1b1f27);border:1px solid var(--line,#3a414d);border-radius:16px 16px 0 0;width:min(900px,100%);max-height:92vh;display:flex;flex-direction:column;padding:10px">
-      <div class="row" style="gap:6px"><b class="grow">📁 加哪些資料夾／檔案</b><button class="pill" data-x>✕</button></div><div id="bpP" class="mu" style="font-size:12px;margin:6px 0;word-break:break-all"></div>
+      <div class="row" style="gap:6px"><b class="grow">${ex?"🚫 排除哪些資料夾":"📁 加哪些資料夾／檔案"}</b><button class="pill" data-x>✕</button></div><div id="bpP" class="mu" style="font-size:12px;margin:6px 0;word-break:break-all"></div>
       <div id="bpS" style="overflow:auto;flex:1;min-height:120px"><div id="bpL"></div><div id="bpM"></div><div id="bpG" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:4px"></div><div id="bpMore"></div></div>
       <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill" data-up>⬆ 上一層</button><span class="grow"></span>
-        <label class="pill"><input type="checkbox" id="bpPh" checked> 📷</label><label class="pill"><input type="checkbox" id="bpVd" checked> 🎞</label><button class="pill acc" data-ok>✔ 加這個</button><button class="pill acc" data-okm style="display:none"></button></div>
-      <div id="bpN" style="font-size:12px;margin-top:4px;color:var(--acc,#ff7eb6);word-break:break-all"></div><div class="mu" style="font-size:11.5px;margin-top:2px">資料夾、影片、圖片都可以打勾（點進子資料夾也能勾，回上一層勾的都還在）；都不勾＝加現在這個資料夾</div></div>`;
+        <label class="pill" ${ex?'style="display:none"':''}><input type="checkbox" id="bpPh" checked> 📷</label><label class="pill" ${ex?'style="display:none"':''}><input type="checkbox" id="bpVd" checked> 🎞</label><button class="pill acc" data-ok>${ex?"🚫 排除這個":"✔ 加這個"}</button><button class="pill acc" data-okm style="display:none"></button></div>
+      <div id="bpN" style="font-size:12px;margin-top:4px;color:var(--acc,#ff7eb6);word-break:break-all"></div><div class="mu" style="font-size:11.5px;margin-top:2px">${ex?'要排除的打勾（點進子資料夾也能勾，回上一層勾的都還在）；都不勾＝排除現在這個資料夾':'資料夾、影片、圖片都可以打勾（點進子資料夾也能勾，回上一層勾的都還在）；都不勾＝加現在這個資料夾'}</div></div>`;
     document.body.appendChild(d);const close=layer(d);let P='';const SEL=new Set();   // V0.8.83 可以複選：子資料夾裡也能勾，回上一層原本勾的還在
     const GB=z=>z>=1e9?(z/1e9).toFixed(z>=1e11?0:1)+' GB':z>=1e6?Math.round(z/1e6)+' MB':z>0?'<1 MB':'0';
     let gq=0;const cnts=async(L,my)=>{   // V0.8.84 每個資料夾：幾支影片、幾張圖片、加起來多大（zip 之類不算）；背景慢慢數、記 3 天，還沒好的寫「計算中…」過一下再問
       let left=L;while(left.length&&my===gq&&d.isConnected){const r=await api('/api/b2',{a:'counts',paths:left},{quiet:1}).catch(()=>null);if(my!==gq||!r||!r.ok)return;
         for(const [p,c] of Object.entries(r.items||{})){const el=[...d.querySelectorAll('[data-cn]')].find(e=>e.dataset.cn===p);if(el)el.textContent=(c.v||c.p)?`🎞 ${N(c.v)} 支・📷 ${N(c.p)} 張・${GB(c.z)}`:'（沒有影片、圖片）'}
         left=r.pending||[];if(left.length)await new Promise(ok=>setTimeout(ok,2500))}};
-    let cq=0;const selUI=()=>{const n=SEL.size,b=$('[data-okm]',d);b.style.display=n?'':'none';b.textContent='✔ 加勾的';$('[data-ok]',d).style.display=n?'none':'';const N_=$('#bpN',d);   // V0.8.83 寫照片／影片數（外層、裡層都勾只算一次）
+    let cq=0;const selUI=()=>{const n=SEL.size,b=$('[data-okm]',d);b.style.display=n?'':'none';b.textContent=ex?'🚫 排除勾的':'✔ 加勾的';$('[data-ok]',d).style.display=n?'none':'';const N_=$('#bpN',d);   // V0.8.83 寫照片／影片數（外層、裡層都勾只算一次）
       if(!n){N_.textContent='';return}N_.textContent='已選：計算中…';const my=++cq;
       const ask=()=>api('/api/b2',{a:'count',paths:[...SEL]},{quiet:1}).then(r=>{if(my!==cq||!r||!r.ok||!d.isConnected)return;const m=r.more?'至少 ':'';N_.textContent=`已選：🎞 ${m}${N(r.v)} 支・📷 ${m}${N(r.p)} 張・${m}${GB(r.z)}`+(r.more?'（還在數…）':'');if(r.more)setTimeout(ask,2500)}).catch(()=>{});ask()};
     // V0.8.85 像檔案總管：上面子資料夾、中間一條「這一層幾支影片、幾張圖片、多大」＋排序＋全選、下面縮圖（影片一個畫面、圖片小圖）
@@ -1504,7 +1507,7 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
         <b style="font-size:12.5px" class="grow">這一層：🎞 ${N(r.v)} 支・📷 ${N(r.p)} 張・${GB(r.z)}${r.more?'（太多，只列前 5000 個）':''}</b>
         ${[['name','名稱'],['date','日期'],['size','大小']].map(([k,n])=>`<button class="pill${srt===k?' acc':''}" data-fs="${k}" style="height:26px;padding:0 8px">${n}</button>`).join('')}
         <label class="pill" style="height:26px;padding:0 8px"><input type="checkbox" data-fall ${all?'checked':''}> 全選</label></div>`};
-    let lq=0;const files=async()=>{const my=++lq;$('#bpM',d).innerHTML='';$('#bpG',d).innerHTML='';$('#bpMore',d).innerHTML='';FL=[];if(!P)return;
+    let lq=0;const files=async()=>{const my=++lq;$('#bpM',d).innerHTML='';$('#bpG',d).innerHTML='';$('#bpMore',d).innerHTML='';FL=[];if(!P||ex)return;
       $('#bpM',d).innerHTML='<div class="mu" style="font-size:12px;margin:8px 2px">讀取這一層的影片、圖片…</div>';
       const r=await api('/api/b2',{a:'ls',folder:P},{quiet:1}).catch(()=>null);if(my!==lq||!d.isConnected)return;if(!r||!r.ok){$('#bpM',d).innerHTML='';return}
       FL=r.files||[];d._ls=r;if(!FL.length){$('#bpM',d).innerHTML='';return}sortF();mid(r);paintF(false)};
@@ -1517,6 +1520,7 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
       const fa=e.target.closest('[data-fall]');if(fa){FL.forEach(f=>fa.checked?SEL.add(f.p):SEL.delete(f.p));d.querySelectorAll('#bpG [data-ck]').forEach(c=>c.checked=fa.checked);return selUI()}
       const fs=e.target.closest('[data-fs]');if(fs){srt=fs.dataset.fs;LS.set('b2PickSort',srt);sortF();mid(d._ls);paintF(false);return}
       if(e.target.closest('[data-fmore]'))return paintF(true);
+      if(ex&&(e.target.closest('[data-okm]')||e.target.closest('[data-ok]'))){const L=e.target.closest('[data-okm]')?[...SEL]:[P];const r=await post({a:'ex_add',paths:L});if(r&&r.ok){close();sig='';draw();reload()}return}
       if(e.target.closest('[data-okm]')){const ph=$('#bpPh',d).checked,vd=$('#bpVd',d).checked;if(!ph&&!vd)return toast('照片、影片至少勾一個');let ok=0,bad=[];
         const T_=(await api('/api/b2',{a:'top',paths:[...SEL]},{quiet:1}).catch(()=>null)||{}).paths||[...SEL];   // 外層有勾的，裡層不用再加
         for(const p of T_){const r=await post({a:'root_add',path:p,photo:ph,video:vd},1);r.ok?ok++:bad.push(r.message||p)}
@@ -1536,6 +1540,8 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
     if(k==='bad'||k==='gone'){e.preventDefault();F.st=k==='bad'?-1:2;F.q='';F.like=null;$('#b2Q').value='';reload();$('#b2Low').scrollIntoView({behavior:'smooth'});return}
     if(k==='auto'){const r=await post({a:'auto',v:!(lastS&&lastS.auto)});sig='';draw();return}
     if(k==='add')return pick();
+    if(k==='exadd')return pick(true);
+    if(k==='exdel'){if(!confirm('不排除了？\n'+b.dataset.x))return;b.disabled=true;await post({a:'ex_del',path:b.dataset.x});sig='';draw();reload();return}
     if(k==='ph'||k==='vd'){const on=!b.classList.contains('acc');await post(k==='ph'?{a:'root_set',path:p,photo:on}:{a:'root_set',path:p,video:on},1)}
     if(k==='del'){if(!confirm('不再做這個資料夾？\n'+p+'\n（已經做好的資料留著，之後加回來不用重做）'))return;await post({a:'root_del',path:p},1)}
     if(k==='start')await post({a:'start'});
@@ -1550,7 +1556,7 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
       <button class="pill acc">找</button><button type="button" class="pill" data-img title="以圖找圖：選一張照片，找像的">📷</button><input type="file" id="b2Im" accept="image/*" style="display:none"></form>
       <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap" id="b2K"></div></div><div class="si">
       <style>#b2Loc a{color:var(--acc,#ff7eb6);text-decoration:none;font-weight:600}</style><div id="b2Loc" class="mu" style="font-size:12px;margin-top:8px;word-break:break-all"></div><div id="b2Dirs" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px;margin-top:6px"></div></div>
-    <div id="b2Info" class="mu" style="font-size:12.5px;margin:6px 2px"></div>
+    <div id="b2BadD"></div><div id="b2Info" class="mu" style="font-size:12.5px;margin:6px 2px"></div>
     <style>#b2G.lay-rows::after{content:'';flex-grow:999999}</style><div id="b2G" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:4px"></div><div id="b2End" style="height:40px"></div>`;
   $('#b2Q').value=F.q||'';
   F.st=0;if(F.like&&F.like.img)F.like=null;const save=()=>LS.set('b2F',{...F,st:0,like:F.like&&!F.like.img?F.like:null});
@@ -1591,7 +1597,10 @@ async function tB2(){const tb=$('#tb');let T=null,sig='';const N=n=>(+n||0).toLo
       $('#b2Info').textContent=total?F.st?(F.st===-1?`壞檔 ${N(total)} 個`:`不見了 ${N(total)} 個（硬碟上找不到了，只剩索引裡的紀錄）`):`共 ${N(total)} 個（沒打字＝全部列出，包括還沒做的）`:F.st||F.d?'沒有符合的':'這裡還沒有檔案：上面加資料夾、按 ▶ 建索引';if(F.st===2&&total)$('#b2Info').insertAdjacentHTML('beforeend',' <button class="pill" data-gc>🧹 從索引清掉</button>');
       const g=$('#b2G');g.insertAdjacentHTML('beforeend',L.map(cell).join(''));shown=items.length}
     finally{if(my===gen)busy=false}}
-  function reload(){save();kinds();applyLay();loc();load(true)}
+  async function badD(){const el=$('#b2BadD');if(!el)return;if(F.st!==-1){el.innerHTML='';return}el.innerHTML='<div class="si"><span class="mu">看壞檔都在哪些資料夾…</span></div>';   // V0.9.08 壞檔都在哪，一鍵排除
+    const r=await api('/api/b2',{a:'bad_dirs'},{quiet:1}).catch(()=>null);if(!$('#b2BadD')||F.st!==-1)return;const L=(r&&r.rows)||[];el.innerHTML=L.length?`<div class="si"><b>壞檔最多的資料夾</b><div class="mu" style="font-size:12px;margin-top:2px">如果是程式、遊戲的資料夾，按「排除」就不會再看它。</div>${L.map(x=>`<div class="row" style="gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><span class="grow" style="word-break:break-all;font-size:13px">📁 ${esc(x.p)}<div class="mu" style="font-size:12px">壞檔 ${N(x.bad)}／共 ${N(x.n)} 個</div></span><button class="pill" data-exb="${esc(x.p)}">🚫 排除</button></div>`).join('')}</div>`:'';
+    el.onclick=async e=>{const b=e.target.closest('[data-exb]');if(!b||!confirm('排除這個資料夾（含裡面的）？\n'+b.dataset.exb+'\n\n不會刪檔案，之後可以拿掉排除。'))return;b.disabled=true;const r=await post({a:'ex_add',paths:[b.dataset.exb]});if(r&&r.ok){sig='';draw();reload()}}}
+  function reload(){save();kinds();applyLay();loc();badD();load(true)}
   const setLay=k=>{lay=k;LS.set('b2Lay',lay);applyLay();const L=items.slice(0,Math.max(shown,60));$('#b2G').innerHTML=L.map(cell).join('');shown=L.length;const se=$('#b2Lay');if(se)se.value=lay};
   $('#b2Low').addEventListener('change',e=>{if(e.target.id==='b2Lay')setLay(e.target.value);if(e.target.id==='b2D'){F.d=e.target.value;return reload()}if(e.target.id==='b2D0'||e.target.id==='b2D1'){F[e.target.id==='b2D0'?'d0':'d1']=e.target.value;return reload()}
     if(e.target.id==='b2Im'){const f=e.target.files[0];e.target.value='';if(!f)return;createImageBitmap(f,{imageOrientation:'from-image'}).then(b=>{const k=Math.min(1,640/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.max(1,b.width*k);c.height=Math.max(1,b.height*k);c.getContext('2d').drawImage(b,0,0,c.width,c.height);F.like={img:c.toDataURL('image/jpeg',.88).split(',')[1],n:f.name.slice(0,20)};F.q='';F.st=0;$('#b2Q').value='';reload()}).catch(()=>toast('這張圖打不開（HEIC 要先轉成 JPG）'))}});

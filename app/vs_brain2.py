@@ -175,6 +175,44 @@ def root_del(E, path):
     return _save_roots(E, [x for x in roots(E) if os.path.normcase(x['path']) != os.path.normcase(os.path.normpath(str(path)))])
 
 
+# ------------------------------------------------------------------ V0.9.08 🚫 排除資料夾：整顆 F 槽照樣看，裡面這幾個（程式、遊戲…）不看、不做、也找不到
+def exs(E): return [str(x) for x in (E.cfg.get('b2_ex') or []) if x]
+
+
+def _ex_push(E, L):
+    E.cfg.set('b2_ex', L); G.pop('cdb', None); G.pop('tst', None)
+    return worker(E).call('exclude', timeout=300, dirs=L)
+
+
+def ex_add(E, paths):
+    P = [os.path.normpath(str(p).strip()) for p in paths if str(p or '').strip()]
+    if not P: return {'ok': False, 'message': '沒有選資料夾'}
+    for p in P:
+        for r in roots(E):
+            if os.path.normcase(r['path']) == os.path.normcase(p): return {'ok': False, 'message': f'{p} 是你加進來要找的資料夾：不要的話按它旁邊的 ✕'}
+    r = _ex_push(E, top_only(exs(E) + P))
+    return dict(r, message=f"🚫 排除好了：{r.get('off', 0):,} 個檔不看了") if r.get('ok') else dict(r, ok=True, message='🚫 記下來了，下次建索引時就會跳過')
+
+
+def ex_del(E, path):
+    k = os.path.normcase(os.path.normpath(str(path or ''))); r = _ex_push(E, [x for x in exs(E) if os.path.normcase(os.path.normpath(x)) != k])
+    return dict(r, ok=True, message=f"好了：{r.get('on', 0):,} 個檔回來了，按「建索引」會接著做還沒做的")
+
+
+def bad_dirs(E, lim=15):
+    """壞檔最多的資料夾（照加進來的資料夾往下兩層分）：[{p, bad, n}]."""
+    R = _qall(E, 'SELECT path FROM files WHERE state=-1 LIMIT 200000') or []; rt = sorted((x['path'].rstrip(os.sep) for x in roots(E)), key=len, reverse=True); C = {}
+    for (p,) in R:
+        d = os.path.dirname(p); b = next((x for x in rt if os.path.normcase(p).startswith(os.path.normcase(x + os.sep))), None)
+        if b is None: continue
+        rel = [x for x in d[len(b):].split(os.sep) if x][:2]
+        if rel: k = os.sep.join([b] + rel); C[k] = C.get(k, 0) + 1
+    out = []
+    for p, n in sorted(C.items(), key=lambda x: -x[1])[:lim]:
+        w, a = _rng_sql([p]); q = _qall(E, f'SELECT COUNT(*) FROM files WHERE state IN (0,1,-1) AND {w}', a); out.append({'p': p, 'bad': n, 'n': q[0][0] if q else n})
+    return {'ok': True, 'rows': out}
+
+
 def exts():
     try:
         import core; v = sorted(core.VIDEO_EXT)
@@ -195,7 +233,7 @@ def scan(E, only=None):
     nc = lambda x: os.path.normcase(x.rstrip(os.sep) + os.sep)                  # V0.8.88 F 槽整顆加進來、裡面某個資料夾也在：裡面那個不用再掃一次
     L = [x for x in L if not any(y is not x and nc(x['path']).startswith(nc(y['path'])) and nc(x['path']) != nc(y['path']) and (y.get('photo') or not x.get('photo')) and (y.get('video') or not x.get('video')) for y in L)]
     p, v, sk = exts()
-    return worker(E).call('scan', timeout=60, roots=L, pext=p, vext=v, skip=sk)
+    return worker(E).call('scan', timeout=60, roots=L, pext=p, vext=v, skip=sk, ex=exs(E))
 
 
 # ------------------------------------------------------------------ 第 3 步：照片（模型跟 1.0 共用同一份檔案，不重複下載）
@@ -786,7 +824,7 @@ def diag(E, st):
 
 def status(E):
     """V0.8.96 不再每次都去問工人（工人在忙時這裡會卡好幾秒，還會害「🛟 主程式優先」以為程式卡住、把 FFmpeg 壓到 5%）：數字直接唯讀看資料庫."""
-    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['model'] = model_name(E); st['imodel'] = index_model(E); st['auto'] = bool(E.cfg.get('b2_auto')); st['speed'] = speed(E)
+    st = state(E); st['job'] = job_get(E); st['roots'] = roots(E); st['ex'] = exs(E); st['model'] = model_name(E); st['imodel'] = index_model(E); st['auto'] = bool(E.cfg.get('b2_auto')); st['speed'] = speed(E)
     n = todo_stat(E)
     if n is not None:
         st['n'] = n; st['info'] = dict(st.get('info') or {}, **{k: n[k] for k in ('files', 'done', 'todo', 'bad', 'gone', 'photos', 'videos')})

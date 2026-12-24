@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.07'
+APP_VERSION = '0.9.08'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -5911,8 +5911,8 @@ def fc_root():
 
 # ============================================================ V0.5.70 🎛 三段切換＋📊 一頁總覽（電腦版；資料跟網頁同一份 vs_dash）
 DZC = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']; DZG = '#5b6573'
-MODE_COL = {'vs': '#4dc9ff', 'fc': '#9085e9', 'jpg': '#ff7eb6', 'h265': '#ff9f43', 'ai': '#b58cff'}                  # V0.6.71 四段：fc＝MP4（影片快速分類）、jpg＝圖片快速分類
-MODE_DASH = {'vs': 70, 'fc': 71, 'jpg': 75, 'h265': 72, 'ai': 79}                 # V0.7.35 第五段 🧠 AI＝AI 找照片
+MODE_COL = {'vs': '#4dc9ff', 'fc': '#9085e9', 'jpg': '#ff7eb6', 'dance': '#ff9f43', 'ai': '#b58cff'}                  # V0.6.71 四段：fc＝MP4（影片快速分類）、jpg＝圖片快速分類
+MODE_DASH = {'vs': 70, 'fc': 71, 'jpg': 75, 'dance': 82, 'ai': 79}                 # V0.7.35 第五段 🧠 AI＝AI 找照片
 
 
 _EV_PRESS = QEvent.Type.MouseButtonPress if hasattr(QEvent, 'Type') else QEvent.MouseButtonPress
@@ -5945,7 +5945,7 @@ class ModeSwitch(QFrame):
     def __init__(self, on_mode):
         super().__init__(); self.setObjectName('msw'); self.on_mode = on_mode; self.m = 'vs'; self.bs = {}
         h = QHBoxLayout(self); h.setContentsMargins(3, 3, 3, 3); h.setSpacing(2); self.h = h; self.lab = {}
-        for k, ic, n, tip in (('vs', '🎬', 'VideoSift', '10 秒剪輯、分級'), ('fc', '🎞', 'MP4', '影片 16 格快速分類（所有影片格式）'), ('jpg', '🖼', 'JPG', '圖片快速分類（所有圖片格式）'), ('h265', '🗜', 'H265', 'SSIM 轉檔瘦身'), ('ai', '🧠', 'AI', 'AI 大腦 2.0：打字找照片、影片')):
+        for k, ic, n, tip in (('vs', '🎬', 'VideoSift', '10 秒剪輯、分級'), ('fc', '🎞', 'MP4', '影片 16 格快速分類（所有影片格式）'), ('jpg', '🖼', 'JPG', '圖片快速分類（所有圖片格式）'), ('dance', '💃', '跳舞', '跳舞精華：AI 找出跳舞的段落（H265 轉檔在左邊選單③和進階功能）'), ('ai', '🧠', 'AI', 'AI 大腦 2.0：打字找照片、影片')):
             b = QPushButton(f'{ic}\n{n}'); b.setCheckable(True); b.setToolTip(f'{n}：{tip}'); b.setCursor(Qt.PointingHandCursor); b.setMinimumHeight(40)
             b.clicked.connect(lambda _=False, k=k: self.on_mode(k)); h.addWidget(b, 1); self.bs[k] = b; self.lab[k] = (ic, n)
         self.set(self.m)
@@ -7741,11 +7741,16 @@ def upd_tidy():
             except Exception: pass
 
 
+_HS = {'s': '', 't': 0.0}
+
+
 def hot_step(msg=None):
     """V0.9.07 熱更新做到哪一步（中途整個程式不見，下次開起來才知道斷在哪）。None＝做完了."""
     f = ROOT / 'Data' / 'hot_step.json'
     try:
         QApplication.instance()._vs_hb = time.time()                            # 有在往前走就不算卡死
+        if _HS.get('s') and msg != _HS['s'] and time.time() - _HS['t'] >= 0.5: upd_log(f'　熱更新「{_HS["s"]}」花了 {time.time() - _HS["t"]:.1f} 秒')
+        _HS.update(s=msg or '', t=time.time())
         if msg is None: f.unlink(missing_ok=True)
         else: f.write_text(json.dumps({'s': msg, 't': time.time(), 'v': APP_VERSION}, ensure_ascii=False), encoding='utf-8')
     except Exception: pass
@@ -7824,7 +7829,7 @@ def hot_update(win, pkg):
     hot_step('收掉舊畫面')
     try: win.close(); win.deleteLater()
     except Exception: pass
-    QTimer.singleShot(60000, hot_step)                                          # 撐過 1 分鐘才算成功
+    hot_step('等 1 分鐘看穩不穩'); QTimer.singleShot(60000, hot_step)                                          # 撐過 1 分鐘才算成功
     return True
 
 
@@ -8225,7 +8230,8 @@ class NavList(QListWidget):
                                     (61, '整理的操作紀錄', '🧾')]),
               ('設定與說明', '#9aa5b3', [(3, '設定：SortCut', '⚙'), (62, '設定：整理（FileCompare）', '🔧'), (5, '版本與更新', '⟳'),
                                      (8, '使用說明', '📖'), (64, '說明：整理', '📖'), (4, 'LOG', '📜'), (63, 'LOG：整理', '📜')])]
-    ADV = [('🧠 AI', [(79, 'AI 大腦 2.0', '🧠', '照片＋影片一起找：打「牛仔褲」「海邊」「狗狗」就找到（自己電腦跑，不上傳）'), (84, 'AI 大腦分析', '🧪', '用同一個測試資料夾，把每個模型都跑一遍，比誰找得準、誰跑得快（用瀏覽器開，跟手機同一頁）')]),
+    ADV = [('🗜 轉檔（H265）', [(72, 'H265 總覽', '🗜', '轉檔瘦身：省了多少、還有多少能轉（原本在左上角）'), (1, '轉檔（H.265）', '🔁', '選檔加入、轉檔中、轉檔完成')]),
+           ('🧠 AI', [(79, 'AI 大腦 2.0', '🧠', '照片＋影片一起找：打「牛仔褲」「海邊」「狗狗」就找到（自己電腦跑，不上傳）'), (84, 'AI 大腦分析', '🧪', '用同一個測試資料夾，把每個模型都跑一遍，比誰找得準、誰跑得快（用瀏覽器開，跟手機同一頁）')]),
            ('📱 手機入口', [(81, '其他手機入口（工作／私人…）', '📱', '再開幾個乾淨的手機網頁：自己的網址和 PIN，只看得到一個資料夾（照片、影片、文件、3D 照月份排）')]),
            ('📥 照片整理', [(80, 'IG 整理', '📥', '各顆硬碟裡 IG 下載的照片、影片，依帳號收成一個資料夾、分年份、改成看得懂的日期檔名；帳號做成小卡、分 S／A 級'), (82, '跳舞精華', '💃', '螢幕錄影交給 AI 看，找出跳舞的段落，剪成只剩跳舞的精華版（跟 TikLive 同一套 AI，自己電腦跑）')]),
            ('🚛 搬檔', [(77, '穩定搬檔', '🚛', '左邊放要搬的、右邊選目的資料夾、中間調速度：排隊慢慢搬，不會把硬碟吃滿'), (15, '整顆搬到另一顆', '📦', '整顆硬碟搬到另一顆，預覽圖、紀錄跟著走')]),
@@ -8307,7 +8313,7 @@ class NavList(QListWidget):
         """V0.5.70 🎛 這個分組屬於哪一邊：vs／fc／h265；'' ＝ 三邊都顯示（電腦與背景、設定與說明）."""
         n = str(name)
         if n.startswith('②'): return 'vs'
-        if n.startswith('③'): return 'h265'
+        if n.startswith('③'): return 'vs'                                      # V0.9.08 左上角的 H265 換成跳舞精華：轉檔的分組跟 VideoSift 放一起
         if n.startswith('⑥'): return 'jpg'                                     # V0.6.71 照片的工具放 JPG
         if n[:1] in '①④⑤' or n.startswith('HotZone'): return 'fc'
         return ''

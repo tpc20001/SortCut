@@ -315,11 +315,13 @@ def main():
                 for p in (KIT / 'app').iterdir():
                     if p.is_file(): zf.writestr('app/' + p.name, p.read_bytes())
                 zf.writestr('manifest.json', json.dumps({'version': f'9.9.{n:02d}', 'requires_launcher': 1}))
-            t = time.time(); pk = M.load_pkg(z); t1 = time.time(); r = M.hot_update(H['w'], pk); print(f'  ⚡ 熱更新 {n + 1}：{r}　檢查 {t1 - t:.1f} 秒、換 {time.time() - t1:.1f} 秒', flush=True)
+            import cProfile, pstats, io; pr = cProfile.Profile()
+            t = time.time(); pk = M.load_pkg(z); t1 = time.time(); pr.enable(); r = M.hot_update(H['w'], pk); pr.disable(); print(f'  ⚡ 熱更新 {n + 1}：{r}　檢查 {t1 - t:.1f} 秒、換 {time.time() - t1:.1f} 秒', flush=True)
+            so = io.StringIO(); q_ = pstats.Stats(pr, stream=so); q_.sort_stats('cumulative').print_stats(32); q_.sort_stats('tottime').print_stats(14); print(so.getvalue()[-7500:] if n != 1 else '', flush=True)
             if not r: raise RuntimeError('熱更新沒成功：' + (root / 'LOG' / 'update_log.txt').read_text(encoding='utf-8')[-1500:])
             if list((root / 'UPDATE').glob('*.zip')): raise RuntimeError('更新包留在 UPDATE 最外層：下次開機外殼會跳視窗')
             H['w'] = qa._vs_main; H['A'] = sys.modules[type(H['w']).__module__]; pump(6.0)
-        A.ENG = H['A'].ENG
+        print((root / 'LOG' / 'update_log.txt').read_text(encoding='utf-8')[-3500:], flush=True); A.ENG = H['A'].ENG
     step('⚡ 熱更新 3 次', hot)
     pump(3.0)
     try:

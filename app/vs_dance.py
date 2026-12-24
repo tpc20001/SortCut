@@ -2368,10 +2368,21 @@ def results(E):
     return out
 
 
+def _res_bg(E, src):
+    t = S.get('rest')
+    if t is not None and t.is_alive(): return
+    def go():
+        C0 = S.get('resc'); R = results(E)
+        if S.get('resc') is C0: S['resc'] = (time.time(), R, src)                # 中途按了什麼（清掉了）：這份不算，下次重看
+    S['rest'] = threading.Thread(target=go, name='VsDanceList', daemon=True); S['rest'].start()
+
+
 def state(E):
     c = _cfg(E); I = S['inst']; J = S['job']
     C_ = S.get('resc')                                                           # V0.9.05 每一支都要看好幾個檔在不在：幾千支時 4 秒內不重看（按了什麼就馬上重看）
-    if C_ and C_[2] == c['src'] and time.time() - C_[0] < 4 and len(C_[1]) > 300: R = [dict(r) for r in C_[1]]
+    if C_ and C_[2] == c['src'] and len(C_[1]) > 60:                              # V0.9.08 先給上次的（馬上有畫面），超過 4 秒的在背景重看，下一次更新就是新的
+        R = [dict(r) for r in C_[1]]
+        if time.time() - C_[0] >= 4: _res_bg(E, c['src'])
     else: R = results(E) if c['src'] else []; S['resc'] = (time.time(), [dict(r) for r in R], c['src'])
     c = dict(c); c.pop('key', None)
     LV = dict(c.get('lv') or {})

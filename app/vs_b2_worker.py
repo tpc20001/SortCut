@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS frames(id INTEGER PRIMARY KEY, file_id INTEGER NOT NU
 CREATE INDEX IF NOT EXISTS frames_file ON frames(file_id);
 CREATE TABLE IF NOT EXISTS thumbs(file_id INTEGER PRIMARY KEY, jpg BLOB);
 '''
-# state：0＝待做、1＝好了、-1＝壞檔（試了 2 次都不行）、2＝檔案不見了
+# state：0＝待做、1＝好了、-1＝壞檔（試了 2 次都不行）、2＝檔案不見了、3＝在排除的資料夾裡（V0.9.08；做好的畫面留著，不排除了就回來）
 
 
 class DB:
@@ -134,6 +134,7 @@ class Worker:
     def __init__(self, data):
         self.data = data; os.makedirs(data, exist_ok=True)
         self.db = DB(os.path.join(data, 'brain2.sqlite3'))
+        self.ex = ()
         self.models = None                                                       # 第 3 步才用：向 1.0 借模型
         self.paused = ''; self.vx = None; self.vlock = threading.Lock()
         self.cap = None                                                          # V0.8.96 主程式說：這邊的 FFmpeg 現在被壓到幾 %（讓路／主程式優先／控溫）；None＝沒被壓
@@ -222,6 +223,7 @@ class Worker:
             c.execute('DROP TABLE IF EXISTS frames')                             # 整張表丟掉比一筆一筆刪快很多（幾百萬筆也只要一下）
             c.execute('CREATE TABLE frames(id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, ts REAL DEFAULT 0, emb BLOB NOT NULL)'); c.execute('CREATE INDEX IF NOT EXISTS frames_file ON frames(file_id)')
             c.execute("UPDATE files SET state=0, tries=0, nf=0, err='' WHERE state IN (1,-1)")
+            c.execute("UPDATE files SET nf=0 WHERE state=3")                    # 排除的：舊模型的畫面也沒了，回來時要重做
             c.execute("INSERT OR REPLACE INTO meta VALUES('model',?)", (name,))
         self.db.tx(wr); self.db.full += 1
         if self.models is not None:
@@ -242,14 +244,36 @@ class Worker:
     def op_scan(self, r):
         """背景掃描（不等）：進度用事件 {ev:'scan'} 回報。roots＝[{path, photo, video}]."""
         if getattr(self, 'sc', None) and self.sc.is_alive(): return {'ok': False, 'message': '已經在掃了'}
+        self.set_ex(r.get('ex'))
         self.stop_scan = False                                                   # V0.8.88 之前按過停（沒在掃）留下的旗子不要害新的一次馬上停
         self.sc = threading.Thread(target=self.scan_all, args=(r.get('roots') or [], r.get('pext') or [], r.get('vext') or [], r.get('skip') or []), name='B2Scan', daemon=True)
         self.sc.start(); return {'started': True}
+
+    # ---- V0.9.08 🚫 排除資料夾
+    def set_ex(self, L): self.ex = tuple(os.path.normcase(os.path.normpath(str(x))).rstrip(os.sep) + os.sep for x in (L or []) if x)
+
+    def in_ex(self, d): return bool(getattr(self, 'ex', ())) and (os.path.normcase(d).rstrip(os.sep) + os.sep).startswith(self.ex)
+
+    def ex_apply(self):
+        """資料庫裡：在排除裡面的 → 3；標 3 但已經不排除的 → 回來（做過的＝好了、沒做的＝待做）."""
+        C = {}; off = []; on = []
+        for i, f, s_, nf in self.db.q('SELECT id, folder, state, nf FROM files' + ('' if getattr(self, 'ex', ()) else ' WHERE state=3')):
+            x = C.get(f)
+            if x is None: x = C[f] = self.in_ex(f or '')
+            if x and s_ != 3: off.append((i,))
+            elif not x and s_ == 3: on.append((1 if (nf or 0) > 0 else 0, i))
+        if off: self.db.many('UPDATE files SET state=3 WHERE id=?', off)
+        if on: self.db.many("UPDATE files SET state=?, tries=0, err='' WHERE id=?", on)
+        if off or on: self.db.full += 1; self.db.commit()
+        return {'off': len(off), 'on': len(on)}
+
+    def op_exclude(self, r): self.set_ex(r.get('dirs')); return self.ex_apply()
 
     def scan_all(self, roots, pext, vext, skip):
         st = {'ev': 'scan', 'run': True, 'seen': 0, 'new': 0, 'chg': 0, 'gone': 0, 'back': 0, 'root': '', 'msg': '開始看有哪些檔案', 'end': '', 'off': []}; out(st)
         end = 'done'
         try:
+            self.ex_apply()
             for R in roots:
                 if getattr(self, 'stop_scan', False): break
                 p = os.path.normpath(str(R.get('path') or ''))
@@ -268,6 +292,7 @@ class Worker:
     def scan_file(self, fp, photo, video, pext, vext, st):
         """V0.8.85 單一個檔案：新的→待做、改過→重做."""
         e = os.path.splitext(fp)[1].lower(); k = 'p' if e in pext else 'v' if e in vext else ''
+        if self.in_ex(os.path.dirname(fp)): return
         if not k or (k == 'p' and not photo) or (k == 'v' and not video): return
         try: s_ = os.stat(fp)
         except OSError: return
@@ -310,6 +335,7 @@ class Worker:
         for d, ds, fs in os.walk(root, onerror=onerr):
             if getattr(self, 'stop_scan', False): break
             ds[:] = sorted(x for x in ds if not x.startswith(('.', '$')) and x.lower() not in skip)
+            if self.ex: ds[:] = [x for x in ds if not self.in_ex(os.path.join(d, x))]
             for n in fs:
                 e = os.path.splitext(n)[1].lower()
                 k = 'p' if e in pext else 'v' if e in vext else ''
@@ -329,7 +355,7 @@ class Worker:
         flush()
         if getattr(self, 'stop_scan', False): return                             # 掃完整個資料夾才標「不見了」（中途停的不標）
         if not os.path.isdir(root): log(f'掃描：{root} 掃到一半不見了（硬碟斷線？）→ 不標「不見了」'); st['off'].append(root); return
-        cand = [(o[0], p_) for p_, o in old.items() if p_ not in seen and o[3] != 2 and not any(os.path.normcase(p_).startswith(e) for e in errd)]
+        cand = [(o[0], p_) for p_, o in old.items() if p_ not in seen and o[3] not in (2, 3) and not self.in_ex(os.path.dirname(p_)) and not any(os.path.normcase(p_).startswith(e) for e in errd)]
         gone = []; last = time.time()
         for k_, (fid, p_) in enumerate(cand):                                    # 再確認一次：真的不在了才標
             if getattr(self, 'stop_scan', False): return
@@ -781,7 +807,7 @@ class Worker:
 
     def op_list(self, r):
         """r = {folder, kind, off, lim, direct, sort: 'new'/'name'/'size'}. state 2（不見了）不列."""
-        st_ = r.get('st'); w = [f'state = {int(st_)}' if st_ in (-1, 2, 0) and st_ is not None else 'state != 2']; a = []   # V0.9.02 st＝只看壞檔（-1）、不見了（2）、還沒做（0）
+        st_ = r.get('st'); w = [f'state = {int(st_)}' if st_ in (-1, 2, 0) and st_ is not None else 'state NOT IN (2,3)']; a = []   # V0.9.02 st＝只看壞檔（-1）、不見了（2）、還沒做（0）
         if r.get('t0'): w.append('mtime >= ?'); a.append(float(r['t0']))
         if r.get('t1'): w.append('mtime < ?'); a.append(float(r['t1']))
         folder = str(r.get('folder') or '')
@@ -801,7 +827,7 @@ class Worker:
     def op_dirs(self, r):
         """下一層子資料夾：各有幾個（照片／影片）、做好幾個. r = {folder}."""
         lo, hi, f = self.rng(str(r.get('folder') or ''))
-        R = self.db.q('SELECT folder, kind, state, COUNT(*) FROM files WHERE path >= ? AND path < ? AND state != 2 GROUP BY folder, kind, state', (lo, hi))
+        R = self.db.q('SELECT folder, kind, state, COUNT(*) FROM files WHERE path >= ? AND path < ? AND state NOT IN (2,3) GROUP BY folder, kind, state', (lo, hi))
         D = {}; here = {'p': 0, 'v': 0, 'done': 0, 'n': 0}
         for fo, kd, st, c in R:
             if os.path.normcase(fo) == os.path.normcase(f): o = here
