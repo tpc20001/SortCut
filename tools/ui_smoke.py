@@ -321,6 +321,7 @@ def main():
             if not r: raise RuntimeError('熱更新沒成功：' + (root / 'LOG' / 'update_log.txt').read_text(encoding='utf-8')[-1500:])
             if list((root / 'UPDATE').glob('*.zip')): raise RuntimeError('更新包留在 UPDATE 最外層：下次開機外殼會跳視窗')
             H['w'] = qa._vs_main; H['A'] = sys.modules[type(H['w']).__module__]; w_ = None; pump(6.0)
+            from PySide6.QtCore import QCoreApplication, QEvent; t_ = time.time(); QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete); pump(0.5); print(f'     收舊畫面 {time.time() - t_ - 0.5:.1f} 秒', flush=True)   # processEvents 不會做 deleteLater（真的程式的事件迴圈會）
             import gc; from collections import Counter; aw = qa.allWidgets(); tl = [x for x in qa.topLevelWidgets()]
             print(f'  🧹 第 {n + 1} 次後：畫面元件 {len(aw)} 個、最外層 {len(tl)} 個', Counter(type(x).__module__ + '.' + type(x).__name__ for x in tl).most_common(12), flush=True)
             old = [x for x in gc.get_objects() if type(x).__name__ == 'Main' and x is not H['w']]
