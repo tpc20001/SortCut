@@ -2133,7 +2133,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
   const job=(j,i,Q)=>{const s=ST[j.state]||[j.state,'#555'],pc=j.pct||0,act=j.state==='run'||j.state==='pause';
     const ns=j.nsrc||j.src.length,src=ns===1?short(j.src[0]):short(j.src[0])+` 等 ${N(ns)} 項`;
     return `<div class="xfJ ${j.state}" data-jid="${j.id}" draggable="true"><div class="xfJh"><span class="xfN" title="按住拖曳排順序">⠿ #${j.id}</span><span class="xfSt" style="background:${s[1]}">${s[0]}</span><b class="xfPc">${pc.toFixed(pc<10?1:0)}<small>%</small></b></div>
-      <div class="xfRt"><span title="${esc(j.src.join('\n'))}">${j.mode==='move'?'✂ 搬移':'📄 複製'}　${esc(src)}</span><em>→</em><span title="${esc(j.dst)}">${esc(short(j.dst))}</span></div>
+      <div class="xfRt"><span title="${esc(j.src.join('\n'))}">${j.clear?'🧹 清空來源':j.mode==='move'?'✂ 搬移':'📄 複製'}　${esc(src)}</span><em>→</em><span title="${esc(j.dst)}">${esc(short(j.dst))}</span></div>
       <div class="rsBar${act?' big':''}"><i style="width:${pc}%"></i></div>
       <div class="xfSt2"><span>${fmtB(j.done_b)}／${fmtB(j.total_b)}${j.est_scan?'＋（還在算）':''}</span><span>${N(j.done_n||0)}／${N(j.total_n)} 個${j.skip?'・跳過 '+N(j.skip):''}</span>
         ${j.state==='run'?`<span>⚡ <b>${j.rate!=null?j.rate+' MB/s':'—'}</b></span><span>⏱ ${j.eta!=null?'還要 '+sec(j.eta)+'・'+fin(j.eta)+' 好':'算時間中…'}</span>`:''}${j.el&&!act?`<span>花了 ${sec(j.el)}</span>`:''}</div>
@@ -2180,7 +2180,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
       <div class="xfArrow">➜</div>
       <div class="xfCol"><div class="xfCh">➡ 目標資料夾</div><div class="xfList"><div class="xfIt${D.dst?'':' none'}"><span title="${esc(D.dst||'')}">${D.dst?'📂 '+esc(D.dst):'還沒選'}</span></div></div>
         <div class="row" style="gap:6px"><button class="pill" id="xfDst">📂 選目標</button><input id="xfDp" placeholder="或貼上路徑" style="flex:1;min-width:0"><button class="pill" id="xfDpa">設</button></div></div></div>
-      <div class="rsSeg"><span>方式：</span><button data-mode="copy" class="${D.mode!=='move'?'on':''}">📄 複製（原本的留著）</button><button data-mode="move" class="${D.mode==='move'?'on':''}">✂ 搬移（確認好才刪原本的）</button></div>
+      <div class="rsSeg"><span>方式：</span><button data-mode="copy" class="${D.mode!=='move'?'on':''}">📄 複製（原本的留著）</button><button data-mode="move" class="${D.mode==='move'&&!D.clear?'on':''}">✂ 搬移（確認好才刪原本的）</button><button data-mode="clear" class="${D.mode==='move'&&D.clear?'on':''}">🧹 清空來源（目標已經有一樣的就刪，沒有的才搬）</button></div>
       <div class="rsSeg"><span>速度上限：</span>${[[0,'🧠 自動（塞住就降）'],[50,'50'],[100,'100'],[200,'200 MB/s']].map(([v,n])=>`<button data-cap="${v}" class="${(+D.cap||0)===v?'on':''}">${n}</button>`).join('')}</div>
       <details class="xfAdv"${LS.get('xfAdv',false)?' open':''}><summary>⚙ 更多選項${[D.conflict==='newer'?'比較新的蓋過去':'',j.sched?'🕑 '+({'22-8':'晚上','0-7':'半夜','9-18':'白天'}[j.sched]||j.sched):'',D.verify&&D.mode!=='move'?'✔ 再抽查':'',D.junk?'🧹 跳過雜檔':'',j.after?({sleep:'😴 做完睡眠',off:'⏻ 做完關機'}[j.after]||''):''].filter(Boolean).map(x=>`<em class="xfTag">${x}</em>`).join('')}</summary>
       <div class="rsSeg"><span>同名不同大小：</span><button data-cf="rename" class="${D.conflict!=='newer'?'on':''}">另存「名字 (2)」</button><button data-cf="newer" class="${D.conflict==='newer'?'on':''}" title="來源的修改時間比較新才蓋過去，不然跳過（像同步）">比較新的蓋過去</button></div>
@@ -2220,7 +2220,7 @@ async function tXfer(){const tb=$('#tb');let T=null,lastH='';   // V0.6.83 🚛 
     if(b.id==='xfDedup'){await post({a:'dedup'});for(const k in TC)delete TC[k];lastH='';return draw()}
     if(b.dataset.mode){await post({a:'setup',mode:b.dataset.mode},1);lastH='';return draw()}
     if(b.dataset.cap!==undefined){await post({a:'setup',cap:+b.dataset.cap},1);lastH='';return draw()}
-    if(b.id==='xfGo'){b.disabled=true;await post({a:'enqueue'});lastH='';return draw()}
+    if(b.id==='xfGo'){const D=j_last.draft||{};if(D.clear&&D.mode==='move'&&!confirm('🧹 清空來源\n\n來源：'+D.src.slice(0,5).join('\n')+'\n目標：'+D.dst+'\n\n目標（含子資料夾）已經有一模一樣的：直接刪掉來源那個，不能復原。\n目標沒有的：搬過去，確認好才刪來源。\n同名但內容不同的：兩個都留。\n\n開始？'))return;b.disabled=true;await post({a:'enqueue'});lastH='';return draw()}
     if(b.id==='xfClr'){await post({a:'ctl',op:'clear_done'});lastH='';return draw()}
     if(b.dataset.op){if(b.dataset.op==='stop'&&!confirm('停止這一筆？（已經傳好的留著，之後按「繼續」會跳過已經有的）'))return;await post({a:'ctl',id:+b.dataset.id,op:b.dataset.op});lastH='';return draw()}};
   tb.addEventListener('toggle',e=>{if(e.target.classList&&e.target.classList.contains('xfAdv'))LS.set('xfAdv',e.target.open)},true);

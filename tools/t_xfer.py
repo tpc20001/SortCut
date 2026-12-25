@@ -31,7 +31,33 @@ def wait(e, n=60):
     raise RuntimeError(f'穩定搬檔測試：等太久 {[(j["id"], j["state"], j["msg"]) for j in X.view(e)["jobs"]]}')
 
 
+def t_clear():
+    """V0.9.16 🧹 清空來源：目標已經有一樣的刪來源、沒有的搬、內容不同的兩個都留、隔離區裡的不算."""
+    od = X._disk
+    for diff in (True, False):                                                   # 不同硬碟、同一顆硬碟
+        T = tempfile.mkdtemp(); data = os.path.join(T, 'data'); os.makedirs(data); S = os.path.join(T, 'src', '照片'); D = os.path.join(T, 'out')
+        def w(p, b): os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'wb').write(b)
+        A, B, C_, F, H, K = (os.urandom(n) for n in (300_000, 400_000, 5000, 9_500_000, 7000, 8000))
+        w(f'{S}/a.jpg', A); w(f'{D}/照片/a.jpg', A)                                 # 同一個位置、一樣
+        w(f'{S}/s/b.jpg', B); w(f'{D}/別的地方/改過名.jpg', B)                          # 放在別處、改過名，內容一樣
+        w(f'{S}/c.jpg', C_); w(f'{D}/照片/c.jpg', C_[:-1] + bytes([C_[-1] ^ 1]))       # 同名同大小、最後一個字不同
+        w(f'{S}/f.mp4', F); w(f'{D}/f.mp4', F[:5_000_000] + bytes([F[5_000_000] ^ 1]) + F[5_000_001:])   # 大檔中間差一個字
+        w(f'{S}/h.jpg', H); w(f'{D}/_FileCompare_待確認/重複/h.jpg', H)                 # 只在隔離區：不算有
+        w(f'{S}/k.jpg', K); os.chmod(f'{S}/k.jpg', 0o444); w(f'{D}/照片/k.jpg', K); w(f'{S}/空.txt', b'')
+        X._disk = (lambda p: 'X:' if os.sep + 'src' in str(p) else 'Y:') if diff else od
+        e = eng(data); X.setup(e, add=[S], dst=os.path.join(D, '照片') if not diff else D, mode='clear'); r = X.enqueue(e); assert r['ok'], r
+        j = wait(e)['jobs'][0]; assert j['state'] == 'done' and j.get('clear'), j
+        assert not os.path.exists(S), [x for x in os.walk(S)]
+        R = [open(os.path.join(d, f), 'rb').read() for d, _x, fs in os.walk(D) for f in fs]
+        assert R.count(A) == 1 and R.count(K) == 1 and R.count(B) == (1 if diff else 2) and R.count(C_) == 1 and R.count(F) == 1 and R.count(H) == 2 and R.count(b'') == 1, j['msg']
+        assert os.path.exists(f'{D}/照片/h.jpg') and not os.path.exists(f'{D}/照片/照片') and os.path.exists(f'{D}/照片/c (2).jpg'), j['msg']
+        assert '來源清空了' in j['msg'], j['msg']; print('  🧹', j['msg'])
+        X.setup(e, add=[data], dst=D, mode='move'); assert not X._draft(e).get('clear'); shutil.rmtree(T, ignore_errors=True)
+    X._disk = od
+
+
 def main():
+    t_clear()
     T = tempfile.mkdtemp(); data = os.path.join(T, 'data'); os.makedirs(data)
     src = os.path.join(T, 'src', 'A'); os.makedirs(os.path.join(src, 's'))
     for i in range(500): open(os.path.join(src, 's', f'p{i}.jpg'), 'wb').write(os.urandom(2000 + i))

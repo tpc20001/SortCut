@@ -11,7 +11,7 @@
 - 搬移＝先複製、確認大小一樣（大檔再抽查頭中尾）才刪來源；目標已有同名同大小的跳過（重來不用從頭）；同名不同大小另存「名字 (2)」。
 - 「每顆硬碟」累計：待傳（還要從這顆讀走的）、待收（還要寫進這顆的）、忙碌 %、讀寫速度、已用 %、剩多少。
 """
-import os, threading, time, collections, queue, shutil
+import os, sys, threading, time, collections, queue, shutil
 
 CH = 4 * 1024 * 1024
 SMALL = 8 * 1024 * 1024
@@ -83,7 +83,7 @@ def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None, junk=No
     for x in [x for x in D if x not in S]: D.pop(x, None)
     if C.get('ex'): C['ex'] = {k: v for k, v in C['ex'].items() if k in S}
     if dst is not None: C['dst'] = os.path.normpath(str(dst).strip().strip('"')) if str(dst).strip() else ''
-    if mode in ('copy', 'move'): C['mode'] = mode
+    if mode in ('copy', 'move', 'clear'): C['mode'] = 'copy' if mode == 'copy' else 'move'; C['clear'] = mode == 'clear'      # V0.9.16 clear＝🧹 清空來源：目標已經有一樣的就刪來源、沒有的才搬
     if junk is not None: C['junk'] = bool(junk)                                  # V0.7.02 跳過系統雜檔（預設關）
     if verify is not None: C['verify'] = bool(verify)                            # V0.7.05 複製完再抽查一次（預設關）
     if conflict in ('rename', 'newer'): C['conflict'] = conflict                 # V0.7.12 同名不同大小：另存 (2)（預設）／比較新的蓋過去
@@ -102,7 +102,7 @@ def route(E, a, name='', i=-1):
     if a == 'save':
         if not C.get('src') or not C.get('dst'): return {'ok': False, 'message': '上面要先有要搬的和目標'}
         nm = str(name or '').strip() or (os.path.basename(C['src'][0].rstrip('\\/')) + ' → ' + (os.path.basename(C['dst'].rstrip('\\/')) or C['dst']))
-        R = [r for r in R if r.get('name') != nm][:19]; R.insert(0, {'name': nm, 'src': C['src'], 'dst': C['dst'], 'mode': C.get('mode', 'copy'), 'junk': bool(C.get('junk'))})
+        R = [r for r in R if r.get('name') != nm][:19]; R.insert(0, {'name': nm, 'src': C['src'], 'dst': C['dst'], 'mode': 'clear' if C.get('clear') and C.get('mode') == 'move' else C.get('mode', 'copy'), 'junk': bool(C.get('junk'))})
         _CE(E).cfg.set('xfer_routes', R); return {'ok': True, 'message': f'⭐ 存好「{nm}」'}
     try: r = R[int(i)]
     except Exception: return {'ok': False, 'message': '找不到這條'}
@@ -112,6 +112,7 @@ def route(E, a, name='', i=-1):
         setup(E, src=[x for x in r['src'] if os.path.exists(x)], dst=r['dst'], mode=r.get('mode'), junk=r.get('junk'))
         if a == 'go':
             if miss and len(miss) == len(r['src']): return {'ok': False, 'message': '要搬的都找不到了（硬碟沒接？）'}
+            if r.get('mode') == 'clear': return {'ok': True, 'message': '🧹 清空來源會刪檔：已經放回上面，看過再按「開始傳送」'}
             return enqueue(E)
         return {'ok': True, 'message': f'放回上面：{r["name"]}' + (f'（{len(miss)} 項找不到，先拿掉）' if miss else '')}
     return {'ok': False, 'message': '不認得'}
@@ -341,6 +342,7 @@ def enqueue(E):
         sd = sorted({_disk(s) for s in C['src']}); dd = _disk(C['dst'])
         J = {'id': jid, 'src': C['src'], 'dst': C['dst'], 'mode': C['mode'], 'cap': int(C.get('cap') or 0), 'sd': sd, 'dd': dd,
              'disks': sorted(set(sd) | {dd}), 'state': 'wait', 't': time.time(), 'msg': '排隊中', 'junk': bool(C.get('junk')), 'verify': bool(C.get('verify')), 'conflict': C.get('conflict') or 'rename'}
+        if C.get('clear') and C['mode'] == 'move': J.update(clear=True, conflict='rename', junk=False)
         X = {k: v for k, v in (C.get('ex') or {}).items() if k in C['src'] and v}
         if X: J['ex'] = X
         Q.append(J); _saveQ(E, Q); C['src'] = []; C['ex'] = {}; _CE(E).cfg.set('xfer', C); _rmcsv(E, jid)
@@ -352,7 +354,7 @@ def enqueue(E):
         G['est'][jid] = {'n': n, 'b': b, 'by': by, 'scan': False}
     else: _estimate(E, J)
     for x in J['src']: DR.pop(x, None)
-    E.log.w(f"🚛 穩定搬檔：第 {jid} 筆排進去（{'搬移' if J['mode'] == 'move' else '複製'} {len(J['src'])} 項 → {J['dst']}；硬碟 {','.join(J['disks'])}）")
+    E.log.w(f"🚛 穩定搬檔：第 {jid} 筆排進去（{'🧹 清空來源' if J.get('clear') else '搬移' if J['mode'] == 'move' else '複製'} {len(J['src'])} 項 → {J['dst']}；硬碟 {','.join(J['disks'])}）")
     _kick(E); return {'ok': True, 'message': f'第 {jid} 筆排進傳送清單'}
 
 
@@ -687,11 +689,71 @@ def _yield(E, J, L, pace):
 def _same(a, b, sz):
     try:
         with open(a, 'rb') as fa, open(b, 'rb') as fb:
+            if sz <= SMALL: return fa.read() == fb.read()                       # V0.9.16 小檔（照片）整個比：同名同大小但內容不同的，不可以當成一樣就刪來源
             for pos in sorted({0, max(0, sz // 2 - SAMPLE // 2), max(0, sz - SAMPLE)}):
                 fa.seek(pos); fb.seek(pos)
                 if fa.read(SAMPLE) != fb.read(SAMPLE): return False
         return True
     except Exception: return False
+
+
+def _rm(p):
+    """刪來源：唯讀的先拿掉唯讀再刪."""
+    try: os.remove(p)
+    except PermissionError: os.chmod(p, 0o666); os.remove(p)
+
+
+NOIX = SKIP_DIRS | {'_filecompare_待確認', '_filecompare_轉檔後隔離區', '_to_delete'}      # 隔離區裡的不算「目標已經有」：那些之後可能會被刪掉
+
+
+class _Has:
+    """V0.9.16 🧹 清空來源：目標整個資料夾（含子資料夾）本來就有哪些檔，照大小記。放在哪、叫什麼名字都認得；要整個內容一模一樣才算有."""
+
+    def __init__(self, dst, L, skip=()):
+        self.m = {}; self.n = 0; st = [dst]; bad = {_nc(x) for x in skip}
+        while st and not L['stop']:
+            d = st.pop()
+            try: it = list(os.scandir(d))
+            except OSError: continue
+            for e in it:
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        if e.name.lower() not in NOIX and _nc(e.path) not in bad: st.append(e.path)
+                    elif e.is_file(follow_symlinks=False) and not e.name.endswith(('.sortcut_part', '.sortcut_part.pos')) and _nc(e.path) not in bad:
+                        self.m.setdefault(e.stat().st_size, []).append(e.path); self.n += 1
+                        if self.n % 2000 == 0: L['msg'] = f'🧹 先看目標有哪些檔：{self.n:,} 個'
+                except OSError: pass
+
+    def find(self, src, sz, dst, L):
+        """目標裡跟 src 內容一模一樣的那個檔；沒有回 ''."""
+        if not sz: return ''                                                      # 空檔沒有內容可以比：照一般搬
+        bn = os.path.basename(src).lower(); nd = _nc(dst)
+        for p in sorted(self.m.get(sz) or [], key=lambda p: (_nc(p) != nd, os.path.basename(p).lower() != bn)):
+            if _full(src, p, L): return p
+        return ''
+
+
+def _full(a, b, L):
+    """兩個檔從頭到尾一模一樣嗎（其實是同一個檔、或讀不到 → 不算）."""
+    try:
+        if os.path.samefile(a, b) or os.path.getsize(a) != os.path.getsize(b): return False
+        with open(a, 'rb') as fa, open(b, 'rb') as fb:
+            while True:
+                if L['stop']: raise InterruptedError
+                x = fa.read(CH)
+                if x != fb.read(CH): return False
+                if not x: return True
+    except OSError as ex:
+        if isinstance(ex, InterruptedError): raise
+        return False
+
+
+def _followed(a, b):
+    """影片有分級、預覽圖的：紀錄跟到目標那一個."""
+    try:
+        f = getattr(sys.modules.get('fc_fcore'), 'MOVED', {}).get('fn')
+        if f: f(str(a), str(b))
+    except Exception: pass
 
 
 class _Dst:
@@ -887,6 +949,7 @@ def retry(E, jid):
         nid = max([j['id'] for j in Q] + [0]) + 1
         N = {'id': nid, 'src': [], 'pairs': P, 'dst': J['dst'], 'mode': J['mode'], 'cap': J.get('cap', 0),
              'sd': J.get('sd'), 'dd': J.get('dd'), 'disks': J.get('disks'), 'state': 'wait', 't': time.time(), 'msg': '排隊中', 'retry_of': jid}
+        if J.get('clear'): N['clear'] = True
         N['src'] = [p[0] for p in P]; Q.append(N); _saveQ(E, Q); _rmcsv(E, nid)
         by = {}
         for a, _b in P:
@@ -901,11 +964,16 @@ def retry(E, jid):
 def _run(E, J, L):
     jid = J['id']; mode = J['mode']; final = ('fail', '出錯'); D = _Dst(); dirs = set(); RC = _Rec(E, jid); L.setdefault('ren', []); VF = []
     same_disk = mode == 'move' and all(_disk(s) == _disk(J['dst']) for s in J['src'])
+    clr = bool(J.get('clear')); has = None; ndup = 0; bdup = 0
+    def base_(s):                                                                # 🧹 選的目標就是同名的那個資料夾（E:\\照片 → N:\\照片）：直接併進去，不要多一層
+        b = os.path.basename(s.rstrip('\\/')) or s[:1]
+        return '' if clr and os.path.isdir(s) and os.path.basename(J['dst'].rstrip('\\/')).lower() == b.lower() else b
     try:
         pace = _Pace(L, int(J.get('cap') or 0)); Qf = queue.Queue(maxsize=20000); todo = []
+        if clr: L['msg'] = '🧹 先看目標有哪些檔…'; has = _Has(J['dst'], L, J['src'])
         for s in ([] if J.get('pairs') else J['src']):                           # 同一顆硬碟上搬移整個資料夾：直接改位置
             t = os.path.join(J['dst'], os.path.basename(s.rstrip('\\/')) or s[:1])
-            if same_disk and not os.path.exists(t) and not (J.get('ex') or {}).get(s) and not J.get('junk'):   # V0.7.02 有取消勾選／跳過雜檔：不能整包改位置
+            if same_disk and not clr and not os.path.exists(t) and not (J.get('ex') or {}).get(s) and not J.get('junk'):   # V0.7.02 有取消勾選／跳過雜檔：不能整包改位置
                 try:
                     os.makedirs(J['dst'], exist_ok=True); es = _G(E)['est'].get(jid) or {}
                     os.rename(s, t); L['done_n'] += 1; L['msg'] = f'同一顆硬碟：直接改位置 {os.path.basename(t)}'; RC.w('直接改位置', s, t)
@@ -927,7 +995,7 @@ def _run(E, J, L):
                         try: z = os.path.getsize(s)
                         except OSError: continue
                         L['total_n'] += 1; L['total_b'] += z; Qf.put((s, os.path.join(J['dst'], os.path.basename(s)), z)); continue
-                    base = os.path.basename(s.rstrip('\\/')) or s[:1]
+                    base = base_(s)
                     for p, rel, z in _walk(s, (J.get('ex') or {}).get(s), J.get('junk')):
                         if L['stop']: break
                         L['total_n'] += 1; L['total_b'] += z; Qf.put((p, os.path.join(J['dst'], base, rel, os.path.basename(p)), z))
@@ -942,13 +1010,18 @@ def _run(E, J, L):
             now = time.time()
             if now - last_h > 0.5: L['hist'].append((now, L['done_b'])); last_h = now; _spd(L)
             try:
+                if clr:
+                    p_ = has.find(src, sz, dst, L)
+                    if p_: _rm(src); _followed(src, p_); dirs.add(os.path.dirname(src)); ndup += 1; bdup += sz; L['skip'] += 1; L['done_b'] += sz; RC.w('目標已經有', src, p_, sz, '內容一模一樣，刪了來源'); continue
                 D.mk(os.path.dirname(dst)); have = D.size(dst)
                 if same_disk and have is None:
-                    os.rename(src, dst); D.add(dst, sz); L['done_n'] += 1; L['done_b'] += sz; dirs.add(os.path.dirname(src)); RC.w('直接改位置', src, dst, sz); continue
+                    os.rename(src, dst); D.add(dst, sz); L['done_n'] += 1; L['done_b'] += sz; dirs.add(os.path.dirname(src)); RC.w('直接改位置', src, dst, sz)
+                    if clr: _followed(src, dst)
+                    continue
                 d0 = dst
                 if have == sz:
                     if mode == 'move':
-                        if sz <= SMALL or _same(src, dst, sz): os.remove(src); dirs.add(os.path.dirname(src)); L['skip'] += 1; L['done_b'] += sz; RC.w('跳過', src, dst, sz, '目標已經有一樣的（刪了來源）'); continue
+                        if _same(src, dst, sz): _rm(src); dirs.add(os.path.dirname(src)); L['skip'] += 1; L['done_b'] += sz; RC.w('跳過', src, dst, sz, '目標已經有一樣的（刪了來源）'); continue
                         dst = D.free(dst)
                     else: L['skip'] += 1; L['done_b'] += sz; RC.w('跳過', src, dst, sz, '目標已經有同名同大小'); continue
                 elif have is not None and have >= 0 and J.get('conflict') == 'newer':            # V0.7.12 同名不同大小：來源比較新才蓋過去，不然跳過
@@ -963,7 +1036,9 @@ def _run(E, J, L):
                     if len(L['ren']) < 300: L['ren'].append([src, dst])
                     L['nren'] = L.get('nren', 0) + 1
                 if mode == 'move':
-                    if os.path.getsize(dst) == sz and (sz <= SMALL or _same(src, dst, sz)): os.remove(src); dirs.add(os.path.dirname(src)); dst == d0 and RC.w('搬好', src, dst, sz)
+                    if os.path.getsize(dst) == sz and (sz <= SMALL or _same(src, dst, sz)):
+                        _rm(src); dirs.add(os.path.dirname(src)); dst == d0 and RC.w('搬好', src, dst, sz)
+                        if clr: _followed(src, dst)
                     else: L['fail'].append([src, '複製完對不上，來源留著', dst]); RC.w('失敗', src, dst, sz, '複製完對不上，來源留著')
                 elif dst == d0: RC.w('複製好', src, dst, sz)
                 if J.get('verify') and mode == 'copy' and len(VF) < 500000: VF.append((src, dst, sz))
@@ -993,6 +1068,9 @@ def _run(E, J, L):
                     if os.path.normcase(p) in tops: break
                     p = os.path.dirname(p)
         vmsg = ''
+        if clr:
+            left = sum(1 for x in todo for _p in (_walk(x) if os.path.isdir(x) else [x] if os.path.exists(x) else []))
+            vmsg = f"；🧹 目標已經有的 {ndup:,} 個刪了來源（空出 {bdup / 1e9:.2f} GB）、搬過去 {L['done_n']:,} 個；" + ('來源清空了' if not left else f'來源還剩 {left:,} 個檔')
         if VF and not stopped:                                                   # V0.7.05 ✔ 複製完再抽查一次（頭中尾各 64 KB）
             bad = 0; t_ = time.time()
             for i, (a, b, z) in enumerate(VF):
@@ -1002,7 +1080,7 @@ def _run(E, J, L):
             vmsg = f"；✔ 抽查 {len(VF):,} 個" + (f"、⚠ {bad} 個不一樣" if bad else '都一樣')
         el = time.time() - L['t0']
         msg = (('⏹ 停了：' if stopped else '⚠ 做完了（有失敗）：' if L['fail'] else '✅ 好了：') + f"{L['done_n']:,} 個檔、{L['done_b'] / 1e9:.2f} GB、{el / 60:.1f} 分鐘"
-               + (f"、平均 {L['done_b'] / max(1, el) / 1e6:.0f} MB/s" if el > 1 else '') + (f"；跳過 {L['skip']:,}（目標已經有）" if L['skip'] else '') + (f"；失敗 {len(L['fail'])}" if L['fail'] else '') + vmsg)
+               + (f"、平均 {L['done_b'] / max(1, el) / 1e6:.0f} MB/s" if el > 1 else '') + (f"；跳過 {L['skip']:,}（目標已經有）" if L['skip'] and not clr else '') + (f"；失敗 {len(L['fail'])}" if L['fail'] else '') + vmsg)
         final = ('stop' if stopped else 'fail' if L['fail'] else 'done', msg)
         E.log.w(f'🚛 第 {jid} 筆：' + msg + f"（硬碟塞住降速 {pace.slow_n} 次、寫進去最久 {pace.lat_max:.1f} 秒、最後限速 {L.get('lim') or '不限'}；{','.join(J.get('disks') or [])}）")
     except Exception as ex:
@@ -1038,7 +1116,7 @@ def _label(E, X, p):
 
 def view(E):
     G = _G(E); C = _draft(E); now = time.time()
-    out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'cap': C.get('cap', 0), 'junk': bool(C.get('junk')), 'verify': bool(C.get('verify')), 'conflict': C.get('conflict') or 'rename'}, 'jobs': [], 'disks': [],
+    out = {'ok': True, 'draft': {'src': C.get('src', []), 'dst': C.get('dst', ''), 'mode': C.get('mode', 'copy'), 'clear': bool(C.get('clear')), 'cap': C.get('cap', 0), 'junk': bool(C.get('junk')), 'verify': bool(C.get('verify')), 'conflict': C.get('conflict') or 'rename'}, 'jobs': [], 'disks': [],
            'after': _CE(E).cfg.get('xfer_after') or '', 'win': os.name == 'nt', 'sched': _CE(E).cfg.get('xfer_sched') or '', 'watch': [{'src': w['src'], 'dst': w['dst'], 'mode': w.get('mode'), 'on': bool(w.get('on')), 'n': w.get('n', 0), 'last': w.get('last')} for w in watches(E)], 'routes': [{'name': r['name'], 'n': len(r['src']), 'dst': r['dst'], 'mode': r.get('mode')} for r in routes(E)]}
     DR = G.setdefault('dr', {}); it = []; act = _active(E)
     for x in C.get('src', []):

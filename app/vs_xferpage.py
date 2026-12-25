@@ -204,7 +204,7 @@ class JobCard(QFrame):
         self.setStyleSheet(f"#xfj{{border:1px solid #3a4656;border-left:5px solid {s[1] if j['state'] != 'wait' else '#455a75'};border-radius:10px}}")
         self.st.setText(s[0]); self.st.setStyleSheet(f'background:{s[1]};color:white;font-weight:700;padding:2px 9px;border-radius:9px')
         ns = j.get('nsrc') or len(j['src']); src = _short(j['src'][0]) + (f" 等 {ns:,} 項" if ns > 1 else '')
-        self.rt.setText(f"{'✂ 搬移' if j['mode'] == 'move' else '📄 複製'}　{src}　<span style='color:#8a96a8'>→</span>　{_short(j['dst'])}"); self.rt.setToolTip('\n'.join(j['src']) + '\n→ ' + j['dst'])
+        self.rt.setText(f"{'🧹 清空來源' if j.get('clear') else '✂ 搬移' if j['mode'] == 'move' else '📄 複製'}　{src}　<span style='color:#8a96a8'>→</span>　{_short(j['dst'])}"); self.rt.setToolTip('\n'.join(j['src']) + '\n→ ' + j['dst'])
         pc = j.get('pct') or 0; self.pc.setText(f"{pc:.1f}<small>%</small>" if pc < 100 else '100<small>%</small>'); self.bar.setValue(int(pc * 10))
         self.bar.setStyleSheet('QProgressBar{background:#2a3340;border-radius:5px}QProgressBar::chunk{border-radius:5px;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #2f9bff,stop:1 #4dd68a)}')
         t = f"{_fb(j.get('done_b'))}／{_fb(j.get('total_b'))}{'＋（還在算）' if j.get('est_scan') else ''}　{j.get('done_n') or 0:,}／{j.get('total_n') or 0:,} 個" + (f"・跳過 {j['skip']:,}" if j.get('skip') else '')
@@ -286,7 +286,7 @@ class XferPage(QWidget):
             b = QPushButton(txt); b.clicked.connect(fn); rb.addWidget(b)
         rb.addStretch(1); rc.addStretch(1)
         o = QHBoxLayout(); dv.addLayout(o)
-        o.addWidget(QLabel('方式：')); self.mode = QComboBox(); self.mode.addItem('📄 複製（原本的留著）', 'copy'); self.mode.addItem('✂ 搬移（確認好才刪原本的）', 'move'); o.addWidget(self.mode)
+        o.addWidget(QLabel('方式：')); self.mode = QComboBox(); self.mode.addItem('📄 複製（原本的留著）', 'copy'); self.mode.addItem('✂ 搬移（確認好才刪原本的）', 'move'); self.mode.addItem('🧹 清空來源（目標已經有一樣的就刪，沒有的才搬）', 'clear'); o.addWidget(self.mode)
         self.aft = QComboBox()
         for k_, n_ in (('', '全部做完後：不動'), ('sleep', '全部做完後：😴 睡眠'), ('off', '全部做完後：⏻ 關機（60 秒後）')): self.aft.addItem(n_, k_)
         self.aft.activated.connect(lambda _i: self.win.msg(self.XF.set_after(self.E, self.aft.currentData()).get('message', ''), 3000))
@@ -537,6 +537,9 @@ class XferPage(QWidget):
         if ok and t.strip(): self._setup(dst=t.strip().strip('"'))
 
     def _go(self):
+        D = self.XF._draft(self.E)
+        if D.get('clear') and D.get('mode') == 'move' and D.get('src') and D.get('dst'):      # V0.9.16 🧹 會真的刪檔：先問
+            if QMessageBox.question(self, '🧹 清空來源', '來源：\n' + '\n'.join(D['src'][:6]) + f"\n\n目標：\n{D['dst']}\n\n目標（含子資料夾）已經有一模一樣的：直接刪掉來源那個，不能復原。\n目標沒有的：搬過去，確認好才刪來源。\n同名但內容不同的：兩個都留，搬過去的叫「名字 (2)」。\n\n開始？") != QMessageBox.Yes: return
         r = self.XF.enqueue(self.E); self.win.msg(r.get('message', ''), 4000)
         if not r.get('ok'): QMessageBox.information(self, '🚛 穩定搬檔', r.get('message', ''))
         self.refresh()
@@ -576,7 +579,7 @@ class XferPage(QWidget):
             self.junk.blockSignals(True); self.junk.setChecked(bool(D.get('junk'))); self.junk.blockSignals(False)
             self.cfl.setCurrentIndex(1 if D.get('conflict') == 'newer' else 0)
             self.vfy.blockSignals(True); self.vfy.setChecked(bool(D.get('verify'))); self.vfy.setVisible(D['mode'] != 'move'); self.vfy.blockSignals(False)
-            self.mode.setCurrentIndex(1 if D['mode'] == 'move' else 0); self.spd.blockSignals(True); self.spd.setValue(min(20, round(int(D.get('cap') or 0) / 25))); self.spd.blockSignals(False); self.spd_l.setText('🧠 自動' if not D.get('cap') else f"{int(D['cap'])} MB/s")
+            self.mode.setCurrentIndex(2 if D.get('clear') and D['mode'] == 'move' else 1 if D['mode'] == 'move' else 0); self.spd.blockSignals(True); self.spd.setValue(min(20, round(int(D.get('cap') or 0) / 25))); self.spd.blockSignals(False); self.spd_l.setText('🧠 自動' if not D.get('cap') else f"{int(D['cap'])} MB/s")
             self.go.setEnabled(bool(D['src'] and D['dst']))
         sm = D.get('sum') or {}; scan = bool(sm.get('scan'))
         tsig = (tuple(D['src']), tuple(str(i.get('dup')) for i in D.get('items') or []), tuple((x['id'], x['state']) for x in j['jobs']))   # V0.6.85 數字變不重畫
