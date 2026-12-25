@@ -22,41 +22,6 @@ def _sec(s):
     s = int(round(float(s or 0))); return f'{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}' if s >= 3600 else f'{s // 60}:{s % 60:02d}'
 
 
-class DualCap(QWidget):
-    """V0.7.74 同一條軸上兩個點：右點＝總效能上限，左點＝其中給「轉 480p 給幫手」的 %；中間那段＝本機 AI."""
-    changed = Signal(int, int); done = Signal(int, int)
-
-    def __init__(self, tot, px):
-        super().__init__(); self.tot = tot; self.px = px; self._d = None; self.setMinimumHeight(30); self.setMinimumWidth(160); self.setCursor(Qt.PointingHandCursor)
-
-    def _x(self, v): return 10 + (self.width() - 20) * v / 100
-
-    def _v(self, x): return max(0, min(100, round((x - 10) / max(1, self.width() - 20) * 10) * 10))
-
-    def paintEvent(self, e):
-        q = QPainter(self); q.setRenderHint(QPainter.Antialiasing); y = self.height() // 2
-        for a, b, col in ((0, 100, '#3a4250'), (0, self.px, '#4dc9ff'), (self.px, self.tot, '#ff4d8d')):
-            q.setPen(QPen(QColor(col), 6, Qt.SolidLine, Qt.RoundCap)); q.drawLine(int(self._x(a)), y, int(self._x(b)), y)
-        for v, col in ((self.px, '#4dc9ff'), (self.tot, '#ff4d8d')):
-            q.setPen(QPen(QColor('#ffffff'), 2)); q.setBrush(QColor(col)); q.drawEllipse(int(self._x(v)) - 8, y - 8, 16, 16)
-
-    def mousePressEvent(self, e):
-        x = e.position().x(); self._d = 'px' if abs(x - self._x(self.px)) < abs(x - self._x(self.tot)) else 'tot'
-        if self.px == self.tot - 10 and x > self._x(self.tot): self._d = 'tot'
-        self.mouseMoveEvent(e)
-
-    def mouseMoveEvent(self, e):
-        if not self._d: return
-        v = self._v(e.position().x())
-        if self._d == 'tot': self.tot = max(10, v); self.px = min(self.px, self.tot - 10)
-        else: self.px = max(0, min(v, self.tot - 10))
-        self.update(); self.changed.emit(self.tot, self.px)
-
-    def mouseReleaseEvent(self, e):
-        if self._d: self._d = None; self.done.emit(self.tot, self.px)
-
-
-
 class DancePage(QWidget):
     got = Signal(object, bool)
 
@@ -71,15 +36,10 @@ class DancePage(QWidget):
         b = QPushButton('📁 選…'); b.clicked.connect(lambda: self._pick('src')); r.addWidget(b); v.addLayout(r)
         r = QHBoxLayout(); r.addWidget(QLabel('② 精華放哪：')); self.l_out = QLabel(c['out'] or '還沒選'); self.l_out.setWordWrap(True); r.addWidget(self.l_out, 1)
         b = QPushButton('📁 選…'); b.clicked.connect(lambda: self._pick('out')); r.addWidget(b); v.addLayout(r)
-        r = QHBoxLayout(); r.addWidget(QLabel('⚡ 效能'))
-        self.cap = DualCap(int(c['cap']), int(c.get('pxcap') or 0)); self.l_cap = QLabel('')                       # V0.7.74 兩個點：轉 480p（藍）＋本機 AI（粉紅）＝總效能
-        def _cl(t, x): self.l_cap.setText(f"總 {t}%＝🔵 轉 480p {x}%＋🩷 AI {t - x}%")
-        self.cap.changed.connect(_cl); _cl(self.cap.tot, self.cap.px)
-        self.cap.done.connect(lambda t, x: DN.setup(self.E, cap=t, pxcap=x))
-        r.addWidget(self.cap, 1); r.addWidget(self.l_cap)
-        r.addWidget(QLabel('　🎯 靈敏度')); self.sn = QDoubleSpinBox(); self.sn.setRange(0.5, 2.0); self.sn.setSingleStep(0.1); self.sn.setValue(float(c['sens'])); self.sn.valueChanged.connect(lambda x: DN.setup(self.E, sens=x)); r.addWidget(self.sn)
+        r = QHBoxLayout(); self.c_px = QCheckBox('🔵 先轉成 480p 再給幫手'); self.c_px.setToolTip('打勾：先在這台轉小再傳（在外面、網路慢的時候）；不勾：幫手直接拿原檔（同一個區網）')
+        self.c_px.setChecked(int(c.get('pxcap') or 0) > 0); self.c_px.toggled.connect(lambda x: DN.setup(self.E, px480=x)); r.addWidget(self.c_px); r.addStretch(1)      # V0.9.15 效能拉桿拿掉：用多少改到 🚦 效能調度調
+        r.addWidget(QLabel('🎯 靈敏度')); self.sn = QDoubleSpinBox(); self.sn.setRange(0.5, 2.0); self.sn.setSingleStep(0.1); self.sn.setValue(float(c['sens'])); self.sn.valueChanged.connect(lambda x: DN.setup(self.E, sens=x)); r.addWidget(self.sn)
         r.addWidget(QLabel('　最短')); self.mn = QSpinBox(); self.mn.setRange(2, 120); self.mn.setValue(int(c['min'])); self.mn.setSuffix(' 秒'); self.mn.valueChanged.connect(lambda x: DN.setup(self.E, min=x)); r.addWidget(self.mn); v.addLayout(r)
-        h = QLabel('效能：右邊的點＝總共用多少；左邊的點＝其中先拿去把影片轉成 480p 給幫手電腦（有幫手連上時才用），剩下的給這台的 AI。AI 跑一段、停一段，平常用電腦不卡'); h.setStyleSheet('color:#8a96a8'); v.addWidget(h)
         r = QHBoxLayout(); self.c_auto = QCheckBox('全自動：AI 沒裝就自己裝（失敗會重試），有新影片就自己看、自己剪'); self.c_auto.setChecked(bool(c['auto'])); self.c_auto.toggled.connect(lambda x: DN.setup(self.E, auto=x)); r.addWidget(self.c_auto, 1)
         self.b_ins = QPushButton('⬇ 安裝 AI（約 400 MB）'); self.b_ins.clicked.connect(lambda: self._say(DN.install(self.E))); r.addWidget(self.b_ins)
         b = QPushButton('▶ 開始看'); b.clicked.connect(lambda: self._say(DN.start(self.E))); r.addWidget(b)
@@ -183,10 +143,8 @@ class DancePage(QWidget):
                      + f"\n✔ 已完成 {Sm['done']:,}　💃 有跳舞 {Sm['dance']:,}　🎬 精華 {_fb(Sm['oz'])}　（共 {Sm['n']:,} 支，{_fb(Sm['z'])}）")
         X = S.get('sys') or {}                                                          # V0.7.89 這台電腦狀態＋瓶頸（幫手才有）
         if X: m.append(f"🖥 CPU {X.get('cpu', '—')}%・記憶體 {X.get('ram', '—')}%・顯卡 {X.get('gpu', '—')}%（編碼 {X.get('enc', '—')}%／解碼 {X.get('dec', '—')}%）・顯卡記憶體 {X.get('vram', '—')}%・顯卡 {X.get('gt', '—')}°・CPU {X.get('ct') if X.get('ct') is not None else '—'}°・網路 ⬇{X.get('rx', '—')} ⬆{X.get('tx', '—')} MB/s")
-        SB = S.get('sb')                                                               # V0.7.93 跟 TikLive 共用總上限
-        if SB:
-            m.append(f"🤝 總上限 {SB['total']}%（跟 TikLive 共用）：" + (f"TikLive 也在忙 → 公平分，SortCut 用 {SB['share']}%" if SB['tl_on'] else ('TikLive 閒著 → SortCut 可以用全部' if SB['tl_seen'] else 'TikLive 還沒回報（舊版）')))
-            if not self.cap._d and self.cap.tot != SB['total']: self.cap.tot = SB['total']; self.cap.px = min(self.cap.px, self.cap.tot - 10); self.cap.update(); self.cap.changed.emit(self.cap.tot, self.cap.px)
+        if S.get('cfg'):
+            if self.c_px.isChecked() != (int(S['cfg'].get('pxcap') or 0) > 0): self.c_px.blockSignals(True); self.c_px.setChecked(int(S['cfg'].get('pxcap') or 0) > 0); self.c_px.blockSignals(False)
         if S.get('tly'): m.append(f"🟣 TikLive 正在用顯示卡（要 {S['tly']['cap']}%）：SortCut 的 AI 先退到 {S.get('aicap')}%")
         D = (S.get('lite') or {}).get('diag')
         if D and D.get('who'): m.append(f"🔎 瓶頸：{D['who']}　{D['why']}")
@@ -195,7 +153,7 @@ class DancePage(QWidget):
         L = []
         for h in S['helpers']:
             now = f"算 {h['cur']} {round(h['pct'] or 0)}%" if h['cur'] else ('等下一支' if h['on'] else f"{h['ago']} 秒前")
-            L.append(f"{'🟢' if h['on'] else '⚪'} {h.get('lab') or h['name']}　{now}・算完 {h['done']} 支" + (f"・效能 {h['cap']}%" if h['cap'] else ''))
+            L.append(f"{'🟢' if h['on'] else '⚪'} {h.get('lab') or h['name']}　{now}・算完 {h['done']} 支")
         self.l_hl.setText('\n'.join(L) or '還沒有幫手電腦連上來')
         hs = S['hs']; self.l_hs.setText((f"{'🟢' if hs['run'] else '⚪'} " + (f"正在算 {hs['cur']} {round(hs['pct'] or 0)}%・" if hs['cur'] else '') + f"{hs['msg'] or ''}・算完 {hs['done']} 支") if self.c_hon.isChecked() else '')
         self.pg.setVisible(bool(I['run'] or J['run'])); self.pg.setValue(int(I['pct'] if I['run'] else J['pct'] or 0))

@@ -903,19 +903,18 @@ class BgPage(QWidget):
     def __init__(self, win):
         super().__init__(); self.win = win; self.ct_sig = None; self.ct_w = {}
         v = QVBoxLayout(self); v.setContentsMargins(10, 10, 10, 10)
-        g = QGroupBox('⏯ 總控制：每一項都可以暫停／繼續／立刻停、調先後順序（電腦太忙時從最下面的先讓路）'); gv = QVBoxLayout(g); v.addWidget(g)
+        g = QGroupBox('⏯ 總控制：每一項都可以暫停／繼續／立刻停（誰先、用多少在右上角 🚦 效能調度）'); gv = QVBoxLayout(g); v.addWidget(g)
         self.ct = QTableWidget(0, 9); self.ct.setHorizontalHeaderLabels(['順序', '項目', '狀態', '總進度', '停在／最近在做', '', '', '', ''])
         self.ct.verticalHeader().setVisible(False); self.ct.setEditTriggers(QAbstractItemView.NoEditTriggers); self.ct.setSelectionMode(QAbstractItemView.NoSelection)
         for i, w in enumerate((50, 170, 120, 200, 260, 80, 90, 36, 36)): self.ct.setColumnWidth(i, w)
-        self.ct.setMinimumHeight(140); gv.addWidget(self.ct)
+        self.ct.setColumnHidden(7, True); self.ct.setColumnHidden(8, True); self.ct.setMinimumHeight(140); gv.addWidget(self.ct)
         r = QHBoxLayout(); gv.addLayout(r)
-        ba = QPushButton('⏸ 全部暫停'); bb = QPushButton('▶ 全部繼續（照順序慢慢加）'); self.guard = QCheckBox('電腦太忙自動讓路'); self.cmax = QSpinBox(); self.cmax.setRange(50, 100); self.cmax.setPrefix('CPU 超過 '); self.cmax.setSuffix('%')
+        ba = QPushButton('⏸ 全部暫停'); bb = QPushButton('▶ 全部繼續（照順序慢慢加）')
         self.ramp = QSpinBox(); self.ramp.setRange(0, 300); self.ramp.setPrefix('慢慢加速：每 '); self.ramp.setSuffix(' 秒多開 1 個')
-        for w_ in (ba, bb, self.guard, self.cmax, self.ramp): r.addWidget(w_)
+        for w_ in (ba, bb, self.ramp): r.addWidget(w_)
         r.addStretch(1)
         self.glog = QLabel(''); self.glog.setObjectName('muted'); self.glog.setWordWrap(True); gv.addWidget(self.glog)
         ba.clicked.connect(lambda: (ENG.bg_all(True), self.refresh())); bb.clicked.connect(lambda: (ENG.bg_all(False), self.refresh()))
-        self.guard.toggled.connect(lambda on: ENG.cfg.set('cpu_guard', bool(on))); self.cmax.valueChanged.connect(lambda x: ENG.cfg.set('cpu_max', int(x)))
         self.ramp.valueChanged.connect(lambda x: ENG.cfg.set('bg_ramp_sec', int(x)))
         g2 = QGroupBox('最近的工作'); g2v = QVBoxLayout(g2); v.addWidget(g2, 1)
         self.tb = QTableWidget(0, 5); self.tb.setHorizontalHeaderLabels(['時間', '工作', '狀態', '進度', '結果']); self.tb.verticalHeader().setVisible(False)
@@ -925,7 +924,7 @@ class BgPage(QWidget):
         self.load_guard(); self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1000)
 
     def load_guard(self):
-        for w_, val in ((self.guard, ENG.cfg.get('cpu_guard') is not False), (self.cmax, int(ENG.cfg.get('cpu_max') or 90)), (self.ramp, int(ENG.cfg.get('bg_ramp_sec') if ENG.cfg.get('bg_ramp_sec') is not None else 20))):
+        for w_, val in ((self.ramp, int(ENG.cfg.get('bg_ramp_sec') if ENG.cfg.get('bg_ramp_sec') is not None else 20)),):
             w_.blockSignals(True); (w_.setChecked(val) if isinstance(w_, QCheckBox) else w_.setValue(val)); w_.blockSignals(False)
 
     def refresh(self):

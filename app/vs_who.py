@@ -243,7 +243,7 @@ def _texts(E):
         J = D.S['job']; HS = D.HS; c = D._cfg(E)
         if J.get('run'):
             T['dance']['job'] = True; n = int(J.get('n') or 0)
-            T['dance']['text'] = ('在等 AI 大腦（輪流用顯示卡）' if D.TURN.get('wait') else '喘口氣中（效能上限）' if J.get('paused') else f'正在看 {n} 支' if n else '準備看下一支') + (f"・{round(J.get('pct') or 0)}%" if n else '')
+            T['dance']['text'] = ('在等 AI 大腦（輪流用顯示卡）' if D.TURN.get('wait') else '喘口氣中（照分到的份量）' if J.get('paused') else f'正在看 {n} 支' if n else '準備看下一支') + (f"・{round(J.get('pct') or 0)}%" if n else '')
             T['dance']['sub'] = str(J.get('cur') or '')[:90]
         elif HS.get('run'):
             sc = HS.get('sc') or {}; T['dance']['job'] = True

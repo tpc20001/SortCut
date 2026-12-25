@@ -7,7 +7,7 @@ import vs_gpus as G, vs_dual as U
 G.S['fake_dx'] = [{'i': 0, 'name': 'NVIDIA GeForce RTX 3060', 'ven': 0x10DE, 'soft': False, 'luid': 'L0', 'bus': 1, 'out': True}, {'i': 1, 'name': 'NVIDIA GeForce GTX 1080 Ti', 'ven': 0x10DE, 'soft': False, 'luid': 'L1', 'bus': 5, 'out': False}]
 def oth(a): Y.obj.sample = {'by': {A: {'gpu': a, 'gpu_vs': 0}, B_: {'gpu': 0, 'gpu_vs': 0}}}; U.S['smp'] = 0; U._tick(E); U.S['idle'][A] = 0 if a >= 20 else time.time() - 900
 U.start(E); assert U.setup(E, {'on': True})['ok']; oth(0)
-import vs_sched; vs_sched.share = lambda a: 6.0 if SL[0] else None; SL = [1]
+SL = [1]; ot_ = B._tell; B._tell = lambda op, k, v: ot_(op, k, 6.0 if op == 'duty' and SL[0] else v)      # 假模型太快：放慢（第二張卡沒有中央給的份量）
 M = '/tmp/b2t/media3'; shutil.rmtree(M, ignore_errors=True); os.makedirs(M)
 subprocess.run(['/usr/local/bin/python3', '-c', f"from PIL import Image; import random\nfor i in range(9000): Image.new('RGB', (64, 48), (random.randrange(256), random.randrange(256), i % 256)).save('{M}/p%05d.jpg' % i)"], check=True)
 kids = lambda: [l for l in subprocess.run(['ps', '-eo', 'pid,args'], capture_output=True, text=True).stdout.splitlines() if '--embed' in l and 'ps -eo' not in l]

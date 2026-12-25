@@ -61,33 +61,18 @@ body.fabic #sysFab button .fbt{display:none}body.fabic #sysFab button{padding:0 
 body.mswc header .msw{display:inline-flex;min-width:0;width:auto!important;gap:2px}body.mswc header .msw .msw-k{display:none}
 body.mswc header .msw button{padding:4px 10px;flex:0 0 auto}body.mswc header .msw button:not(.on) span{display:none}
 body.mswc header .msw button.on{background:var(--k);color:#0b1018;box-shadow:0 2px 10px color-mix(in srgb,var(--k) 55%,transparent)}
-/* ---- 🤝 右上角讓路等級 Lv 1～10（V0.5.71） ---- */
-.lvb{--lc:#2ecc71;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px 0 8px;border-radius:13px;border:1px solid color-mix(in srgb,var(--lc) 55%,transparent);
-  background:rgba(127,140,160,.14);color:var(--lc);font:800 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;flex:0 0 auto;white-space:nowrap}
-.lvb .lvbars{display:inline-flex;align-items:flex-end;gap:1.5px;height:16px}.lvb .lvbars i{width:3px;border-radius:1px;background:rgba(127,140,160,.35)}
-.lvb .lvbars i.on{background:var(--lc)}.lvb.off{--lc:#7f8a99}
-.lvm{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px}
-.lvm>div{background:var(--card,#151a21);color:inherit;border:1px solid var(--line,#252c35);border-radius:16px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:14px 16px;box-sizing:border-box}
-.lvm h3{margin:0 0 4px;font-size:16px}.lvm .lvbig{font-size:28px;font-weight:800}.lvm table{width:100%;border-collapse:collapse;font-size:12.5px;margin:8px 0}
-.lvm td,.lvm th{padding:4px 5px;border-bottom:1px solid rgba(127,140,160,.18);text-align:right;font-variant-numeric:tabular-nums}.lvm td:first-child,.lvm th:first-child{text-align:left}
-.lvm .lvmu{opacity:.65;font-size:12px;line-height:1.5}.lvm .lvrow{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0}.lvm select{font:inherit;padding:3px 6px;border-radius:8px}
-.lvm .lvx{float:right;border:0;background:none;color:inherit;font-size:20px;cursor:pointer;opacity:.7}
-header .bar>.lvb{order:30;margin-left:8px}
-body.pc header .bar>.lvb{order:0;margin:6px 0 0;align-self:flex-start}
-@media (max-width:620px){header .bar>.msw{width:calc(100% - 64px)}header .bar>.lvb{order:21;margin:6px 0 2px 6px;height:40px;padding:0 8px;flex-direction:column;gap:2px;justify-content:center;width:56px;box-sizing:border-box}
-  header .bar>.lvb .lvbars{height:12px}header .bar>.lvb .lvbars i{width:2.5px}}
 /* ---- 🚦 公版按鈕（效能調度 公版 v3 第 4 節：大小、顏色不要改；只有擺哪裡是自己的） ---- */
 .dsp{position:relative;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;border:1px solid #374151;background:#111827;font-size:16px;line-height:1;text-decoration:none;cursor:pointer;flex:0 0 auto;box-sizing:border-box}
 .dsp i{position:absolute;right:-2px;bottom:-2px;width:8px;height:8px;border-radius:50%;border:1.5px solid #0b0f14;background:#6b7280}
 .dsp[data-m=central] i{background:#22c55e}.dsp[data-m=view] i{background:#9ca3af}.dsp[data-m=fallback] i{background:#ef4444}
-header .bar>.dsp{order:30;margin-left:6px}body.pc header .bar>.dsp{order:0;margin:6px 0 0;align-self:flex-start}
-@media (max-width:620px){header .bar>.dsp{order:21;margin:12px auto 2px 8px}}
+header .bar>.dsp{order:30;margin-left:8px}body.pc header .bar>.dsp{order:0;margin:6px 0 0;align-self:flex-start}
+@media (max-width:620px){header .bar>.dsp{order:5;margin:0 0 0 8px}}
 """
 
 JS = r"""
 
 // ---------------------------------------------------------------- V0.5.73 浮動按鈕不要蓋到標題列
-function fabWrap(F){F.querySelectorAll('button').forEach(b=>{if(b.classList.contains('lvb'))return;[...b.childNodes].forEach(n=>{if(n.nodeType!==3)return;const m=/^(\s*\S+)(\s+[\s\S]+)$/u.exec(n.nodeValue);if(!m)return;
+function fabWrap(F){F.querySelectorAll('button').forEach(b=>{[...b.childNodes].forEach(n=>{if(n.nodeType!==3)return;const m=/^(\s*\S+)(\s+[\s\S]+)$/u.exec(n.nodeValue);if(!m)return;
   const sp=document.createElement('span');sp.className='fbt';sp.textContent=m[2];b.title=b.title||b.textContent.trim();n.nodeValue=m[1];n.after(sp)})})}
 function fabFit(){const F=document.getElementById('sysFab'),B=document.querySelector('header .bar'),D=document.body;
   // V0.5.74 一排放得下：三段切換只留目前那一段的名字（其他只留圖示）；還擠 → 藏電腦名稱 → 浮動按鈕只留圖示 → 藏時鐘／版本，最後才往下一排
@@ -105,59 +90,11 @@ function fabFit(){const F=document.getElementById('sysFab'),B=document.querySele
 (function(){let t=0;const go=()=>{clearTimeout(t);t=setTimeout(fabFit,120)};addEventListener('resize',go);addEventListener('load',go);
   try{new MutationObserver(go).observe(document.body,{childList:true,subtree:false})}catch(e){}
   const hook=()=>{const F=document.getElementById('sysFab');if(F&&!F._ff){F._ff=1;try{new ResizeObserver(go).observe(F)}catch(e){}}go()};[200,800,2000,5000].forEach(x=>setTimeout(hook,x))})();
-// ---------------------------------------------------------------- 🤝 右上角讓路等級（V0.5.71，SortCut／整理共用）
-let LVF=null,LVV=null;
-function lvHTML(){let b='';for(let i=0;i<10;i++)b+=`<i style="height:${5+i}px"></i>`;return `<button type="button" class="lvb" id="lvb" title="🧠 智能調速／讓路：點一下看詳細"><span class="lvbars">${b}</span><b>Lv–</b></button>`}
-function lvSet(v){LVV=v;document.querySelectorAll('.lvb').forEach(el=>{const on=v.on!==false;el.classList.toggle('off',!on);el.style.setProperty('--lc',v.col||'#2ecc71');
-  el.querySelector('b').textContent=on?((v.alert?'⚡':'')+'Lv'+v.level):'OFF';el.querySelectorAll('.lvbars i').forEach((x,i)=>x.classList.toggle('on',on&&i<v.level));
-  el.title=on?`${v.tk_cfg===false?'🧠 智能調速（不讓 TikLive）':'🤝 讓路'}等級 Lv ${v.level}／10（1＝最讓路、10＝最快）\n${v.why||''}\n點一下看詳細`:'🧠 智能調速：關掉了'});
-  const m=document.getElementById('lvm');if(m)lvBody(m.firstElementChild)}
-async function lvTick(){if(!LVF||document.hidden)return;try{const v=await LVF();if(v&&v.level!=null)lvSet(v)}catch(e){}}
-function lvStart(fn){LVF=fn;lvTick();setInterval(lvTick,3000)}
-// ---- 🚦 效能調度（公版按鈕）：放在 Lv 旁邊；url 只在這一刻用，不要存起來
-async function dspTick(){if(document.hidden)return;const L=document.getElementById('lvb');if(!L)return;let b=document.getElementById('dsp');
-  if(!b){b=document.createElement('a');b.id='dsp';b.className='dsp';b.target='_blank';b.rel='noopener';b.dataset.m='off';b.append('🚦',document.createElement('i'));L.after(b)}
+// ---- 🚦 效能調度（公版按鈕，在原本 Lv 的位置）；url 只在這一刻用，不要存起來
+function dspHTML(){return '<a id="dsp" class="dsp" data-m="off" target="_blank" rel="noopener">🚦<i></i></a>'}
+async function dspTick(){if(document.hidden)return;const b=document.getElementById('dsp');if(!b)return;
   try{const j=await(await fetch('/api/dispatch/btn',{cache:'no-store',credentials:'same-origin'})).json();if(!j||!j.mode)return;b.dataset.m=j.mode;b.title=j.tip;if(j.url&&j.mode!=='off'){b.href=j.url;b.target='_blank'}else{b.href='/#tool/disp';b.target='_self'}}catch(e){}}
 setInterval(dspTick,5000);[600,2500].forEach(x=>setTimeout(dspTick,x));
-function lvBody(box){const v=LVV||{},U=v.use||{},L=v.L||{},N={cpu:'CPU',gpu:'顯示卡',enc:'編碼 NVENC',dec:'解碼',vram:'顯示卡記憶體'},f=x=>x==null?'—':Math.round(x)+'%';
-  const tk=!v.tk?'':v.tk_cfg===false?'⚪ 這台不讓路給 TikLive（另一台電腦用）：只看整台電腦忙不忙來調速':v.tk_link?`✅ TikLive 已連上（${dzE(v.tk_ver||'')}）：錄影 ${v.tk_rec||0} 間、轉檔 ${v.tk_conv||0}、字幕 ${v.tk_stt?'跑':'沒跑'}`:(v.tk?'🟡 TikLive 有在跑，還沒更新到 TK_V1.0.84（用量測的）':'⚪ 這台沒有看到 TikLive');
-  const R=Object.entries(v.R||{}).filter(([k,x])=>x).map(([k,x])=>`${N[k]||k} ${x}%`).join('、')||'沒有';
-  const AL=v.alert?`<p style="color:#e5484d"><b>⚡ TikLive 斷電警報（24 小時內 ${v.alert.n24??'?'} 次）</b>：${dzE(v.alert.msg||'')}<br>這邊照做：轉檔／瘦身不開新的、Lv 1、CPU 上限 2%、同時只做 1 個，到 ${new Date((v.alert.until||0)*1000).toLocaleString()}。要提早解除：到 TikLive 按「解除警報」。</p>`:'';
-  box.innerHTML=`<button class="lvx" data-lv="x">✕</button><h3>${v.tk?'🤝 讓路給 TikLive':'🧠 智能調速'}</h3>${AL}<div><span class="lvbig" style="color:${v.col||'#2ecc71'}">Lv ${v.level??'–'}</span> <b>／10</b>
-   <span class="lvmu">目標 Lv ${v.target??'–'}・FFmpeg 每秒跑 ${Math.round((v.duty||1)*100)}%</span></div><div>${dzE(v.why||'')}</div>${v.cpu_src&&v.cpu_src.src?`<div class="lvmu">CPU 用${dzE(v.cpu_src.src)}量${v.cpu_src.old!=null&&v.cpu_src.src!=='GetSystemTimes'?`（舊算法是 ${Math.round(v.cpu_src.old)}%，只給你對照）`:''}</div>`:''}<p class="lvmu">${tk}</p>
-   <table><tr><th>項目</th><th>整台</th>${v.tk?'<th>TikLive</th>':''}<th>這邊</th><th>允許 Lv</th></tr>${Object.keys(N).map(k=>`<tr><td>${N[k]}</td><td>${f((U[k]||{}).all)}</td>${v.tk?`<td>${f((U[k]||{}).tk)}</td>`:''}<td>${f((U[k]||{}).vs)}</td><td>${L[k]??'—'}</td></tr>`).join('')}
-   <tr><td>RAM</td><td>${f(v.ram)}</td>${v.tk?'<td></td>':''}<td></td><td>${L.ram??'—'}</td></tr><tr><td>NVENC 條數</td><td>${v.nvenc??'—'}／${v.nvenc_limit||8}</td>${v.tk?'<td></td>':''}<td></td><td>${L.nvenc??'—'}</td></tr></table>
-   <div class="lvrow"><label><input type="checkbox" data-lv="on" ${v.on!==false?'checked':''}> 🧠 智能調速（看 CPU／顯示卡／溫度自己調）</label>${v.tk?`<label><input type="checkbox" data-lv="tk" ${v.tk_cfg!==false?'checked':''}> 🤝 讓路給 TikLive（這台有跑 TikLive 才勾）</label>`:''}</div>
-   <div class="lvrow"><label>最高 <select data-lv="max">${[...Array(10)].map((_,i)=>`<option ${i+1===(v.max||10)?'selected':''}>${i+1}</option>`).join('')}</select> 級</label>
-   <label>NVENC 最多 <select data-lv="nv">${[...Array(15)].map((_,i)=>`<option ${i+2===(v.nvenc_limit||8)?'selected':''}>${i+2}</option>`).join('')}</select> 條</label></div>
-   <div class="lvrow" style="border-top:1px solid rgba(127,140,160,.2);padding-top:8px"><label><input type="checkbox" data-lv="th_on" ${v.th_on?'checked':''}> 🌡 控溫（主機板會過熱斷電）</label>
-    <label>整台 CPU 預算 <select data-lv="th_cpu">${[20,25,30,35,40,45,50,55,60,70,80].map(x=>`<option ${x===Math.round(v.th_cpu||45)?'selected':''}>${x}</option>`).join('')}</select>%</label>
-    <label>這邊最多 <select data-lv="th_vs">${[2,5,8,10,15,20,30,40].map(x=>`<option ${x===Math.round(v.th_vs||15)?'selected':''}>${x}</option>`).join('')}</select>%</label>
-    <label>顯示卡超過 <select data-lv="th_gpu">${[60,65,70,72,75,78,80,85].map(x=>`<option ${x===Math.round(v.th_gpu||75)?'selected':''}>${x}</option>`).join('')}</select>°C 轉檔先停</label></div>
-   ${v.th_on?`<p class="lvmu">🌡 這邊現在最多用整台 CPU 的 <b>${(v.th||{}).cap??'—'}%</b>（預算 ${(v.th||{}).budget??'—'}% − 其他程式 ${(v.th||{}).others??'—'}%）・顯示卡 ${v.gpu_temp??'—'}°C・後台同時只做 1 個${(v.th||{}).err?`<br><span style="color:#e5484d">${dzE(v.th.err)}</span>`:''}</p>`:''}
-   ${v.th_on&&v.heat?(()=>{const H=v.heat,S=H.stats||{},ss=H.sess;return `<p class="lvmu"><b>🌡 轉檔看溫度</b>：${dzE(H.why||'—')}${ss?`<br>正在轉 ${ss.mins} 分鐘，${dzE(ss.sensor)} ${Math.round(ss.t0||0)}→最高 ${Math.round(ss.peak||0)}°C`:''}
-    ${S.n?`<br>學到的（最近 ${S.n} 部）：轉一部升 ${S.rise}°C、轉 ${S.mins} 分鐘、轉完 ${S.cool} 分鐘降回來`:'<br>還沒學到（轉完第一部就有）'}${(H.log||[]).length?'<br>'+H.log.map(dzE).join('<br>'):''}</p>`})():''}
-   ${(()=>{const H=v.hs||{},Q=H.pol||{},MB=Q.members||{},AL=H.alloc||{};
-     return `<div class="lvrow" style="border-top:1px solid rgba(127,140,160,.2);padding-top:8px"><b>☑ 這台有誰</b>
-       ${v.tk?`<label><input type="checkbox" data-lv="tk" ${v.tk_cfg!==false?'checked':''}> TikLive</label>`:''}${['FusionStitch','ComfyRemote'].map(a=>`<label><input type="checkbox" data-lv="hs_m_${a}" ${MB[a]!==false?'checked':''}> ${a}</label>`).join('')}<label title="問本機 ComfyUI 佇列：在跑就讓它，卡住不讓"><input type="checkbox" data-lv="hs_comfy" ${v.comfy_cfg!==false?'checked':''}> 🎨 自動看 ComfyUI</label></div>
-     ${v.comfy&&v.comfy.port?`<p class="lvmu">🎨 ComfyUI（:${v.comfy.port}）：${(v.comfy.run||0)+(v.comfy.pend||0)?`<b>${v.comfy.run} 個在跑、${v.comfy.pend} 個在排</b>`:'開著，沒有工作'}</p>`:''}
-     <div class="lvrow"><label>留給你 <select data-lv="hs_reserve">${[0,5,10,15,20,30].map(x=>`<option value="${x}" ${x==(Q.reserve3??10)?'selected':''}>${x}%</option>`).join('')}</select></label>
-       <label>ComfyRemote 優先時拿 <select data-lv="hs_first_cap">${[60,70,80,85,90].map(x=>`<option value="${x}" ${x==(Q.first_cap??80)?'selected':''}>${x}%</option>`).join('')}</select></label>
-       <label>其他降到 <select data-lv="hs_yield_cap">${[2,5,10,15].map(x=>`<option value="${x}" ${x==(Q.yield_cap??5)?'selected':''}>${x}%</option>`).join('')}</select></label>
-       <label>平常 SortCut : FusionStitch <select data-lv="hs_share_sc">${[30,40,50,60,70].map(x=>`<option value="${x}" ${x==(Q.share_sc??50)?'selected':''}>${x} : ${100-x}</option>`).join('')}</select></label></div>
-     ${Object.keys(AL).length?`<p class="lvmu">現在分配：${Object.entries(AL).map(([a,c])=>`<b>${dzE(a)}</b> ${c}%`).join('・')}${H.cpu_cap!=null?`（這邊重工作最多 ${H.cpu_cap}%）`:''}・規則第 ${H.rules||'?'} 版</p>`:''}`})()}
-   ${(()=>{const H=v.hs||{},P=H.peers||[],M={lead:'⚡ 這邊優先',yield:'🤝 讓別人先跑',split:'⚖ 照比例分',alone:'⚪ 各跑各的'},W=['閒著','背景小工作','在做重工作','使用者在等'];
-     return `<div class="lvrow" style="border-top:1px solid rgba(127,140,160,.2);padding-top:8px"><label><input type="checkbox" data-lv="hs_on" ${H.on!==false?'checked':''}> 🤝 跟別的程式握手（FusionStitch）：誰需要 CPU 就讓誰先跑</label></div>
-     <div class="lvrow"><label>這邊的優先 <select data-lv="hs_prio">${[...Array(11)].map((_,i)=>`<option value="${i}" ${i===(H.prio??5)?'selected':''}>${i}${i===5?'（一樣）':i>5?'（這邊先）':'（對方先）'}</option>`).join('')}</select></label>
-     <label>這邊先跑 <select data-lv="hs_boost">${[[0,H.boost?'取消':'—'],[30,'30 分'],[60,'1 小時'],[120,'2 小時'],[240,'4 小時']].map(([m,t])=>`<option value="${m}">${t}</option>`).join('')}</select></label></div>
-     <p class="lvmu">${P.length?P.map(p=>`🔗 <b>${dzE(p.name||p.app)}</b> V${dzE(p.ver||'')}：${W[p.want||0]||''}${p.what?'（'+dzE(p.what)+'）':''}・優先 ${p.prio??5}`).join('<br>')+'<br>':'⚪ 沒有看到 FusionStitch／ComfyRemote（更新到有握手的版本、而且開著，就會出現在這裡）<br>'}
-     ${H.mode?`<b>${M[H.mode]||H.mode}</b>${H.why?'：'+dzE(H.why):''}`:''}${H.boost?`・使用者按了這邊先跑（還剩 ${Math.ceil(H.boost/60)} 分）`:''}${H.err?`<br><span style="color:#e5484d">${dzE(H.err)}</span>`:''}</p>`})()}
-   <p class="lvmu">Lv 是每一項「允許的等級」裡最小的那個。降：馬上；升：每 8 秒最多 +1。${v.tk?`Lv 10 也不吃滿：整台 CPU ≤85%、顯示卡 ≤80%、NVENC ≤75%，TikLive 最近 10 分鐘的高峰先空一半（現在保留：${R}）。`:'這台沒有 TikLive：沒人在用電腦（3 分鐘沒碰）就全力跑；有人在用留 10% 給你。'}Lv 2 以下轉檔／瘦身先不開新的（跑到一半的照跑完）。</p>
-   ${(v.log||[]).length?`<p class="lvmu"><b>最近變化</b><br>${v.log.map(dzE).join('<br>')}</p>`:''}`}
-function lvOpen(){let m=document.getElementById('lvm');if(m){m.remove();return}m=document.createElement('div');m.className='lvm';m.id='lvm';m.innerHTML='<div></div>';document.body.appendChild(m);lvBody(m.firstElementChild);
-  m.addEventListener('click',async e=>{if(e.target===m||e.target.dataset.lv==='x'){m.remove();return}});
-  m.addEventListener('change',async e=>{const k=e.target.dataset.lv;if(!k||!LVF)return;const b={};b[k]=e.target.type==='checkbox'?e.target.checked:+e.target.value;try{const v=await LVF(b);if(v&&v.level!=null)lvSet(v)}catch(_){}})}
-document.addEventListener('click',e=>{if(e.target.closest('#lvb')){e.preventDefault();lvOpen()}});
 // ---------------------------------------------------------------- 🎛 三段切換＋📊 一頁總覽（V0.5.68，SortCut／整理共用）
 const DZC=['#3987e5','#d95926','#199e70','#c98500','#d55181','#008300','#9085e9','#e66767'],DZG='#5b6573';
 const dzE=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));

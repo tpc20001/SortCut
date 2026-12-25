@@ -550,8 +550,8 @@ def _yield(E):
             else: G['yld_t0'] = 0
         if (G['ev'].get('job') or {}).get('phase') in ('photos', 'videos'):
             why = _cards(E) or why
-            import vs_sched; w2 = '' if _on2nd() else vs_sched.gate('ai_brain'); why = w2 or why             # V0.9.10 🚦 調度中心說先停
-            _tell('duty', 'duty', vs_sched.share('ai_brain')); _tell('unload', 'unl', bool(w2) and vs_sched.unload('ai_brain'))
+            import vs_sched; s_ = _on2nd(); a_ = 'brain_b' if s_ else 'ai_brain'; w2 = vs_sched.ask(a_); why = w2 or why             # V0.9.10 🚦 調度中心說先停
+            _tell('duty', 'duty', None if s_ else vs_sched.share(a_)); _tell('unload', 'unl', bool(w2) and vs_sched.unload(a_))
     except Exception: why = ''
     if why == G.get('yld', ''): return
     G['yld'] = why; eff = G.get('paused') or why
@@ -613,7 +613,9 @@ def _sc_wait(E):
     try: import vs_sched
     except Exception: return True
     while True:
-        w = '' if _card(E) else vs_sched.gate('ai_brain')
+        g_ = _card(E); s_ = False
+        if g_: import vs_dual; s_ = g_ != (vs_dual.main_() or {}).get('id')
+        w = vs_sched.ask('brain_b' if s_ else 'ai_brain')
         if not w: return True
         if G.get('stop') or G.get('gen') is not GEN or not job_get(E).get('on'): return False
         _jev(run=True, state='run', msg=w); time.sleep(1)

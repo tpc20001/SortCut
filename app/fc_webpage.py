@@ -1993,11 +1993,11 @@ async function qPrev(i){const m=(QQ.R||[])[i],P=$('#qpv');if(!m||!P)return;QQ.pi
   P.innerHTML=hd+inf+body+`<div class="row" style="margin-top:8px">${m.undone?'':'<button class="pill" data-qpx="u">↩ 復原這個</button>'}<span class="grow"></span><span class="mu" style="font-size:12px">◀ ▶ 看上一部／下一部</span></div>`}
 const CST={run:['▶ 進行中','var(--green)'],idle:['— 沒事','var(--sub)'],pause:['⏸ 暫停中','var(--red)'],hold:['⚖ 讓路中','var(--orange)']};
 async function rBg(again,T){T=T||$('#v');const j=await api('/api/state');if(!j.ok||!T.isConnected)return;const c=j.ctl;const st=T.scrollTop||0;
-  T.innerHTML=`<div class="panel"><h3>⏯ 總控制　<span class="mu">CPU ${c.cpu}%${c.guard?` · 超過 ${c.cpu_max}% 自動讓路`:' · 自動讓路關'}</span></h3>
+  T.innerHTML=`<div class="panel"><h3>⏯ 總控制　<span class="mu">CPU ${c.cpu}%・誰先、用多少在 🚦 效能調度</span></h3>
   ${c.kinds.map(k=>{const [nm,col]=CST[k.state]||[k.state,'var(--sub)'];return `<div class="it"><div class="row"><b>${k.prio}. ${k.icon} ${esc(k.name)}</b><span style="color:${col};font-weight:800">${nm}</span><span class="grow"></span><span class="mu">${k.pct!=null?k.pct+'%（'+k.done+'／'+k.total+'）':''}</span></div>
    ${k.pct!=null?`<div class="pg" style="margin:4px 0"><i style="width:${k.pct}%"></i></div>`:''}${k.last?`<div class="mu">${k.state==='pause'?'⏸ 停在':'最近'}：${esc(k.last)}</div>`:''}${k.held?`<div class="mu" style="color:var(--orange)">${esc(k.held)}</div>`:''}
-   <div class="row" style="margin-top:5px">${k.state==='pause'?`<button class="pill ok" data-a="resume" data-k="${k.k}">▶ 繼續</button>`:`<button class="pill wa" data-a="pause" data-k="${k.k}">⏸ 暫停</button>`}${k.running?`<button class="pill er" data-a="stop" data-k="${k.k}">⏹ 立刻停</button>`:''}<button class="pill" data-a="up" data-k="${k.k}">↑</button><button class="pill" data-a="down" data-k="${k.k}">↓</button></div></div>`}).join('')}
-  <div class="row" style="margin-top:8px"><button class="pill" data-a="all_pause">⏸ 全部暫停</button><button class="pill" data-a="all_resume">▶ 全部繼續</button><button class="pill" data-a="guard" data-on="${c.guard?0:1}">自動讓路：${c.guard?'開':'關'}</button></div>
+   <div class="row" style="margin-top:5px">${k.state==='pause'?`<button class="pill ok" data-a="resume" data-k="${k.k}">▶ 繼續</button>`:`<button class="pill wa" data-a="pause" data-k="${k.k}">⏸ 暫停</button>`}${k.running?`<button class="pill er" data-a="stop" data-k="${k.k}">⏹ 立刻停</button>`:''}</div></div>`}).join('')}
+  <div class="row" style="margin-top:8px"><button class="pill" data-a="all_pause">⏸ 全部暫停</button><button class="pill" data-a="all_resume">▶ 全部繼續</button></div>
   ${c.log&&c.log.length?`<div class="mu" style="margin-top:6px">${c.log.slice(0,5).map(esc).join('<br>')}</div>`:''}</div>`;
   if(T!==$('#v'))T.scrollTop=st;
   T.onclick=async e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;if(a==='stop'&&!confirm('立刻停：正在做的也停掉、放回排隊？'))return;
@@ -2011,7 +2011,7 @@ async function rPerf(again,T){T=T||$('#v');const j=await api('/api/perf');if(!j.
 
 // ---- ⚙ 設定（照 TikLive：左邊分類、右邊內容；最上面可以搜尋）
 const SCAT=[['look','🎨','外觀','深色／淺色、版面','phone'],['about','📱','手機網頁','版本、登出','phone'],
-  ['bg','⏯','背景工作','自動讓路、慢慢加速','pc'],['scan','🔁','掃描與檢查','同時幾個、FFmpeg 解碼','pc'],['rep','🛠','修復與隔離','自動修復、自動隔離','pc'],
+  ['bg','⏯','背景工作','慢慢加速、指定時段','pc'],['scan','🔁','掃描與檢查','同時幾個、FFmpeg 解碼','pc'],['rep','🛠','修復與隔離','自動修復、自動隔離','pc'],
   ['vc','🎞','影片分類','自動下一部、SortCut','pc'],['misc','⚙','其他','縮到右下角、閃退重開、備份','pc'],['lab','🧪','實驗功能','開了才有的試用功能','pc'],
   ['upd','🆕','線上更新','上傳更新包、退回前一版','pc'],['log','📜','LOG','有問題時看這裡','pc']];
 let SETD=null,SCUR=LS.get('scat','look');

@@ -471,6 +471,13 @@ class Store:
 
 
 # ---------------------------------------------------------------- 外部程式
+def _disp(kind=None):
+    """V0.9.15 🚦 效能調度：沒給種類＝中央現在有沒有在管；有給＝這一種被叫停的原因（'' ＝沒有）."""
+    try:
+        import vs_sched as C; return C.managing() if kind is None else C.kind(kind)
+    except Exception: return False if kind is None else ''
+
+
 def _mf_active():
     """V0.6.08 🛟 主程式優先中？（看 sys 上的狀態，不用 import，熱更新也一樣）."""
     try: return float(getattr(sys, '_vs_mf', {}).get('until') or 0) > time.time()
@@ -1192,7 +1199,7 @@ class Engine:
         while self.alive():
             try:
                 time.sleep(2.0)
-                if not (self.cfg.get('cpu_guard') is not False): 
+                if self.cfg.get('cpu_guard') is False or _disp():                # V0.9.15 🚦 中央在管：先後和份量聽它的，這裡不插手
                     if self.bg_auto:
                         for k in list(self.bg_auto): self.bg_auto.pop(k, None); self.bg_ramp[k] = time.time()
                     self.bg_slow.clear()
@@ -1281,7 +1288,7 @@ class Engine:
         for idx, k in enumerate([k_ for k_ in self.bg_prio() if not (k_ == 'faces' and getattr(self, 'faces', None) is None)]):   # V0.5.10 👤 人物拿掉了：後台不列
             d, tot = P.get(k, (0, 0)); run = self.bg_running(k)
             st = 'pause' if self.bg_pause.get(k) else ('hold' if k in self.bg_auto else ('run' if run else 'idle'))
-            sh = self.bg_sched_hold(k)
+            sh = self.bg_sched_hold(k) or _disp(k)
             if sh and st not in ('pause',): st = 'hold'
             L.append({'k': k, 'icon': nm[k][0], 'name': nm[k][1], 'state': st, 'running': run, 'prio': idx + 1, 'held': self.bg_auto.get(k, '') or sh,
                       'last': self.bg_last.get(k, ''), 'done': d, 'total': tot, 'pct': round(d * 100 / tot, 1) if tot else None,

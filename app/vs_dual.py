@@ -280,7 +280,6 @@ def setup(E, d):
         if d['on'] and not G.multi(): return {'ok': False, 'message': '這台現在只看到一張顯示卡'}
         c['on'] = bool(d['on']); c['off_why'] = ''; S['rest'].clear(); S['err'].clear()
     if d.get('k') in dict(KINDS): c['k'][d['k']] = d['v'] if d.get('v') in ids else 'auto'
-    if d.get('cap') in ids: c['cap'][d['cap']] = max(20, min(100, int(d.get('v') or 90)))
     if 'borrow' in d: c['borrow'] = bool(d['borrow'])
     E.cfg.set('gpu2', c); start(E); _pin(E); return {'ok': True, 'message': '存好了' + ('，下一件工作開始照這樣分' if c['on'] else '')}
 
@@ -306,6 +305,6 @@ def view(E):
     if act: _tick(E)
     W = why(E); U = {u['id']: u for u in G.use(3)}; c = cfg(E); m = main_(); b = second()
     return {'ok': True, 'multi': len(C) > 1, 'on': act, 'want': bool(c['on']), 'off_why': c.get('off_why', ''), 'note': G.S.get('note', ''), 'borrow': c.get('borrow') is not False, 'n_borrow': len(S['bh']),
-            'cards': [{'id': x['id'], 'name': x['name'], 'short': x['short'], 'disp': x['disp'], 'gb': round((x['mem_t'] or 0) / 1024), 'dml': x['dml'], 'why': W.get(x['id'], ''), 'cap': cap(E, x['id']) if len(C) > 1 else None, 'capset': int(c['cap'].get(x['id']) or (90 if m and x['id'] == m['id'] else 95)),
+            'cards': [{'id': x['id'], 'name': x['name'], 'short': x['short'], 'disp': x['disp'], 'gb': round((x['mem_t'] or 0) / 1024), 'dml': x['dml'], 'why': W.get(x['id'], ''),
                        **{k: (U.get(x['id']) or {}).get(k) for k in ('util', 'enc', 'dec', 'temp', 'mem', 'mem_t')}} for x in C],
             'kinds': [{'k': k, 'n': n, 'v': c['k'].get(k) or 'auto', 'now': label(pick(E, k)) if act else '', 'auto': (m if k == 'conv' else b)['short'] if m and b else ''} for k, n in KINDS], 'chk': S.get('chk'), 'cmp': c.get('cmp')}

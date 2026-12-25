@@ -39,8 +39,6 @@ def setup(E, **kw):
     c = _cfg(E)
     for k in ('src', 'out'):
         if kw.get(k) is not None: c[k] = str(kw[k]).strip().strip('"')
-    if kw.get('cap') is not None:
-        c['cap'] = max(10, min(100, int(kw['cap']))); sb_write(c['cap'])           # V0.7.93 這就是兩邊共用的總上限：寫給 TikLive 看
     for k in ('upmb', 'dlmb'):
         if kw.get(k) is not None: c[k] = max(0.0, min(1000.0, float(kw[k])))
     if kw.get('lpar') is not None:
@@ -50,7 +48,7 @@ def setup(E, **kw):
         if n_ != c.get('lpar', 1): mark_add(E, f"📍 {lab('')} 這台同時看 {nm_(n_)}（以前 {nm_(c.get('lpar', 1))}）")   # 記下來，之後比速度
         c['lpar'] = n_
     if kw.get('amax') is not None: c['amax'] = max(10, min(600, int(kw['amax'])))
-    if kw.get('pxcap') is not None: c['pxcap'] = max(0, min(90, int(kw['pxcap'])))
+    if kw.get('px480') is not None: c['pxcap'] = 0 if not kw['px480'] else (int(c.get('pxcap') or 0) or 40)      # V0.9.15 效能拉桿拿掉了：只剩「要不要先轉 480p」
     c['pxcap'] = min(c['pxcap'], c['cap'] - 10)
     if kw.get('sens') is not None: c['sens'] = max(0.3, min(3.0, float(kw['sens'])))
     if kw.get('min') is not None: c['min'] = max(2, min(120, int(kw['min'])))
@@ -463,6 +461,7 @@ def _sb_want():
 def sb_share(E):
     """這台 SortCut 可以用幾 %：總上限 ÷ 正在忙的程式數（TikLive 60 秒內回報 want 才算）."""
     tot = int(_cfg(E).get('cap') or 90); tl = SBS.get('tl'); C = _sched()
+    if C is not None and C.resp() is not None: return 100                       # V0.9.15 中央在管：份量只聽它的
     if C is not None and C.peer('TikLive'): return tot                          # V0.9.10 兩邊都接上調度中心：由中央分，不再一人一半
     if tl and tl.get('want') and time.time() - float(tl.get('t') or 0) <= 60: return max(10, tot // 2)
     return tot
@@ -509,11 +508,11 @@ def _sched():
     except Exception: return None
 
 
-def _sc_gate(J=None):
+def _sc_gate(J=None, aid='dance'):
     """開始看下一支之前：中央說先停 → 等（每秒問一次；中央不見了 20 秒內自動放行）."""
     C = _sched()
     while C is not None:
-        w = C.gate('dance')
+        w = C.ask(aid)
         if not w or (J.get('stop') if J is not None else HS.get('stop')) or S.get('gen') is not GEN: return
         if J is not None: J['msg'] = w
         else: HS['msg'] = w
@@ -604,6 +603,8 @@ def turn_wait_dance(J=None, gate=True):
 def brain_prio():
     """V0.8.49 使用者按「🧠 插隊」：時間內 AI 大腦優先（跳舞暫停、不輪流）；AI 大腦沒事做就自己結束."""
     if not TURN.get('prio'): return False
+    C = _sched()
+    if C is not None and C.resp() is not None: TURN['prio'] = False; return False      # V0.9.15 先後只聽效能調度的
     if time.time() >= TURN.get('until', 0) or (time.time() - TURN.get('p0', 0) > 120 and not _brain()): TURN['prio'] = False; return False
     return True
 
@@ -671,7 +672,7 @@ def gpu_work(E):
             if g_: w['g'] = '＋'.join(g_)
     except Exception: pass
     both = bool(_brain()) and (J.get('run') or HS.get('run'))
-    if brain_prio(): tn = f"🧠 AI 大腦插隊中（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘，跳舞先暫停）"
+    if brain_prio(): tn = f"🧠 AI 大腦分析中（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘，跳舞先暫停）"
     else: tn = ('輪流：現在輪到 ' + (f"🧠 AI 大腦（再 {max(0, round((TURN['until'] - time.time()) / 60))} 分鐘換回跳舞）" if TURN['who'] == 'ai' and time.time() < TURN['until'] else '💃 跳舞精華（這支看完換 AI 大腦）')) if both else \
          ('顯示卡：只有 💃 跳舞精華在用（AI 大腦沒有要建的）' if J.get('run') or HS.get('run') else '')
     return {'sys': X, 'work': W, 'turn': tn, 'total': int(_cfg(E).get('cap') or 90)}
@@ -740,7 +741,7 @@ def eta_days(E, left):
 def ai_cap(E):
     """V0.7.74 本機 AI 用的 %＝總效能 −（有幫手在時）轉 480p 用的 %；最少 10%."""
     C = _sched(); sh = C.share('dance') if C is not None else None
-    if sh is not None: return max(5, min(int(sb_share(E)), int(sh)))              # V0.9.10 🚦 中央給的份量（還是不超過自己設的上限）；轉 480p 不算在顯示卡運算裡
+    if sh is not None: return max(1, min(100, int(sh)))                          # V0.9.15 🚦 只看中央給的份量；轉 480p 不算在顯示卡運算裡
     c = _cfg(E); tot = max(10, min(100, sb_share(E))); px = int(c.get('pxcap') or 0)   # V0.7.93 總上限跟 TikLive 公平分
     tl = SBS.get('tl')
     if not (tl and time.time() - float(tl.get('t') or 0) <= 60):              # TikLive 還沒做新的回報檔：照舊的 gpu_share.json 退
@@ -827,7 +828,7 @@ def _scan1(E, p, J, fast=None):
     t0 = time.time(); per = 12.0; last = (None, time.time()); J['_pz'] = 0; J['_bt'] = 0; C_ = _sched()
     try:
         while pr.poll() is None:
-            cap = min(ai_cap(E), U_.cap(E, gid)) if U_ and not sec_ else U_.cap(E, gid) if U_ else ai_cap(E)      # V0.9.12 每張卡各自的上限
+            cap = U_.cap(E, gid) if sec_ else min(ai_cap(E), U_.cap(E, gid)) if U_ and not (C_ is not None and C_.resp() is not None) else ai_cap(E)      # V0.9.12 每張卡各自的上限
             f_ = min(1.0, cap / 100.0) * gw_ratio(E, 'dance')                      # V0.8.63 顯示卡分數：比最高分少的照比例放慢；0 分＝停
             ph = (time.time() - t0) % per; pause = f_ < 0.999 and ph >= per * f_
             bz_ = brain_prio() and (not U_ or _same_card(gid)) or (not S.get('gwon') and (not U_ or _same_card(gid)) and not (C_ is not None and C_.resp() is not None) and TURN['who'] == 'ai' and time.time() < TURN['until'] and bool(_brain()))   # V0.8.49 插隊／V0.8.51 輪到 AI 大腦：跳舞這支先停在這裡
@@ -837,11 +838,12 @@ def _scan1(E, p, J, fast=None):
                 if not sec_ and time.time() - hp_ > 600 and not J['stop']: pr.kill(); raise GiveUp(hw_)
                 bz_ = True
             else: hp_ = 0; J['why'] = ''
-            sw_ = C_.gate('dance') if C_ is not None and not sec_ else ''                        # V0.9.10 🚦 中央說先停
+            aid_ = 'dance_b' if sec_ else 'dance'; sw_ = C_.ask(aid_) if C_ is not None else ''                        # V0.9.10 🚦 中央說先停
             if sw_:
                 pc_ = float(J.get('pct') or 0); lf_ = (time.time() - t0 - J.get('_pz', 0)) * (100 - pc_) / pc_ if pc_ >= 5 else 9e9
-                if lf_ <= 150: C_.finishing('dance', lf_); sw_ = ''                 # 快看完了：讓它看完（告訴中央還要幾秒）
-                elif C_.unload('dance') and not J['stop']:
+                J['why'] = sw_
+                if lf_ <= 150 and not C_.S['h0'].get(aid_): C_.finishing(aid_, lf_); sw_ = ''                 # 快看完了：讓它看完（告訴中央還要幾秒）
+                elif C_.unload(aid_) and not J['stop']:
                     pr.kill(); raise GiveUp('讓出顯示卡')                          # 要整張卡：AI 關掉（顯示記憶體才放得掉），這支之後重看
                 else: bz_ = True
             if bz_: pause = True
@@ -854,7 +856,7 @@ def _scan1(E, p, J, fast=None):
                 g = json.loads(prog.read_text(encoding='utf-8')); J['pct'] = float(g.get('pct') or 0); J['msg'] = f"AI {g.get('stage', '')} {round(J['pct'])}%"
             except Exception: pass
             if J['stop']: _ctl(ctl, {'cancel': True})
-            if time.time() - t0 > 6 * 3600: pr.kill(); raise RuntimeError('看太久（6 小時）')
+            if time.time() - t0 - J.get('_pz', 0) - (time.time() - J['_bt'] if J.get('_bt') else 0) > 6 * 3600: pr.kill(); raise RuntimeError('看太久（6 小時）')
             try: sig = (prog.stat().st_mtime, J.get('pct', 0))                # V0.7.73 幫手那邊一開始沒有 pct（以前會出錯「'pct'」）
             except Exception: sig = (None, J.get('pct', 0))
             if sig != last[0] or pause: last = (sig, time.time())                # 喘口氣的時間不算
@@ -1460,7 +1462,7 @@ def _job_bg(E):
                         if not g_: time.sleep(3); continue
                         w_ = U.hold(E, g_, 'dance') or ('' if U.fits(g_, 'dance') else f"{U.label(g_)} 記憶體不夠，等一下")
                         if w_: Jw['msg'] = w_; time.sleep(3); continue
-                        if g_ == U.main_()['id']: _sc_gate(Jw)
+                        _sc_gate(Jw, 'dance' if g_ == U.main_()['id'] else 'dance_b')
                         if _same_card(g_): turn_wait_dance(Jw, False)
                     else:
                         Jw['_gid'] = ''; Jw['g'] = ''
@@ -1870,8 +1872,8 @@ def _px_bg(E):
             if all_direct(E):                                                   # V0.8.34 幫手都在同一個區網（網路夠快）：直接傳原檔，3060 不用轉
                 PXS['msg'] = '🌐 幫手都在同一個區網：直接傳原檔，不用轉 480p'; time.sleep(10); continue
             PXS['msg'] = ''
-            r_ = gw_ratio(E, 'px')
-            if r_ <= 0: PXS['msg'] = '⏸ 顯示卡分數 0：先不轉'; time.sleep(15); continue
+            C_ = _sched(); w_ = C_.bgw('to480', True) if C_ is not None else ''; r_ = 1.0
+            if w_: PXS['msg'] = w_; time.sleep(3); continue                       # V0.9.15 🚦 按了「先停」：手上的轉完就停
             n = max(1, min(6, int(_cfg(E).get('pxn') or 3))); n += 1 if _px_more(E) else 0; n = max(1, round(n * r_))   # V0.7.83 同時轉幾支；V0.8.63 照分數比例少轉幾支
             if len(PXJ) >= n or ready + len(PXJ) >= hi: time.sleep(2); continue
             p = claim(E, RSV)
@@ -2058,7 +2060,7 @@ def sys_now(E):
 
 def diag(E):
     """看最近幾支：時間花在哪、為什麼排隊、瓶頸是什麼."""
-    L = TL[-6:]; X = SY['now'] or {}; cap = int(_cfg(E).get('cap') or 50)
+    L = TL[-6:]; X = SY['now'] or {}; cap = ai_cap(E)
     if not L: return {'who': '', 'why': '還在收集（算完幾支才看得出來）'}
     idle = sum(x.get('idle', 0) for x in L); sc = sum(x.get('scan', 0) for x in L) or 1
     if idle > sc * 0.25:                                                         # AI 常常在等影片
@@ -2069,7 +2071,7 @@ def diag(E):
     g, c, gt, ct, ram = avg('gpu'), avg('cpu'), avg('gt'), avg('ct'), X.get('ram')
     if (gt or 0) >= 83 or (ct or 0) >= 95: return {'who': '溫度', 'why': f"太熱可能在降速（顯示卡 {round(gt or 0)}°、CPU {ct if ct is not None else '—'}°）：墊高散熱、清灰塵"}
     if (ram or 0) >= 90: return {'who': '記憶體', 'why': f'記憶體快滿了（{ram}%）：關掉其他程式'}
-    if cap < 100: return {'who': '效能上限', 'why': f'效能上限 {cap}%：AI 每段會休息；拉到 100% 會更快'}
+    if cap < 100: return {'who': '份量', 'why': f'現在分到 {cap}%：AI 每段會休息（要改到效能調度）'}
     if (g or 0) >= 85: return {'who': '顯示卡', 'why': f'顯示卡已經跑滿（平均 {round(g)}%）：這就是這台的極限'}
     if (c or 0) >= 90: return {'who': 'CPU', 'why': f'CPU 跑滿（平均 {round(c)}%），顯示卡只有 {round(g or 0)}%：CPU 拖住了'}
     return {'who': 'AI', 'why': f"顯示卡 {round(g or 0)}%、CPU {round(c or 0)}%，都沒跑滿：AI 本身就是這個速度"}
@@ -2603,7 +2605,7 @@ def state(E):
     return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': LV, 'opn': _opened(E), 'sm': {'left': sml, 'on': bool(c.get('smooth')), 'run': SMQ.get('run'), 'msg': SMQ.get('msg'), 'done': SMQ.get('done')}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'fast': fast_state(E), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused', 'ws')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
-            'active': active_view(), 'me': lab(''), 'at': {'n': AT.get('n'), 'msg': AT.get('msg')} if c.get('lpar') == 0 else None, 'sweet': E.cfg.get('dance_sweet'), 'ph': per_hour(), 'phz': per_hour_gb(), 'sys': sys_now(E), 'tly': tl_share(), 'aicap': ai_cap(E), 'sb': sb_view(E),
+            'active': active_view(), 'me': lab(''), 'at': {'n': AT.get('n'), 'msg': AT.get('msg')} if c.get('lpar') == 0 else None, 'sweet': E.cfg.get('dance_sweet'), 'ph': per_hour(), 'phz': per_hour_gb(), 'sys': sys_now(E), 'tly': tl_share() if not (_sched() and _sched().resp()) else None, 'aicap': ai_cap(E), 'sb': sb_view(E),
             'rows': R, 'sum': {'n': len(R), 'done': sum(1 for r in R if r['st'] != 'todo'), 'dance': sum(1 for r in R if r['st'] == 'dance'), 'z': sum(r['z'] for r in R), 'oz': sum(r['oz'] for r in R)}}
 
 
@@ -2663,7 +2665,8 @@ def _smooth_bg(E):
         while _cfg(E).get('smooth') and not SMQ.get('stop') and S.get('gen') is GEN:   # V0.9.06 熱更新：做完手上這支就換新的一份接手
             L = smooth_left(E)
             if not L: SMQ.update(cur='', msg=f"都轉好了（這次 {SMQ['done']} 支）"); break
-            if gw_ratio(E, 'smooth') <= 0: SMQ['msg'] = '⏸ 顯示卡分數 0：先停'; time.sleep(20); continue
+            C_ = _sched(); w_ = C_.bgw('smooth', True) if C_ is not None else ''
+            if w_: SMQ['msg'] = w_; time.sleep(3); continue
             r = L[0]; SMQ['cur'] = r['n']; SMQ['left'] = len(L); SMQ['msg'] = f"轉順滑版：{os.path.basename(r['out'])}（還有 {len(L)} 支）"
             t_ = time.time(); ok = _smooth_file(E, r['out']); r_ = gw_ratio(E, 'smooth')
             if 0 < r_ < 1: SMQ['msg'] = f'⏳ 分數比較低，休息一下（{round(r_ * 100)}%）'; time.sleep(min(900, (time.time() - t_) * (1 / r_ - 1)))

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QToolButton, QApplication, QMainWindow, QWidget, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.14'
+APP_VERSION = '0.9.15'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -4716,22 +4716,23 @@ class BgPage(QWidget):
         self.b_who.setToolTip('AI 大腦、跳舞、轉 480p、轉檔、預覽圖…每一件一張卡：現在用了整台電腦幾 % 的 CPU、顯示卡幾 %，沒在用就是 0（用瀏覽器開，跟手機同一頁）')
         for w in (self.b_scan, self.b_th, self.b_retry, self.b_pack, self.b_who): r.addWidget(w)
         r.addStretch(1)
-        g = QGroupBox('⏯ 總控制：每一項可以暫停／繼續／立刻停、調先後順序（電腦太忙時從最下面的先讓路）'); gv = QVBoxLayout(g); v.addWidget(g)
+        g = QGroupBox('⏯ 總控制：每一項可以暫停／繼續／立刻停（誰先、用多少在右上角 🚦 效能調度）'); gv = QVBoxLayout(g); v.addWidget(g)
         self.ct = _table(['順序', '項目', '狀態', '總進度', '停在／最近在做', '', '', '', ''], (50, 150, 110, 200, 330, 80, 80, 36, 36)); self.ct.setSelectionMode(QAbstractItemView.NoSelection)
         self.ct.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch); self.ct.horizontalHeader().setStretchLastSection(False); gv.addWidget(self.ct); self.ct_sig = None; self.ct_w = {}
-        self.b_allp = QPushButton('⏸ 全部暫停'); self.b_allr = QPushButton('▶ 全部繼續（照順序慢慢加）'); self.cg = QCheckBox('電腦太忙自動讓路'); self.cmax = QSpinBox(); self.cmax.setRange(50, 100); self.cmax.setPrefix('CPU 超過 '); self.cmax.setSuffix('%')
+        self.b_allp = QPushButton('⏸ 全部暫停'); self.b_allr = QPushButton('▶ 全部繼續（照順序慢慢加）')
+        self.ct.setColumnHidden(7, True); self.ct.setColumnHidden(8, True)          # V0.9.15 先後順序不在這裡調了
         self.rsec = QSpinBox(); self.rsec.setRange(0, 300); self.rsec.setPrefix('慢慢加速：每 '); self.rsec.setSuffix(' 秒多開 1 個'); self.rsec.setSpecialValueText('慢慢加速：關')
-        self.cg.setChecked((ENG.cfg.get('cpu_guard') is not False)); self.cmax.setValue(int(ENG.cfg.get('cpu_max') or 90)); self.rsec.setValue(int(ENG.cfg.get('bg_ramp_sec') if ENG.cfg.get('bg_ramp_sec') is not None else 20))
+        self.rsec.setValue(int(ENG.cfg.get('bg_ramp_sec') if ENG.cfg.get('bg_ramp_sec') is not None else 20))
         self.ar = QCheckBox('🛟 閃退自動重開並接續'); self.ar.setChecked(ENG.cfg.get('auto_restart') is not False); self.ar.setToolTip('主程式閃退（不是你關的）4 秒後自動重開，背景工作和排隊接著做；改了下次開程式生效')
         self.ar.toggled.connect(lambda on: ENG.cfg.set('auto_restart', bool(on)))
         self.mfc = QCheckBox('🛟 主程式優先（畫面、手機永遠先；一卡背景馬上退到最低）'); self.mfc.setChecked(ENG.cfg.get('main_first') is not False)
         self.mfc.setToolTip('V0.6.08：畫面慢了 0.4 秒或手機請求卡 2.5 秒 → 背景工作全部不開新的、同時只做 1 個、FFmpeg 壓到 5%；順了 20 秒才慢慢放回來。\n也會把畫面和手機的執行緒排在前面、背景的排在後面（CPU 100% 時畫面照樣能動）')
         self.mfc.toggled.connect(lambda on: ENG.cfg.set('main_first', bool(on)))
-        gv.addWidget(flow_row([self.b_allp, self.b_allr, self.mfc, self.cg, self.cmax, self.rsec, self.ar]))
+        gv.addWidget(flow_row([self.b_allp, self.b_allr, self.mfc, self.rsec, self.ar]))
         self.mfl = QLabel(''); self.mfl.setWordWrap(True); self.mfl.setStyleSheet('color:#f0c27a'); gv.addWidget(self.mfl)
         self.glog = QLabel(''); self.glog.setObjectName('muted'); self.glog.setWordWrap(True); gv.addWidget(self.glog)
         self.b_allp.clicked.connect(lambda: (ENG.bg_all(True), self.refresh_ctl())); self.b_allr.clicked.connect(lambda: (ENG.bg_all(False), self.refresh_ctl()))
-        self.cg.toggled.connect(lambda on: ENG.cfg.set('cpu_guard', bool(on))); self.cmax.valueChanged.connect(lambda x: ENG.cfg.set('cpu_max', int(x))); self.rsec.valueChanged.connect(lambda x: ENG.cfg.set('bg_ramp_sec', int(x)))
+        self.rsec.valueChanged.connect(lambda x: ENG.cfg.set('bg_ramp_sec', int(x)))
         self.dk = QTableWidget(0, 8); self.dk.setHorizontalHeaderLabels(['硬碟', '種類', '忙碌', '讀／寫', '我們在做', '同時', '預覽圖預計還要', '狀態']); self.dk.verticalHeader().setVisible(False)
         self.dk.setEditTriggers(QAbstractItemView.NoEditTriggers); self.dk.horizontalHeader().setStretchLastSection(True); self.dk.setMaximumHeight(150)
         for i, w in enumerate((260, 60, 60, 130, 150, 50, 120)): self.dk.setColumnWidth(i, w)
@@ -4966,7 +4967,7 @@ class SetPage(QWidget):
         self.th_prio = QComboBox()
         for a, b in (('最低（建議，電腦閒才做）', 'idle'), ('低', 'below'), ('一般（最快）', 'normal')): self.th_prio.addItem(a, b)
         self.th_dir = QLineEdit(); b4 = QPushButton('選…'); rr = QHBoxLayout(); rr.addWidget(self.th_dir, 1); rr.addWidget(b4)
-        f.addRow(self.th_on); f.addRow('同時做幾部', self.th_n); f.addRow('間隔', self.th_step); f.addRow('大小', self.th_h); f.addRow('優先權', self.th_prio); f.addRow('存放位置（空白＝程式資料夾\\Data\\thumbs）', rr)
+        f.addRow(self.th_on); f.addRow('同時做幾部', self.th_n); f.addRow('間隔', self.th_step); f.addRow('大小', self.th_h); f.addRow('存放位置（空白＝程式資料夾\\Data\\thumbs）', rr)
         f.addRow(self._note('間隔和大小只影響之後新做的。預覽圖拼成每 100 張一大張存，一小時的影片約 4～8 MB。放在 SSD 上捲動最順。'))
         g = QGroupBox('💽 硬碟（HDD 優化：每顆實體硬碟分開排隊）'); f = QFormLayout(g); v.addWidget(g)
         self.hdd_n = QSpinBox(); self.hdd_n.setRange(1, 4); self.hdd_n.setSuffix(' 部'); self.hdd_busy = QComboBox()
@@ -5978,165 +5979,6 @@ def make_dispatch_button(win):
     b.clicked.connect(click); t = QTimer(b); t.timeout.connect(tick); t.start(5000); tick(); return b
 
 
-class LvBadge(QWidget):
-    """V0.5.71 右上角小小的 Lv 1～10：10 格小長條＋數字（紅＝讓路給 TikLive 中，綠＝全速）。點一下看為什麼、改設定."""
-    clicked = Signal()
-
-    def __init__(self):
-        super().__init__(); self.v = {'level': 10, 'col': '#2ecc71', 'why': '', 'on': True}; self.setFixedSize(92, 26); self.setCursor(Qt.PointingHandCursor)
-
-    def set(self, v):
-        if not isinstance(v, dict): return
-        old = (self.v.get('level'), self.v.get('on'), self.v.get('tk'), bool(self.v.get('alert'))); self.v = v
-        tip = [f"🤝 讓路等級 Lv {v.get('level')}／10（1＝最讓路，10＝最快）", str(v.get('why') or '')]
-        if v.get('tk'): tip.append('TikLive：' + ('已連上（' + str(v.get('tk_ver') or '') + '）' if v.get('tk_link') else '有在跑（還沒更新到 1.0.84，用量測的）'))
-        if not v.get('on'): tip = ['🧠 智能調速：關掉了（點一下打開）']
-        if v.get('alert'): tip.insert(0, '⚡ TikLive 斷電警報：' + str((v['alert'] or {}).get('msg') or ''))
-        tip.append('點一下看詳細、改設定'); self.setToolTip('\n'.join(tip))
-        if old != (v.get('level'), v.get('on'), v.get('tk'), bool(v.get('alert'))): self.update()
-
-    def mousePressEvent(self, e): self.clicked.emit()
-
-    def paintEvent(self, e):
-        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); lv = int(self.v.get('level') or 10); on = self.v.get('on', True)
-        c = QColor(str(self.v.get('col') or '#2ecc71')) if on else QColor('#7f8a99'); W, H = self.width(), self.height()
-        bgp = QPainterPath(); bgp.addRoundedRect(QRectF(0.5, 0.5, W - 1, H - 1), 13, 13); p.fillPath(bgp, QColor(127, 140, 160, 36))
-        p.setPen(QPen(QColor(c.red(), c.green(), c.blue(), 150), 1)); p.drawPath(bgp)
-        x0 = 9; bw = 3; gap = 1.6
-        for i in range(10):
-            h = 5 + i * 1.2; r = QRectF(x0 + i * (bw + gap), H - 6 - h, bw, h); pp = QPainterPath(); pp.addRoundedRect(r, 1.2, 1.2)
-            p.fillPath(pp, c if (i < lv and on) else QColor(127, 140, 160, 70))
-        f = p.font(); f.setBold(True); f.setPixelSize(12); p.setFont(f); p.setPen(c if on else QColor('#7f8a99'))
-        p.drawText(QRectF(x0 + 10 * (bw + gap) + 3, 0, W - (x0 + 10 * (bw + gap) + 3) - 6, H), Qt.AlignVCenter | Qt.AlignLeft, (('⚡' if self.v.get('alert') else '') + f'Lv{lv}') if on else 'OFF'); p.end()
-
-
-class YieldDlg(QDialog):
-    """V0.5.71 🤝 讓路給 TikLive：現在幾級、為什麼、TikLive／這邊各用了多少；開關、最高等級、NVENC 上限."""
-    def __init__(self, win):
-        super().__init__(win); self.setWindowTitle('🤝 讓路／🧠 智能調速'); self.resize(560, 560); v = QVBoxLayout(self)
-        self.top = QLabel(); self.top.setWordWrap(True); self.top.setTextFormat(Qt.RichText); v.addWidget(self.top)
-        self.tb = QTextBrowser(); v.addWidget(self.tb, 1)
-        f = QFormLayout(); v.addLayout(f)
-        self.c_on = QCheckBox('🧠 智能調速：看 CPU／顯示卡／溫度自己調（建議一直開著）'); self.c_on.setChecked(ENG.cfg.get('yield_on') is not False); f.addRow(self.c_on)
-        self.c_tk = QCheckBox('🤝 讓路給 TikLive（這台有跑 TikLive 才勾；另一台取消勾選，上面的調速、%、控溫照樣有）'); self.c_tk.setChecked(ENG.cfg.get('yield_tk') is not False); f.addRow(self.c_tk)
-        self.s_max = QSpinBox(); self.s_max.setRange(1, 10); self.s_max.setValue(int(ENG.cfg.get('yield_max') or 10)); self.s_max.setSuffix(' 級'); f.addRow('最高到 Lv', self.s_max)
-        self.s_nv = QSpinBox(); self.s_nv.setRange(2, 16); self.s_nv.setValue(int(ENG.cfg.get('nvenc_limit') or 8)); self.s_nv.setSuffix(' 條'); f.addRow('顯示卡 NVENC 最多幾條（整台）', self.s_nv)
-        V0 = __import__('vs_yield').view()                                          # V0.5.79 🌡 控溫
-        self.c_th = QCheckBox('🌡 控溫（主機板會過熱斷電）：整台 CPU 壓在下面的預算內，這邊只用剩下的；後台同時只做 1 個（會比較慢）'); self.c_th.setChecked(bool(V0.get('th_on'))); f.addRow(self.c_th)
-        self.s_thc = QSpinBox(); self.s_thc.setRange(15, 95); self.s_thc.setValue(int(V0.get('th_cpu') or 45)); self.s_thc.setSuffix(' %'); f.addRow('　整台電腦 CPU 預算（TikLive＋這邊）', self.s_thc)
-        self.s_thv = QSpinBox(); self.s_thv.setRange(2, 60); self.s_thv.setValue(int(V0.get('th_vs') or 15)); self.s_thv.setSuffix(' %'); f.addRow('　這邊最多用（整台的）', self.s_thv)
-        self.s_thg = QSpinBox(); self.s_thg.setRange(50, 95); self.s_thg.setValue(int(V0.get('th_gpu') or 75)); self.s_thg.setSuffix(' °C'); f.addRow('　顯示卡超過幾度轉檔先停', self.s_thg)
-        self.s_sp = QSpinBox(); self.s_sp.setRange(0, 60); self.s_sp.setValue(int(ENG.cfg.get('heat_spare') or 10)); self.s_sp.setSuffix(' %'); f.addRow('　轉檔要電腦有空：留給這邊的 CPU 連續 1 分鐘 ≥', self.s_sp)   # V0.5.81
-        self.s_rmn = QSpinBox(); self.s_rmn.setRange(0, 60); self.s_rmn.setValue(int(ENG.cfg.get('heat_rest_min') or 2)); self.s_rmn.setSuffix(' 分'); f.addRow('　轉完一部最少休息', self.s_rmn)
-        self.s_rmx = QSpinBox(); self.s_rmx.setRange(2, 120); self.s_rmx.setValue(int(ENG.cfg.get('heat_rest_max') or 30)); self.s_rmx.setSuffix(' 分'); f.addRow('　最多休息（學到的時間超過也只休息這麼久）', self.s_rmx)
-        self.cb_bd = QComboBox(); self.cb_bd.addItem('自動（名稱有 VRM／MOS／PCH 的）', 'auto'); self.cb_bd.addItem('不看主機板感測器', 'off')
-        for k_ in sorted(((V0.get('heat') or {}).get('sens') or {}).keys()): self.cb_bd.addItem(k_, k_)
-        i_ = self.cb_bd.findData(str(ENG.cfg.get('heat_board') or 'auto')); self.cb_bd.setCurrentIndex(max(0, i_)); f.addRow('　主機板感測器（供電 IC）', self.cb_bd)
-        self.s_bmx = QSpinBox(); self.s_bmx.setRange(50, 120); self.s_bmx.setValue(int(ENG.cfg.get('heat_board_max') or 85)); self.s_bmx.setSuffix(' °C'); f.addRow('　主機板感測器上限', self.s_bmx)
-        self.s_cmx = QSpinBox(); self.s_cmx.setRange(50, 100); self.s_cmx.setValue(int(ENG.cfg.get('heat_cpu') or 80)); self.s_cmx.setSuffix(' °C'); f.addRow('　CPU 溫度上限', self.s_cmx)
-        self.c_hs = QCheckBox('🤝 跟別的程式握手（FusionStitch）：誰需要 CPU 就讓誰先跑'); self.c_hs.setChecked(ENG.cfg.get('hs_on') is not False); f.addRow(self.c_hs)   # V0.6.10
-        self.s_hp = QSpinBox(); self.s_hp.setRange(0, 10); self.s_hp.setValue(int(ENG.cfg.get('hs_prio') if ENG.cfg.get('hs_prio') is not None else 5))
-        self.s_hp.setToolTip('兩邊都在做重工作時：數字大的先跑；一樣（都是 5）＝平分。使用者在等的那邊永遠先'); f.addRow('　這邊的優先（5＝一樣，大的先）', self.s_hp)
-        hb = QHBoxLayout(); self.b_hb = QPushButton('⏩ 這邊先跑 1 小時'); self.b_hc = QPushButton('取消'); hb.addWidget(self.b_hb); hb.addWidget(self.b_hc); hb.addStretch(1); f.addRow('　', hb)
-        self.b_hb.clicked.connect(lambda: (ENG.cfg.set('hs_boost_until', time.time() + 3600), ENG.log.w('🤝 握手：使用者按了「這邊先跑 1 小時」'), self.load()))
-        self.b_hc.clicked.connect(lambda: (ENG.cfg.set('hs_boost_until', 0), self.load()))
-        try: P_ = __import__('vs_yield')._hs_pol(); P_['members']                                                         # V0.6.17 三個程式共用的設定（policy3.json）
-        except Exception: P_ = {'members': {}}
-        mb = QHBoxLayout(); self.c_mfs = QCheckBox('FusionStitch'); self.c_mcr = QCheckBox('ComfyRemote'); self.c_mtk = QCheckBox('TikLive')
-        self.c_mfs.setChecked(P_['members'].get('FusionStitch', True) is not False); self.c_mcr.setChecked(P_['members'].get('ComfyRemote', True) is not False)
-        self.c_mtk.setChecked(ENG.cfg.get('yield_tk') is not False)
-        self.c_comfy = QCheckBox('🎨 自動看 ComfyUI'); self.c_comfy.setToolTip('問本機 ComfyUI（8188／8000）的佇列：在跑就讓它先，5 分鐘沒進度就不讓'); self.c_comfy.setChecked(ENG.cfg.get('hs_comfy') is not False)
-        self.c_comfy.toggled.connect(lambda on: ENG.cfg.set('hs_comfy', bool(on)))
-        for w_ in (self.c_mtk, self.c_mfs, self.c_mcr, self.c_comfy): mb.addWidget(w_)
-        mb.addStretch(1); f.addRow('　☑ 這台有誰', mb)
-        self.s_res = QSpinBox(); self.s_res.setRange(0, 50); self.s_res.setSuffix(' %'); self.s_res.setValue(int(P_.get('reserve3', 10))); self.s_res.setToolTip('永遠留給你隨時操作電腦（三個程式合起來最多用 100 − 這個 %）')
-        self.s_fc = QSpinBox(); self.s_fc.setRange(10, 95); self.s_fc.setSuffix(' %'); self.s_fc.setValue(int(P_.get('first_cap', 80)))
-        self.s_yc = QSpinBox(); self.s_yc.setRange(1, 30); self.s_yc.setSuffix(' %'); self.s_yc.setValue(int(P_.get('yield_cap', 5)))
-        self.s_sh = QSpinBox(); self.s_sh.setRange(10, 90); self.s_sh.setSuffix(' %'); self.s_sh.setValue(int(P_.get('share_sc', 50)))
-        self.s_sh.setToolTip('兩個都在轉檔時：SortCut 佔幾 %（剩下給 FusionStitch），再乘上 100 − 留給你的 %')
-        rr = QHBoxLayout()
-        for lb_, w_ in (('留給你', self.s_res), ('ComfyRemote 優先時拿', self.s_fc), ('其他降到', self.s_yc), ('平常 SortCut 佔', self.s_sh)): rr.addWidget(QLabel(lb_)); rr.addWidget(w_)
-        rr.addStretch(1); f.addRow('　⚖ 分配', rr)
-        self.cb_bd.currentIndexChanged.connect(self._save)
-        for w_ in (self.c_mfs, self.c_mcr, self.c_mtk): w_.toggled.connect(self._save_pol)          # V0.6.15 只有動到這幾個才改共用設定（不會蓋掉另外兩個程式剛改的）
-        for w_ in (self.s_res, self.s_fc, self.s_yc, self.s_sh): w_.valueChanged.connect(self._save_pol)
-        for w_ in (self.c_on, self.c_tk, self.c_hs, self.s_hp, self.s_max, self.s_nv, self.c_th, self.s_thc, self.s_thv, self.s_thg, self.s_sp, self.s_rmn, self.s_rmx, self.s_bmx, self.s_cmx):
-            (w_.toggled if isinstance(w_, QCheckBox) else w_.valueChanged).connect(self._save)
-        b = QPushButton('關閉'); b.clicked.connect(self.accept); v.addWidget(b)
-        self.t = QTimer(self); self.t.timeout.connect(self.load); self.t.start(2000); self.load()
-
-    def _save_pol(self, *_a):
-        """V0.6.15 三個程式共用的設定（存在 AppHandshake\\policy.json，三邊一起變）."""
-        try:
-            import vs_yield as VY_
-            if self.c_mtk.isChecked() != (ENG.cfg.get('yield_tk') is not False): ENG.cfg.set('yield_tk', bool(self.c_mtk.isChecked())); self.c_tk.setChecked(self.c_mtk.isChecked())
-            pk = VY_.hs_set_pol(members={'FusionStitch': self.c_mfs.isChecked(), 'ComfyRemote': self.c_mcr.isChecked(), 'TikLive': self.c_mtk.isChecked()}, reserve3=int(self.s_res.value()),
-                                first_cap=int(self.s_fc.value()), yield_cap=int(self.s_yc.value()), share_sc=int(self.s_sh.value()))
-            ENG.log.w(f'🤝 握手共用設定：{pk}')
-        except Exception: ENG.log.err('🤝 握手共用設定')
-
-    def _save(self, *_):
-        ENG.cfg.set('yield_on', bool(self.c_on.isChecked())); ENG.cfg.set('yield_tk', bool(self.c_tk.isChecked())); ENG.cfg.set('yield_max', int(self.s_max.value())); ENG.cfg.set('nvenc_limit', int(self.s_nv.value()))
-        for k_, w_ in (('heat_spare', self.s_sp), ('heat_rest_min', self.s_rmn), ('heat_rest_max', self.s_rmx), ('heat_board_max', self.s_bmx), ('heat_cpu', self.s_cmx)): ENG.cfg.set(k_, int(w_.value()))
-        ENG.cfg.set('heat_board', str(self.cb_bd.currentData() or 'auto'))
-        ENG.cfg.set('hs_on', bool(self.c_hs.isChecked())); ENG.cfg.set('hs_prio', int(self.s_hp.value()))
-        ENG.cfg.set('thermal_on', bool(self.c_th.isChecked())); ENG.cfg.set('thermal_cpu', int(self.s_thc.value())); ENG.cfg.set('thermal_vs_max', int(self.s_thv.value())); ENG.cfg.set('thermal_gpu', int(self.s_thg.value()))
-        ENG.log.w(f'🤝 讓路設定：智能調速{"開" if self.c_on.isChecked() else "關"}、TikLive {"讓" if self.c_tk.isChecked() else "不讓"}、最高 Lv {self.s_max.value()}、NVENC {self.s_nv.value()} 條')
-
-    def load(self):
-        try:
-            import vs_yield; V = vs_yield.view()
-        except Exception as ex: self.top.setText(f'讀不到：{ex}'); return
-        c = V.get('col') or '#2ecc71'
-        self.top.setText(f"<span style='font-size:26px;font-weight:800;color:{c}'>Lv {V.get('level')}</span>　<b>／10</b>　"
-                         f"<span style='color:#8994a4'>目標 Lv {V.get('target', '—')}・FFmpeg 每秒跑 {round(float(V.get('duty') or 1) * 100)}%</span><br>{V.get('why') or ''}"
-                         + (lambda c_: f"<br><span style='color:#8994a4'>CPU 用{c_.get('src') or '—'}量" + (f"（舊算法是 {float(c_['old']):.0f}%，只給你對照）" if c_.get('old') is not None and c_.get('src') != 'GetSystemTimes' else '') + '</span>')(V.get('cpu_src') or {}))
-        U = V.get('use') or {}; N = {'cpu': 'CPU', 'gpu': '顯示卡', 'enc': '顯示卡編碼（NVENC）', 'dec': '顯示卡解碼', 'vram': '顯示卡記憶體'}
-        fm = lambda x: '—' if x is None else f'{x:.0f}%'
-        TKC = bool(V.get('tk'))                                                   # V0.6.18 這台真的有看到 TikLive 才寫 TikLive（不然會誤會）
-        try:                                                                     # V0.6.53 沒看到 TikLive：「讓路給 TikLive」那一行藏起來、預算的字也不提 TikLive
-            fl_ = self.c_tk.parentWidget().layout() if self.c_tk.parentWidget() else None
-            self.c_tk.setVisible(TKC)
-            if isinstance(fl_, QFormLayout):
-                lb_ = fl_.labelForField(self.s_thc)
-                if lb_ is not None: lb_.setText('　整台電腦 CPU 預算（TikLive＋這邊）' if TKC else '　整台電腦 CPU 預算')
-            self.c_mtk.setVisible(TKC)
-        except Exception: pass
-        rows = ''.join(f"<tr><td>{N[k]}</td><td align=right>{fm((U.get(k) or {}).get('all'))}</td>" + (f"<td align=right>{fm((U.get(k) or {}).get('tk'))}</td>" if TKC else '') +
-                       f"<td align=right>{fm((U.get(k) or {}).get('vs'))}</td><td align=right>{(V.get('L') or {}).get(k, '—')}</td></tr>" for k in N)
-        tk = ('✅ TikLive 已連上（' + str(V.get('tk_ver') or '') + f"）：錄影 {V.get('tk_rec') or 0} 間、轉檔 {V.get('tk_conv') or 0}、字幕 {'跑' if V.get('tk_stt') else '沒跑'}") if V.get('tk_link') else (
-            '🟡 TikLive 有在跑，但還沒更新到 TK_V1.0.84：用量測的（量得到它整串程式用多少，只是不知道它「等一下要開始做什麼」）' if V.get('tk') else '')
-        H_ = V.get('hs') or {}; P_ = H_.get('peers') or []; W_ = ['閒著', '背景小工作', '在做重工作', '使用者在等']
-        M_ = {'lead': '⚡ 這邊優先', 'yield': '🤝 讓別人先跑', 'split': '⚖ 照比例分', 'alone': '⚪ 各跑各的'}
-        tk += ('<br>' + '<br>'.join(f"🔗 <b>{esc_html(p.get('name') or p.get('app'))}</b> V{esc_html(p.get('ver') or '')}：{W_[int(p.get('want') or 0)]}" + (f"（{esc_html(p.get('what'))}）" if p.get('what') else '') + f"・優先 {p.get('prio', 5)}" for p in P_)
-               if P_ else '<br>⚪ 沒有看到 FusionStitch／ComfyRemote（更新到有握手的版本、而且開著，就會出現）')
-        if H_.get('alloc'): tk += '<br>現在分配：' + '・'.join(f"<b>{esc_html(a)}</b> {c}%" for a, c in H_['alloc'].items()) + (f"（這邊重工作最多 {H_['cpu_cap']}%）" if H_.get('cpu_cap') is not None else '') + f"・規則第 {H_.get('rules') or '?'} 版"
-        if H_.get('mode'): tk += f"<br><b>{M_.get(H_['mode'], H_['mode'])}</b>" + (f"：{esc_html(H_.get('why'))}" if H_.get('why') else '') + (f"・這邊先跑還剩 {-(-int(H_['boost']) // 60)} 分" if H_.get('boost') else '')
-        h = (f"<p>{tk}</p><table cellspacing=0 cellpadding=3 width=100%><tr><th align=left>項目</th><th align=right>整台</th>{'<th align=right>TikLive</th>' if TKC else ''}<th align=right>這邊</th><th align=right>這項允許 Lv</th></tr>{rows}"
-             f"<tr><td>RAM</td><td align=right>{fm(V.get('ram'))}</td>{'<td></td>' if TKC else ''}<td></td><td align=right>{(V.get('L') or {}).get('ram', '—')}</td></tr>"
-             f"<tr><td>NVENC 條數</td><td align=right>{V.get('nvenc') if V.get('nvenc') is not None else '—'}／{V.get('nvenc_limit')}</td>{'<td></td>' if TKC else ''}<td></td><td align=right>{(V.get('L') or {}).get('nvenc', '—')}</td></tr></table>"
-             f"<p style='color:#8994a4'>Lv 是「每一項允許的等級」裡最小的那個。降：馬上；升：每 8 秒最多 +1、剛降過 20 秒內不升。"
-             + (f"Lv 10 也不會吃滿：整台加起來 CPU ≤85%、顯示卡 ≤80%、NVENC ≤75%，而且 TikLive 最近 10 分鐘的高峰先空一半給它（現在保留：{', '.join(f'{N.get(k, k)} {x}%' for k, x in (V.get('R') or {}).items() if x) or '沒有'}）。" if TKC else
-                "這台沒有 TikLive：沒人在用電腦（3 分鐘沒碰鍵盤滑鼠）就全力跑到 99%；有人在用就留 10% 給你。") +
-             f"Lv 2 以下轉檔／瘦身先不開新的（跑到一半的照跑完）；同時做幾個也跟著等級。</p>")
-        T = V.get('th') or {}; A_ = V.get('alert')
-        if A_: h = (f"<p style='color:#e5484d'><b>⚡ TikLive 斷電警報（24 小時內斷電 {A_.get('n24', '?')} 次）</b>：{A_.get('msg', '')}<br>"
-                    f"這邊照做：{'轉檔／瘦身不開新的、' if True else ''}Lv 1、CPU 上限 2%、同時只做 1 個，到 {time.strftime('%m-%d %H:%M', time.localtime(float(A_.get('until') or 0)))}。要提早解除：到 TikLive 按「解除警報」。</p>") + h
-        h += (f"<p>🌡 <b>控溫{'開著' if V.get('th_on') else '關著'}</b>" + (f"：這邊現在最多用整台 CPU 的 <b>{T.get('cap', '—')}%</b>（預算 {T.get('budget', '—')}% − 其他程式 {T.get('others', '—')}%）"
-              f"・顯示卡 {V.get('gpu_temp') if V.get('gpu_temp') is not None else '—'}°C" if V.get('th_on') else '') + (f"<br><span style='color:#e5484d'>{T.get('err')}</span>" if T.get('err') else '') + '</p>')
-        HV = V.get('heat') or {}
-        if HV and V.get('th_on'):
-            st_ = HV.get('stats') or {}; ss = HV.get('sess')
-            h += (f"<p><b>🌡 轉檔看溫度</b>：{HV.get('why') or '—'}"
-                  + (f"<br>正在轉：{ss['mins']} 分鐘，{ss['sensor']} {ss['t0'] or 0:.0f}°C → 最高 {ss['peak'] or 0:.0f}°C" if ss else '')
-                  + (f"<br>學到的（最近 {st_['n']} 部平均）：轉一部升 {st_.get('rise')}°C、轉 {st_.get('mins')} 分鐘、轉完 {st_.get('cool')} 分鐘降回來" if st_.get('n') else '<br>還沒學到（轉完第一部就有）')
-                  + ('<br>溫度：' + '、'.join(f'{k.split("｜")[-1]} {v:.0f}°C' for k, v in list((HV.get('sens') or {}).items())[:12]) if HV.get('sens') else f"<br><span style='color:#8994a4'>{HV.get('sens_err') or ''}</span>")
-                  + ('<br>' + '<br>'.join(HV.get('log') or []) if HV.get('log') else '') + '</p>')
-        if V.get('log'): h += '<p><b>最近變化</b><br>' + '<br>'.join(V['log']) + '</p>'
-        if V.get('err'): h += f"<p style='color:#e5484d'>{V['err']}</p>"
-        self.tb.setHtml(h)
-
-
 class DzClick(QFrame):
     """點一下會跳頁的 KPI 卡."""
     go = None
@@ -6726,8 +6568,10 @@ class FCEmbedPage(QWidget):
         """整理（FileCompare）的背景工作要不要先讓 SortCut：VS 正在大量讀寫（轉檔、預覽圖、初剪、複製、搬硬碟）的那顆硬碟＝整理要掃的那顆 → 先不開新的（5 秒看一次）."""
         if kind not in self.FC_IO or ENG.cfg.get('fc_yield') is False: return ''
         try:                                                                    # V0.5.71 🤝 Lv 1（TikLive 很忙）：整理整檔讀的先不開新的
+            import vs_sched; w_ = vs_sched.bgw('tidy')                          # V0.9.15 🚦 在效能調度按了「先停」
+            if w_: return w_
             import vs_yield; y_ = vs_yield.get()
-            if y_ is not None and y_.on and y_.level <= 1 and y_.tk_pids: return f'🤝 讓路給 TikLive（Lv 1）：{y_.gov.why}'
+            if y_ is not None and y_.on and y_.level <= 1 and y_.tk_pids: return f'🤝 讓路給 TikLive：{y_.gov.why}'
         except Exception: pass
         c = getattr(self, '_hold_c', None)
         if c and time.time() - c[0] < 5: return c[1]
@@ -8849,8 +8693,7 @@ class Main(QMainWindow):
         self.b_bg = QPushButton('🖥 後台'); self.b_hide = QPushButton('🌙 縮到背景'); self.b_hide.setToolTip('縮到右下角，預覽圖和轉檔在背景繼續做')
         self.b_cover = QPushButton('🏠 封面'); self.b_cover.setToolTip('回到封面（Ctrl+L）：畫面上不留任何影片內容，背景照常做')
         for b_ in (self.b_perf, self.b_bg, self.b_hide, self.b_cover): b_.setObjectName('pill'); top.addWidget(b_)
-        self.lv = LvBadge(); self.lv.clicked.connect(self.open_yield); top.addWidget(self.lv); self.dsp = make_dispatch_button(self); top.addWidget(self.dsp)            # V0.5.71 🤝 右上角 Lv 1～10（讓路給 TikLive）
-        self._lv_t = QTimer(self); self._lv_t.timeout.connect(self._lv_tick); self._lv_t.start(2000)
+        self.dsp = make_dispatch_button(self); top.addWidget(self.dsp)            # V0.9.15 🚦 效能調度（原本 Lv 的位置）：誰先、多少、停不停只在 1060 的調度 App 調
         self._rm_last = getattr(ENG, 'remap_msg', ''); self._rm_t = QTimer(self); self._rm_t.timeout.connect(self._rm_tick); self._rm_t.start(10000)   # V0.6.52 搬硬碟這類重要通知，跑的時候也跳出來
         self.b_cover.clicked.connect(self.show_cover)
         self.b_jobs.clicked.connect(self.open_jobs)
@@ -9801,15 +9644,6 @@ class Main(QMainWindow):
             if self.jobs_pop is not None: self.jobs_pop.hide()
         except Exception: pass
         self.outer.setCurrentIndex(0); self.cover.refresh(); ENG.log.w('畫面：回到封面')
-
-    def _lv_tick(self):
-        try:
-            import vs_yield; v = vs_yield.view(); self.lv.set(v)
-        except Exception: pass
-
-    def open_yield(self):
-        try: YieldDlg(self).exec()
-        except Exception: ENG.log.err('🤝 讓路視窗')
 
     def set_mode(self, m):
         """🎛 左上角切換：換到那一邊，左邊選單只留那一邊的分組，打開那一邊的 📊 總覽."""

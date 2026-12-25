@@ -107,7 +107,7 @@ def main():
     for pg in list(A.NavList.NAMES):
         step(f'頁面 {pg} {A.NavList.NAMES[pg][1]}', lambda pg=pg: (w._page(pg), pump(0.6), shot(w, f'p{pg:02d}')))
     def yd():
-        d = A.YieldDlg(w); d.show(); pump(1.0); d.load(); pump(0.5); shot(d, 'yield'); d.close()
+        assert not hasattr(A, 'YieldDlg') and not hasattr(w, 'lv') and w.dsp.isVisibleTo(w)      # V0.9.15 舊的 Lv 拿掉了，原本的位置是 🚦
     step('讓路視窗', yd)
     if hasattr(w, 'conv') and hasattr(w.conv, 'tabs'):
         step('切到轉檔', lambda: (w.nav.setCurrentRow(1), pump(0.5)))

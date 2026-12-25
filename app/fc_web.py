@@ -365,26 +365,22 @@ class WebServer:
         if a in ('pause', 'resume', 'stop', 'up', 'down') and k not in {x[0] for x in E.BG_KINDS}: return jresp({'ok': False, 'message': '不認得的項目'}, 400)
         if a: E.log.w(f'📱 手機：後台 {a} {k or ""}')
         if a == 'guard':
-            if 'on' in d: E.cfg.set('cpu_guard', bool(d['on']))
-            if d.get('cpu_max'): E.cfg.set('cpu_max', max(50, min(100, int(d['cpu_max']))))
             if d.get('ramp_sec') is not None: E.cfg.set('bg_ramp_sec', max(0, min(300, int(d['ramp_sec']))))
         elif a == 'pause': E.bg_set_pause(k, True, '手機')
         elif a == 'resume': E.bg_set_pause(k, False, '手機')
         elif a == 'stop': E.bg_stop_now(k)
-        elif a in ('up', 'down'): E.bg_move(k, -1 if a == 'up' else 1)
         elif a == 'all_pause': E.bg_all(True)
         elif a == 'all_resume': E.bg_all(False)
         elif a == 'demo': E.demo_add(int(d.get('n') or 5), float(d.get('sec') or 8))
         self._ui(lambda: getattr(self.W(), 'bgp', None) and self.W().bgp.refresh())
         return jresp({'ok': True, 'ctl': E.bg_view()})
 
-    SETTABLE = {'ui_theme': str, 'cpu_guard': bool, 'cpu_max': int, 'bg_ramp_sec': int, 'close_to_tray': bool, 'auto_restart': bool,
+    SETTABLE = {'ui_theme': str, 'bg_ramp_sec': int, 'close_to_tray': bool, 'auto_restart': bool,
                 'hash_n': int, 'health_n': int, 'health_deep': bool, 'media_only': bool, 'meta_n': int, 'meta_dhash': bool, 'repair_n': int, 'auto_repair': bool, 'auto_quar_broken': bool,
                 'vc_next': bool, 'vgrid_n': int, 'skip_pkg': bool, 'vc_skip_live': bool, 'vc_sub': str, 'vc_dup_del': bool, 'pet_auto': bool, 'vc_mix': bool, 'pet_face': bool, 'pet_build': bool, 'rm_empty_dirs': bool, 'quiet_on': bool, 'quiet_from': int, 'quiet_to': int, 'vs_root': str, 'db_backup': bool, 'upd_dl_dir': str, 'fc_pack': bool}   # 手機可以改的設定（新功能的設定加在這裡）
 
     # (分類, 代號, 名稱, 型別, 選項)：bool／choice [(值, 文字)]／num [最小, 最大]／text
-    SETDEF = [('bg', 'cpu_guard', '⚖ 電腦太忙時背景工作自動讓路', 'bool', None), ('bg', 'cpu_max', 'CPU 平均超過幾 % 開始讓路', 'choice', [(70, '70'), (80, '80'), (85, '85'), (90, '90'), (95, '95'), (100, '100')]),
-              ('bg', 'bg_ramp_sec', '開始時慢慢加速：每幾秒多開 1 個', 'choice', [(0, '不用'), (10, '10'), (20, '20'), (30, '30'), (60, '60'), (120, '120')]),
+    SETDEF = [('bg', 'bg_ramp_sec', '開始時慢慢加速：每幾秒多開 1 個', 'choice', [(0, '不用'), (10, '10'), (20, '20'), (30, '30'), (60, '60'), (120, '120')]),
               ('bg', 'quiet_on', '🌙 指定時段不跑背景工作（例如白天用電腦時）', 'bool', None),
               ('bg', 'quiet_from', '🌙 從幾點開始不跑', 'choice', [(h, f'{h} 點') for h in range(24)]),
               ('bg', 'quiet_to', '🌙 到幾點恢復', 'choice', [(h, f'{h} 點') for h in range(24)]),

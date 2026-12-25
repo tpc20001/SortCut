@@ -716,7 +716,8 @@ class Engine:
         while self.alive():
             try:
                 time.sleep(2.0)
-                if self.cfg.get('cpu_guard') is False:
+                C_ = sys.modules.get('vs_sched')
+                if self.cfg.get('cpu_guard') is False or (C_ is not None and C_.managing()):   # V0.9.15 🚦 中央在管：不插手
                     for k in list(self.bg_auto): self.bg_auto.pop(k, None); self.bg_ramp[k] = time.time()
                     self.bg_slow.clear(); continue
                 # 看最近 20 秒的平均（不是瞬間值）：每開一個 FFmpeg 都會讓 CPU 瞬間衝高，用瞬間值會一直誤判成「很忙」

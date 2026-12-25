@@ -391,7 +391,7 @@ class Yield:
 
     @property
     def level(self):
-        return int(self.gov.level) if self.on else 10
+        return int(self.gov.level) if self.on and self.sched() is None else 10            # V0.9.15 🚦 中央在管的時候：舊的握手、等級都不插手（只當保底）
 
     def mult(self):
         return self.level / 10.0
@@ -401,6 +401,8 @@ class Yield:
         try:
             n = int(n)
             if n > 1 and (self.thermal_on() or (self.on and self.read_alert())): return 1
+            C = self.sched()
+            if C is not None and n > 1: return max(1, int(math.ceil(n * (C.cpu() or 100.0) / 100.0)))      # 🚦 中央給幾 % 的 CPU 就同時做幾成
             if not self.on or n <= 1: return n
             return max(1, int(math.ceil(n * self.mult())))
         except Exception: return n
@@ -410,11 +412,13 @@ class Yield:
         al = self.read_alert() if self.on else None
         if al and kind in ('conv', 'slim', 'enc'):                              # ⚡ 斷電警報：轉檔／瘦身不開新的（stop 和 min 都是，比較保險）
             return f"⚡ TikLive 斷電警報（24 小時內 {al.get('n24', '?')} 次）：轉檔／瘦身先不開新的，到 {time.strftime('%m-%d %H:%M', time.localtime(float(al['until'])))}"
-        if not self.on: return ''
-        D_ = getattr(self, 'hs_d', None) or {}
+        C = self.sched(); w_ = C.bgw('slim', True) if C is not None and kind == 'slim' else C.kind(kind) if C is not None else ''
+        if w_: return w_                                                         # V0.9.15 🚦 在效能調度按了「先停」
+        if not self.on and C is None: return ''
+        D_ = (getattr(self, 'hs_d', None) or {}) if C is None else {}
         if kind in ('conv', 'slim', 'enc') and D_.get('no_new_heavy'): return f'🤝 {D_.get("why", "")}：轉檔／瘦身先不開新的，跑到一半的照跑（慢慢跑）'   # V0.6.10 握手
-        if kind in ('conv', 'slim', 'enc') and self.gov.level <= 2 and self.tk_pids: return f'🤝 讓路給 TikLive（Lv {self.gov.level}）：轉檔／瘦身先不開新的，跑到一半的照跑完　{self.gov.why}'   # V0.5.78 不再暫停 FFmpeg，改成低等級時不開新的
-        if kind in ('conv', 'slim', 'enc') and (self.gov.detail.get('L') or {}).get('nvenc', 10) <= 1: return '🤝 NVENC 條數不夠' + ('，留給 TikLive' if self.tk_pids else '（顯示卡的編碼條數用完了）')
+        if C is None and kind in ('conv', 'slim', 'enc') and self.gov.level <= 2 and self.tk_pids: return f'🤝 讓路給 TikLive：轉檔／瘦身先不開新的，跑到一半的照跑完　{self.gov.why}'   # V0.5.78 不再暫停 FFmpeg，改成低等級時不開新的
+        if C is None and kind in ('conv', 'slim', 'enc') and (self.gov.detail.get('L') or {}).get('nvenc', 10) <= 1: return '🤝 NVENC 條數不夠' + ('，留給 TikLive' if self.tk_pids else '（顯示卡的編碼條數用完了）')
         H = getattr(self, 'heat', None)
         if H is not None and kind in ('conv', 'slim', 'enc'):
             w_ = H.hold(kind)
@@ -498,12 +502,12 @@ class Yield:
     def alert_did(self, al):
         if al.get('mode') != 'stop' and self.cfg('alert_min_follow') is not True:
             return '第一次斷電：改用保守模式繼續轉（CPU 預算 45%、這邊最多 15%、有空才轉、轉完休息、一熱就停）；24 小時內第 2 次就停轉檔'
-        return ('轉檔／瘦身不開新的、CPU 上限 2%、Lv 1、同時只做 1 個' if al.get('mode') == 'stop' else 'Lv 1、CPU 上限 2%、同時只做 1 個') + f"（到 {time.strftime('%m-%d %H:%M', time.localtime(float(al['until'])))}）"
+        return ('轉檔／瘦身不開新的、CPU 最多 2%、同時只做 1 個' if al.get('mode') == 'stop' else 'CPU 最多 2%、同時只做 1 個') + f"（到 {time.strftime('%m-%d %H:%M', time.localtime(float(al['until'])))}）"
 
     def write_sc(self):
         try:
             LINK_DIR.mkdir(parents=True, exist_ok=True); s = self.sample
-            J = {'v': VER, 't': time.time(), 'app': 'SortCut', 'ver': self.ver, 'pid': os.getpid(), 'on': self.on, 'level': self.level, 'target': self.gov.target,
+            J = {'v': VER, 't': time.time(), 'app': 'SortCut', 'ver': self.ver, 'pid': os.getpid(), 'on': self.on, 'target': self.gov.target,
                  'why': self.gov.why, 'duty': (DUTY.get(self.level, 1.0) if self.cfg('yield_suspend') is True else 1.0), 'use': {k: round(float(s.get(k + '_vs') or 0), 1) for k in ('cpu', 'gpu', 'enc', 'dec')},
                  'drives': sorted(s.get('vs_drives') or ())}
             self.read_alert(); al = getattr(self, '_al_raw', None)
@@ -592,7 +596,7 @@ class Yield:
         last_log = 0
         try:                                                                     # V0.5.82 一次性：控溫回到「沒設過」（＝關），先全力轉檔測 99% 有沒有用
             if self.E is not None and not self.cfg('v0582_reset'):
-                self.E.cfg.set('thermal_on', None); self.E.cfg.set('v0582_reset', 1); self.E.log.w('🌡 控溫先關掉（最大處理器狀態 99% 測試；要再開到右上角 Lv）')
+                self.E.cfg.set('thermal_on', None); self.E.cfg.set('v0582_reset', 1); self.E.log.w('🌡 控溫先關掉（最大處理器狀態 99% 測試；要再開到「工具 → 過熱保護」）')
         except Exception: pass
         while not self.stop:
             try:
@@ -611,9 +615,9 @@ class Yield:
                 try: self.win.job_add(self.media)                                 # 新開的 FFmpeg 放進限速組（主程式不放）
                 except Exception: pass
                 self.write_sc()
-                if self.gov.level != old and self.E is not None and time.time() - last_log > 20:
+                if self.gov.level != old and self.E is not None and self.sched() is None and time.time() - last_log > 20:
                     last_log = time.time()
-                    try: self.E.log.w(f'🤝 讓路等級 Lv {old} → Lv {self.gov.level}：{self.gov.why}')
+                    try: self.E.log.w(f'🤝 保底讓路（中央沒在管）：{"放慢" if self.gov.level < old else "加快"}：{self.gov.why}')
                     except Exception: pass
             except Exception as ex: self.err = str(ex)[:200]
             time.sleep(2.0)
@@ -661,9 +665,8 @@ class Yield:
 
     def hs_cpu_cap(self):
         D_ = getattr(self, 'hs_d', None) or {}; C = self.sched(); c = C.cpu() if C is not None else None      # V0.9.10 🚦 中央給的 CPU 份量
-        v = float(D_['cpu_cap']) if (self.on and D_.get('cpu_cap') is not None) else None
-        if c is not None and c < 99: v = c if v is None else min(v, c)
-        return v
+        if C is not None: return c if c is not None and c < 99 else None           # V0.9.15 中央在管：只聽它的，握手的不看
+        return float(D_['cpu_cap']) if (self.on and D_.get('cpu_cap') is not None) else None
 
     # ---- 🌡 控溫（V0.5.79）：主機板電源 IC 會過熱斷電 → 整台電腦的 CPU 壓在預算內，這邊只用剩下的（可以慢）
     def thermal_on(self):
@@ -695,7 +698,7 @@ class Yield:
         cpu = s.get('cpu'); vs = float(s.get('cpu_vs') or 0)
         others = max(0.0, float(cpu) - vs) if cpu is not None else budget
         cap = max(mn, min(mx, budget - others))                                # 整台 ≤ 預算；這邊最多 mx%、最少 2%（不會停）
-        if self.gov.level <= 2: cap = min(cap, 5.0)
+        if self.level <= 2: cap = min(cap, 5.0)
         if al: cap = mn                                                          # ⚡ 斷電警報：CPU 上限最低
         hc = getattr(self, 'heat_cap', None)
         if hc is not None: cap = max(mn, min(cap, hc))                           # 🌡 涓流／一熱就停

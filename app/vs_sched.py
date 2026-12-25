@@ -3,7 +3,8 @@
 跟中央講話的是公版客戶端 sched_client.py（TikLive 發的，三套軟體同一個檔，不要改它）；這個檔只負責：
 - 把 SortCut 現在在做什麼整理成動作清單、把設定（網址、金鑰）交給公版客戶端
 - 給 AI 大腦、跳舞、轉檔問的幾個小函式（gate、share、unload、cpu、resp、peer）：只看記憶體裡最近一次的回答，不會等網路
-沒貼網址和金鑰＝不啟用；中央 20 秒沒回、或調度關著 → resp() 是 None＝照原本的方式跑（budget.json、讓路等級）.
+沒貼網址和金鑰＝不啟用；中央 20 秒沒回、或調度關著 → resp() 是 None＝照原本的方式跑（budget.json、握手，只當保底）.
+V0.9.15：每個功能單獨聽中央的先停／放行／順位；舊的 Lv 和效能拉桿畫面都拿掉了（回報 ui 3）.
 隱私：回報只有數字、動作名稱、狀態. 金鑰和帶金鑰的網址只在這台記憶體和設定裡，不寫進 LOG、不傳給畫面以外的地方、不跟著硬碟走.
 """
 import re
@@ -14,12 +15,14 @@ import urllib.parse
 import sched_client as SC
 
 DEAD = 20.0
-ACTS = (('ai_brain', 'AI 大腦', 'compute'), ('dance', '跳舞分析', 'compute'), ('to480', '轉 480p', 'encode'), ('smooth', '精華轉順滑版', 'encode'),
-        ('conv', '轉檔', 'encode'), ('cut', '剪片／合併', 'cpu'), ('thumb', '預覽圖', 'cpu'))      # id 定了就不要改（順位是認它的）
+ACTS = (('dance', '跳舞分析', 'compute'), ('ai_brain', 'AI 大腦', 'compute'), ('cut', '剪片／合併', 'cpu'), ('to480', '轉 480p', 'encode'), ('conv', '轉檔', 'encode'),
+        ('slim', '影片瘦身', 'encode'), ('smooth', '精華轉順滑版', 'encode'), ('thumb', '預覽圖', 'cpu'), ('tidy', '整理（比對、檢查）', 'cpu'))      # id 定了就不要改（順位是認它的）；排的順序＝同順位時的先後
+BGK = {'conv': 'conv', 'thumb': 'thumb', 'probe': 'thumb', 'cut': 'cut', 'slim': 'slim', 'enc': 'slim'}      # 後台的種類 → 中央的 id
+TIDY = ('meta', 'hash', 'health', 'repair', 'ana'); DROP = 600.0                 # 先停超過 10 分鐘：顯示卡還出來
 ACT2 = (('dance_b', '跳舞（第二張卡）', 'cpu'), ('brain_b', 'AI 大腦（第二張卡）', 'cpu'))     # V0.9.12 兩張卡：第二張上的工作跟中央管的那張卡無關 → 報成不佔顯示卡，有人要整張 3060 時照樣跑
 MACH = ('1060', '3060', '4080')
 S = sys.__dict__.setdefault('_vs_sched', {})                                    # 熱更新後還是同一份
-for _k, _v in (('D', None), ('E', None), ('hold', {}), ('go', {}), ('eta', {}), ('me', ''), ('kick', 0.0), ('mode', '')): S.setdefault(_k, _v)
+for _k, _v in (('D', None), ('E', None), ('hold', {}), ('go', {}), ('eta', {}), ('me', ''), ('kick', 0.0), ('mode', ''), ('h0', {})): S.setdefault(_k, _v)
 GEN = object()
 
 
@@ -99,14 +102,52 @@ def peer(app):
     r = resp(); return bool(r and isinstance(r.get('peers'), list) and app in r['peers'])
 
 
+def managing(): return resp() is not None
+
+
+def _why(aid):
+    try: t = S['D'].reason(aid)
+    except Exception: t = ''
+    return '🚦 ' + (t or '調度中心：先讓別的軟體用') + ('（到效能調度按「放行」就會接著做）' if '先停' in t else '（輪到時自己接著做）')
+
+
+def _held(aid):
+    """使用者按了「先停」：記下從什麼時候開始."""
+    try: h = S['D'].held(aid)
+    except Exception: h = False
+    if h: S['h0'].setdefault(aid, time.time())
+    else: S['h0'].pop(aid, None)
+    return h
+
+
+def bgw(aid, work=False):
+    """轉檔、CPU 類的（不用先問，中央只會叫它先停）：現在可以開新的一件嗎？'' ＝可以. work＝手上真的有工作在等（回報「在等」用）."""
+    a = _a(aid)
+    if a is None or a.get('go') is not False: S['h0'].pop(aid, None); S['hold'].pop(aid, None); return ''
+    _held(aid)
+    if work: S['hold'][aid] = time.time()
+    return _why(aid)
+
+
+def kind(k):
+    """後台總控制的那一種，現在有沒有被中央叫停."""
+    return bgw(BGK[k]) if k in BGK else ''
+
+
+def ask(aid):
+    """主要那張卡的 AI 要先問過；第二張卡的（dance_b、brain_b）只看有沒有被按先停."""
+    return gate(aid) if aid in ('dance', 'ai_brain') else bgw(aid, True)
+
+
 def gate(aid):
     """這個動作現在可以跑嗎：'' ＝可以；其他＝為什麼要等. 要開工、或跑到一半，都每秒問一次就好."""
     r = resp(); now = time.time()
-    if r is None: S['go'][aid] = now; S['hold'].pop(aid, None); return ''
+    if r is None: S['go'][aid] = now; S['hold'].pop(aid, None); S['h0'].pop(aid, None); return ''
+    _held(aid)
     a = _a(aid); why = ''; ask = False
     if a is None or S['D'].acked.get(aid) not in ('wait', 'run'):
         why = '🚦 先問一下調度中心'; ask = now - S['kick'] > 1
-    elif a.get('go') is False: why = '🚦 調度中心：先讓別的軟體用顯示卡（它做完會自己接著跑）'
+    elif a.get('go') is False: why = _why(aid)
     if why:
         S['hold'][aid] = now
         if ask: S['kick'] = now; S['D'].poke()                                   # 不等 5 秒，馬上去問（要先記下「在等」再叫）
@@ -128,7 +169,8 @@ def share(aid):
 
 
 def unload(aid):
-    a = _a(aid); return bool(a and a.get('unload') and a.get('go') is False)
+    """要把模型從顯示卡放掉嗎：中央說要、或「先停」超過 10 分鐘."""
+    a = _a(aid); return bool(a and a.get('go') is False and (a.get('unload') or time.time() - S['h0'].get(aid, 9e18) > DROP))
 
 
 def cpu():
@@ -178,12 +220,31 @@ def _doing(E):
                 o['brain_b'] = o['ai_brain']
                 if not G.get('c2on'): o.pop('ai_brain')
         except Exception: pass
+    F = getattr(sys.modules.get('fc_app'), 'ENG', None)
+    if F is not None:
+        try:
+            s = getattr(getattr(F, 'slim', None), 'st', None) or {}
+            if s.get('run') and str(s.get('cur') or '')[:1] not in ('⏳', '🌙'): a, b = int(s.get('n') or 0), int(s.get('total') or 0); o['slim'] = (True, None, f'第 {a}/{b} 部')
+            n = sum(int(F.bg_running(k) or 0) for k in TIDY)
+            if n: o['tidy'] = (True, None, f'同時 {n} 件' if n > 1 else '')
+        except Exception: pass
     for aid, k in (('conv', 'conv'), ('cut', 'cut'), ('thumb', 'thumb')):
         try:
             n = int(E.bg_running(k) or 0)
             if n: o[aid] = (True, None, f'同時 {n} 件' if n > 1 else '')
         except Exception: pass
     return o
+
+
+def _queued(E, aid):
+    """被叫停的時候才問：後面真的還有工作在排嗎（在回報的那條背景線上，不是畫面）."""
+    try:
+        if aid == 'cut': return bool(E.cut_q)
+        if aid == 'conv': return E.db.one('SELECT 1 FROM files WHERE cv_state=1 AND missing=0 LIMIT 1') is not None
+        if aid == 'thumb': return E.db.one('SELECT 1 FROM files WHERE th_state=0 AND probed=1 AND has_v=1 AND missing=0 AND length(arch)=0 LIMIT 1') is not None
+        if aid == 'tidy': return bool((E.fc_bg() or {}).get('hold'))
+    except Exception: pass
+    return False
 
 
 def _state(aid, busy, now):
@@ -215,7 +276,8 @@ def actions(E):
     """公版客戶端每次回報前來拿：這套「所有」的動作，沒在跑的報 idle."""
     now = time.time(); W = _doing(E); acts = []
     for aid, lab, kind in ACTS + (ACT2 if _dual() else ()):
-        b, p, note = W.get(aid) or (False, None, ''); st = _state(aid, b, now) if kind == 'compute' else ('run' if b else 'idle')
+        b, p, note = W.get(aid) or (False, None, ''); st = _state(aid, b, now)
+        if st == 'idle' and bgw(aid) and _queued(E, aid): st = 'wait'
         a = {'id': aid, 'label': lab, 'kind': kind, 'state': st}
         if p is not None and b: a['prog'] = round(max(0.0, min(100.0, float(p))))
         if note and b: a['note'] = note[:24]
@@ -247,7 +309,7 @@ def start(E, ver=None, force=False):
     if not ready(E):
         if D is not None: D.stop(); S['D'] = None
         S.update(sig=sig, gen=GEN, mode=''); return
-    N = SC.Dispatch(app='SortCut', ver='V' + str(S.get('ver') or ''), urls=urls(E), key=_key(E), actions=lambda: actions(S['E']), machine=me(E), sys_fn=lambda: _sys(S['E'])[0], idle_fn=_idle, old_ui_removed=False)
+    N = SC.Dispatch(app='SortCut', ver='V' + str(S.get('ver') or ''), urls=urls(E), key=_key(E), actions=lambda: actions(S['E']), machine=me(E), sys_fn=lambda: _sys(S['E'])[0], idle_fn=_idle, old_ui_removed=True)
     if D is not None:
         if S.get('sig') == sig: N.r, N.ok_t, N.url, N.acked, N.peers, N.safe = D.r, D.ok_t, D.url, D.acked, D.peers, D.safe      # 熱更新：接著用剛才的回答，中間不會斷
         D.stop()
@@ -273,4 +335,4 @@ def view(E):
     g = lambda i, k: (A.get(i) if isinstance(A.get(i), dict) else {}).get(k)
     return {'ok': True, 'on': ready(E), 'sw': E.cfg.get('sched_on') is not False, 'url': str(E.cfg.get('sched_url') or ''), 'has_key': bool(_key(E)), 'me': me(E), 'me_set': str(E.cfg.get('sched_me') or ''), 'mode': b['mode'], 'tip': b['tip'], 'dot': b['dot'], 'open': b['url'],
             'cpu_share': r.get('cpu_share'), 'reserve': r.get('reserve_now'), 'def': 'http://127.0.0.1:9061' if me(E) == '1060' else 'https://desktop-797chjd.tail7f02d7.ts.net:9060',
-            'mine': [{'id': i, 'label': lab.get(i, i), 'state': s, 'go': g(i, 'go'), 'share': g(i, 'share')} for i, s in list((D.mine if D is not None else {}).items())]}
+            'mine': [{'id': i, 'label': lab.get(i, i), 'state': s, 'go': g(i, 'go'), 'share': g(i, 'share'), 'tier': g(i, 'tier') if b['mode'] == 'central' else None, 'why': g(i, 'why') if b['mode'] == 'central' else ''} for i, s in list((D.mine if D is not None else {}).items())]}

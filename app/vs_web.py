@@ -134,35 +134,20 @@ VS_FC_HINTS = {12: '🎞 每部影片 16 格一次看完、按數字分到資料
 
 
 def yield_api(S, req):
-    """V0.5.71 🤝 讓路等級（SortCut／整理兩邊網頁共用）."""
+    """V0.9.15 🌡 過熱保護（以前的 Lv 視窗只留這個）：GET 看溫度；POST 只能改溫度和保守模式. 誰先、用多少只在效能調度改."""
     import vs_yield as Y_
+    E = S.E()
     if req.method != 'GET':
         if S.is_ro(req): return {'ok': False, 'message': '👀 這支手機是唯讀登入：只能看，不能改'}
-        d = req.json() or {}; E = S.E()
-        if 'on' in d: E.cfg.set('yield_on', bool(d['on']))
-        if 'tk' in d: E.cfg.set('yield_tk', bool(d['tk']))                         # V0.6.07 這台要不要讓路給 TikLive
-        if 'max' in d: E.cfg.set('yield_max', max(1, min(10, int(d['max']))))
-        if 'nv' in d: E.cfg.set('nvenc_limit', max(2, min(16, int(d['nv']))))
-        if 'th_on' in d: E.cfg.set('thermal_on', bool(d['th_on']))                 # V0.5.79 🌡 控溫
-        if 'th_cpu' in d: E.cfg.set('thermal_cpu', max(15, min(95, int(d['th_cpu']))))
-        if 'th_vs' in d: E.cfg.set('thermal_vs_max', max(2, min(60, int(d['th_vs']))))
-        if 'th_gpu' in d: E.cfg.set('thermal_gpu', max(50, min(95, int(d['th_gpu']))))
-        if 'hs_on' in d: E.cfg.set('hs_on', bool(d['hs_on']))                     # V0.6.10 🤝 跟別的程式握手（FusionStitch）
-        if 'hs_prio' in d: E.cfg.set('hs_prio', max(0, min(10, int(d['hs_prio']))))
-        if 'hs_comfy' in d: E.cfg.set('hs_comfy', bool(d['hs_comfy']))             # V0.6.25 🎨 自動看 ComfyUI
-        try:                                                                    # V0.6.17 握手共用設定（policy3.json，三個程式一起變）
-            import vs_yield as VY_; mem = {}
-            if isinstance(d.get('hs_members'), dict): mem.update({str(k): bool(v) for k, v in d['hs_members'].items()})
-            for k_, v_ in d.items():
-                if str(k_).startswith('hs_m_'): mem[str(k_)[5:]] = bool(v_)
-            if 'tk' in d: mem['TikLive'] = bool(d['tk'])
-            pk = VY_.hs_set_pol(members=mem or None, reserve3=d.get('hs_reserve'), first_cap=d.get('hs_first_cap'), yield_cap=d.get('hs_yield_cap'), share_sc=d.get('hs_share_sc'))
-            if pk: E.log.w(f'🤝 握手共用設定：{pk}')
-        except Exception as ex: E.log.w(f'🤝 握手共用設定沒存到：{ex}')
-        if 'hs_boost' in d: E.cfg.set('hs_boost_until', (time.time() + max(0, min(480, int(d['hs_boost']))) * 60) if int(d['hs_boost']) > 0 else 0)
-        try: E.log.w(f'🤝 手機改讓路設定：{d}')
-        except Exception: pass
-    v = Y_.view(); v['ok'] = True; return v
+        d = req.json() or {}
+        try:
+            for k, c, a, b in (('th_gpu', 'thermal_gpu', 50, 95), ('heat_cpu', 'heat_cpu', 50, 100), ('heat_board_max', 'heat_board_max', 50, 120)):
+                if k in d: E.cfg.set(c, max(a, min(b, int(d[k])))); E.log.w(f'🌡 過熱保護：{c}＝{E.cfg.get(c)}')
+            if 'th_on' in d: E.cfg.set('thermal_on', bool(d['th_on'])); E.log.w(f"🌡 保守模式：{'開' if d['th_on'] else '關'}")
+            if 'heat_board' in d: E.cfg.set('heat_board', str(d['heat_board'])[:120])
+        except (TypeError, ValueError): return {'ok': False, 'message': '數值不對'}
+    v = Y_.view()
+    return {'ok': True, 'th_on': bool(E.cfg.get('thermal_on')), 'th_gpu': v.get('th_gpu', 75), 'alert': v.get('alert'), 'heat': v.get('heat'), 'heat_cpu': int(E.cfg.get('heat_cpu') or 80), 'heat_board_max': int(E.cfg.get('heat_board_max') or 85), 'heat_board': str(E.cfg.get('heat_board') or 'auto')}
 
 def _real(E, g):
     """V0.9.05 後台懸浮窗每一行也寫真的用了整台幾 % 的 CPU、顯示卡（開著的時候才量）."""
@@ -473,14 +458,14 @@ class WebServer:
                 f'<button type="button" role="tab" data-m="{k}" class="{"on" if k == "fc" else ""}" title="{n}：{t}"><b>{ic}</b><span>{n}</span></button>'
                 for k, ic, n, t in DZ.MODES) + '</div>')
             h = h.replace('<header><div class="bar"><div class="logo">', '<header><div class="bar">' + msw + '<div class="logo" style="margin-left:10px">', 1)
-            back += ('<style>' + DZ.CSS + 'header .bar .msw{margin-right:4px}@media (max-width:620px){header .bar .logo{display:none}header .bar>.msw{width:100%!important}#sysFab .lvb{height:auto;padding:4px 9px;margin:0;color:var(--lc)!important;border-color:var(--lc)!important}#sysFab .lvb .lvbars{display:none}}</style><script>' + DZ.JS +
+            back += ('<style>' + DZ.CSS + 'header .bar .msw{margin-right:4px}@media (max-width:620px){header .bar .logo{display:none}header .bar>.msw{width:100%!important}}</style><script>' + DZ.JS +
                      "(function(){try{const T=TABS.find(t=>t[0]==='home');if(T){const old=T[2];window.dzFull=()=>old(false);"
                      "T[2]=function(again){if(again)return;dzShow(document.getElementById('v'),'fc',u=>api(u))}}}catch(e){console.log(e)}})();</script>"
                      "<script>(function(){try{const ins=()=>{const ph=matchMedia('(max-width:620px)').matches,F_=document.getElementById('sysFab'),B=document.querySelector('header .bar'),M_=document.getElementById('msw');"   # V0.5.71 🤝 右上角 Lv（手機放在上面那排浮動按鈕裡）
-                     "let el=document.getElementById('lvb');if(!el){if(!B||(ph&&!F_))return;const d=document.createElement('span');d.innerHTML=lvHTML();el=d.firstElementChild}"
-                     "if(ph){if(F_&&el.parentNode!==F_)F_.appendChild(el)}else if(M_&&M_.parentNode===B){if(el.previousSibling!==M_)B.insertBefore(el,M_.nextSibling)}else if(B&&!el.parentNode)B.appendChild(el);if(LVV)lvSet(LVV)};"
+                     "let el=document.getElementById('dsp');if(!el){if(!B||(ph&&!F_))return;const d=document.createElement('span');d.innerHTML=dspHTML();el=d.firstElementChild}"
+                     "if(ph){if(F_&&el.parentNode!==F_)F_.appendChild(el)}else if(M_&&M_.parentNode===B){if(el.previousSibling!==M_)B.insertBefore(el,M_.nextSibling)}else if(B&&!el.parentNode)B.appendChild(el)};"
                      "ins();[300,900,2000,4000].forEach(t=>setTimeout(ins,t));addEventListener('resize',ins);"
-                     "lvStart(b=>api('/fc/api/vs_yield',b))}catch(e){console.log(e)}})();</script>")
+                     "dspTick()}catch(e){console.log(e)}})();</script>")
             h = h.replace('</body>', back + '</body>', 1) if '</body>' in h else h + back
             return Resp(200, h.encode('utf-8'), 'text/html; charset=utf-8')
         if p.startswith('/fc/api/'):
@@ -490,7 +475,6 @@ class WebServer:
             if name in ('login', 'logout', 'update', 'update_up', 'update_dl', 'update_rollback', 'pin', 'web'): return jresp({'ok': False, 'message': '這個在 SortCut 裡面管（設定／版本與更新）'}, 403)
             if req.method != 'GET' and self.is_ro(req): return jresp({'ok': False, 'message': '👀 這支手機是唯讀登入：只能看，不能改'}, 403)
             if F is None or not ok_: return jresp({'ok': False, 'message': '🗂 整理（FileCompare）還在準備，等幾秒再試'}, 503)
-            if name == 'vs_yield': return jresp(yield_api(self, req))            # V0.5.71 🤝 整理頁右上角也有 Lv
             if name == 'vs_fcpack':                                              # V0.5.69 💽 硬碟上的整理紀錄：找／接上
                 import vs_fcpack as FP
                 if req.method == 'GET': return jresp({'ok': True, 'packs': [{'X': x, **j} for x, j in FP.find(F.ENG)]})
@@ -741,7 +725,7 @@ class WebServer:
         if a == 'mode_upd': return jresp(DN.modes_api(E, 'upd', old=d.get('old'), m=d.get('m'), t=d.get('t'), note=d.get('note'), e=d.get('e'), pc=d.get('pc')))
         if a == 'mode_del': return jresp(DN.modes_api(E, 'del', t=d.get('t')))
         if a == 'bulk': return jresp(DN.bulk_set(E, d.get('on'), d.get('gb'), d.get('ssid')))   # V0.8.92 🚚 大量傳輸
-        if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), cap=d.get('cap'), pxcap=d.get('pxcap'), upmb=d.get('upmb'), dlmb=d.get('dlmb'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto'), amax=d.get('amax'), lpar=d.get('lpar')))
+        if a == 'setup': return jresp(DN.setup(E, src=d.get('src'), out=d.get('out'), px480=d.get('px480'), upmb=d.get('upmb'), dlmb=d.get('dlmb'), sens=d.get('sens'), min=d.get('min'), auto=d.get('auto'), amax=d.get('amax'), lpar=d.get('lpar')))
         if a not in ('dash', 'hello', 'take', 'prog'): DN.S.pop('resc', None)
         if a == 'install': return jresp(DN.install(E))
         if a == 'badback': return jresp(DN.bad_back(E))
@@ -943,7 +927,7 @@ class WebServer:
         return jresp({'ok': False, 'message': 'AI 大腦 1.0 已經拿掉了，請用 AI 大腦 2.0'}, 400)
 
     def api_yield(self, req):
-        """V0.5.71 🤝 讓路給 TikLive：GET 看等級；POST {on, max, nv} 改設定."""
+        """V0.5.71 🌡 過熱保護：GET 看溫度；POST 改幾度先停."""
         return jresp(yield_api(self, req))
 
     def api_dash(self, req):
@@ -1236,28 +1220,18 @@ class WebServer:
         if a in ('pause', 'resume', 'stop', 'up', 'down') and k not in {x[0] for x in E.BG_KINDS}: return jresp({'ok': False, 'message': '不認得的項目'}, 400)
         if a == 'guard':
             try:
-                cm = max(50, min(100, int(d['cpu_max']))) if d.get('cpu_max') else None
                 rs = max(0, min(300, int(d['ramp_sec']))) if d.get('ramp_sec') is not None else None
             except (TypeError, ValueError): return jresp({'ok': False, 'message': '數值不對'}, 400)
-            if 'on' in d: E.cfg.set('cpu_guard', d['on'] is True or str(d['on']).lower() in ('1', 'true', 'on'))
-            if cm is not None: E.cfg.set('cpu_max', cm)
             if rs is not None: E.cfg.set('bg_ramp_sec', rs)
             if 'mf' in d: E.cfg.set('main_first', d['mf'] is True or str(d['mf']).lower() in ('1', 'true', 'on'))   # V0.6.08 🛟 主程式優先
             if d.get('mf_lag'): E.cfg.set('mf_lag_ms', max(150, min(3000, int(d['mf_lag']))))
         if a == 'boot_go': E.boot_go = True; return jresp({'ok': True, 'ctl': E.bg_view(), 'message': '▶ 背景工作現在開始'})   # V0.8.25 開程式先等 2 分鐘：現在就開始
         if a == 'boot_pause': E.boot_go = True; E.bg_all(True); return jresp({'ok': True, 'ctl': E.bg_view(), 'message': '⏸ 背景工作全部先暫停（後台按「全部繼續」恢復）'})
-        if a == 'gw':                                                            # V0.8.63 顯示卡分數（0～10；0＝先停幾小時）
-            import vs_dance as DN; r_ = DN.gw_set(E, str(d.get('k') or ''), int(d.get('v') or 0), d.get('h')); r_['ctl'] = E.bg_view(); return jresp(r_)
-        if a == 'brain_first':                                                   # V0.8.49 🧠 AI 大腦插隊（跳舞先暫停）
-            import vs_dance as DN; r_ = DN.brain_first(int(d.get('k') or 30))
-            r_['message'] = r_['message'].replace('AI 大腦', 'AI 大腦 2.0', 1)        # V0.8.98 只剩 2.0
-            r_['ctl'] = E.bg_view(); return jresp(r_)
         if a == 'work':                                                          # V0.8.25 懸浮窗：停掉某一件（跳舞／幫手／480p／AI 大腦／轉檔／預覽圖／全部）
             import vs_dance as DN; r_ = DN.work_ctl(E, str(d.get('c') or d.get('k') or '')); r_['ctl'] = E.bg_view(); return jresp(r_)
         if a == 'pause': E.bg_set_pause(k, True, '手機')
         elif a == 'resume': E.bg_set_pause(k, False, '手機')
         elif a == 'stop': E.bg_stop_now(k)
-        elif a in ('up', 'down'): E.bg_move(k, -1 if a == 'up' else 1)
         elif a == 'all_pause': E.bg_all(True)
         elif a == 'all_resume': E.bg_all(False)
         elif a == 'pack_now':                                                   # V0.2.26 💾 現在寫到各硬碟

@@ -55,9 +55,6 @@ class LiteWin(QWidget):
         self.p_dl = bar('📥'); self.p_dl.setToolTip('傳輸：從主電腦拿影片'); self.p_sc = bar('🧠'); self.p_sc.setToolTip('辨識：AI 在看')
         self.l_msg = QLabel(''); self.l_msg.setObjectName('m'); self.l_msg.setWordWrap(True); v.addWidget(self.l_msg)
         self.l_spd = QLabel(''); self.l_spd.setObjectName('m'); self.l_spd.setWordWrap(True); self.l_spd.setToolTip('×＝每秒看幾秒影片（倍速）；🔵＝主電腦先把影片轉成 480p 再傳過來'); v.addWidget(self.l_spd)
-        r = QHBoxLayout(); r.addWidget(QLabel('⚡')); self.cap = QSlider(Qt.Horizontal); self.cap.setRange(1, 10); self.cap.setValue(int(DN._cfg(eng)['cap']) // 10)
-        self.l_cap = QLabel(f"{DN._cfg(eng)['cap']}%"); self.l_cap.setFixedWidth(36)
-        self.cap.valueChanged.connect(lambda x: (self.l_cap.setText(f'{x * 10}%'), DN.setup(self.E, cap=x * 10))); r.addWidget(self.cap, 1); r.addWidget(self.l_cap); v.addLayout(r)
         r0 = QHBoxLayout(); r0.addWidget(QLabel('同時算')); self.s_par = QSpinBox(); self.s_par.setRange(1, 4); self.s_par.setSuffix(' 支'); self.s_par.setValue(int(DN._hcfg(eng).get('par') or 2))   # V0.7.95
         self.s_par.setToolTip('一次算幾支：2 支通常能讓顯示卡跑得比較滿；太熱就調回 1'); self.s_par.valueChanged.connect(lambda x: DN.helper_setup(self.E, par=x)); r0.addWidget(self.s_par); r0.addStretch(1); v.addLayout(r0)
         r = QHBoxLayout(); r.addWidget(QLabel('限速'))
