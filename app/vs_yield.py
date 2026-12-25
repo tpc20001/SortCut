@@ -326,20 +326,26 @@ class _Win:
         self._cr(job, pct)
         return True
 
+    def _join(self, job, pid):
+        """把一個程式放進工作物件。V0.9.18 修：以前兩個參數寫反了，Windows 每次都拒絕、也沒檢查 → CPU 上限從 V0.5.83 起其實都沒生效."""
+        c = self.c; h = self._open(pid, 0x0100 | 0x0001 | 0x1000)                  # SET_QUOTA | TERMINATE | QUERY_LIMITED
+        if not h: return False
+        try:
+            b = ctypes.c_int(0)
+            if self.k.IsProcessInJob(c.c_void_p(h), c.c_void_p(job), c.byref(b)) and b.value: return True      # 它的上一層在裡面，自己就會在裡面
+            return bool(self.k.AssignProcessToJobObject(c.c_void_p(job), c.c_void_p(h)))      # 先工作物件、再程式
+        finally: self.k.CloseHandle(c.c_void_p(h))
+
     def job_add(self, pids):
         """新開的 FFmpeg 放進限速的工作物件（2 秒檢查一次）."""
         R_ = _reg(); job = R_.get('mjob')
         if not job: return
-        done = R_.setdefault('mjob_pids', set())
+        done = R_.setdefault('mjob_in', set())
         for pid in list(pids):
             if pid in done: continue
-            h = self._open(pid, 0x0100 | 0x0001 | 0x1000)                              # SET_QUOTA | TERMINATE | QUERY_LIMITED
-            if h:
-                try: self.k.AssignProcessToJobObject(self.c.c_void_p(h), self.c.c_void_p(job))
-                except Exception: pass
-                finally: self.k.CloseHandle(self.c.c_void_p(h))
+            R_['join_bad'] = 0 if self._join(job, pid) else R_.get('join_bad', 0) + 1
             done.add(pid)
-        R_['mjob_pids'] = done & set(pids)
+        R_['mjob_in'] = done & set(pids)
 
     def ai_job(self, pct, pids):
         """V0.9.18 AI 程式（和它們自己開的 FFmpeg）另外一組：CPU 硬上限 pct%（None＝不限）；主程式關掉、當掉時，Windows 會把整組一起結束，不會留在背景吃 CPU."""
@@ -355,10 +361,7 @@ class _Win:
         if (pct is None) != (old is None) or (pct is not None and abs(pct - old) >= 1.5): self._cr(job, pct); R_['ajob_cap'] = pct
         done = R_['ajob_pids']
         for pid in list(set(pids) - done):
-            h = self._open(pid, 0x0100 | 0x0001 | 0x1000)
-            if h:
-                try: self.k.AssignProcessToJobObject(c.c_void_p(h), c.c_void_p(job))      # 已經在裡面的（AI 自己開的會自動在裡面）再放一次也沒關係
-                finally: self.k.CloseHandle(c.c_void_p(h))
+            R_['join_bad'] = 0 if self._join(job, pid) else R_.get('join_bad', 0) + 1
             done.add(pid)
         R_['ajob_pids'] = done & set(pids)
 
@@ -646,6 +649,8 @@ class Yield:
                 except Exception as ex: self.err = f'AI 限速：{ex}'[:160]
                 try: self.win.job_add(self.media - self.ai)                                 # 新開的 FFmpeg 放進限速組（主程式不放）
                 except Exception: pass
+                if _reg().get('join_bad', 0) >= 5 and not getattr(self, '_jb', 0):
+                    self._jb = 1; self.E and self.E.log.w('⚠ CPU 上限：連續 5 個程式放不進限速組，上限可能沒有作用')
                 self.write_sc()
                 if self.gov.level != old and self.E is not None and self.sched() is None and time.time() - last_log > 20:
                     last_log = time.time()
@@ -703,7 +708,7 @@ class Yield:
         s = self.sample or {}; me = float(s.get('cpu_me') or 0); o = getattr(self, '_me', None); self._me = me = me if o is None else o * 0.7 + me * 0.3
         T = max(5.0, c - me); a, m = float(s.get('cpu_ai') or 0), float(s.get('cpu_md') or 0)
         ai = T if not (self.media - self.ai) else max(T / 2, T - m); md = T if not self.ai else max(T / 2, T - a)
-        return round(max(3.0, ai), 1), round(max(3.0, md), 1)
+        return round(max(5.0, ai), 1), round(max(5.0, md), 1)
 
     def hs_cpu_cap(self):
         D_ = getattr(self, 'hs_d', None) or {}; C = self.sched(); c = C.cpu() if C is not None else None      # V0.9.10 🚦 中央給的 CPU 份量
