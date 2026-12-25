@@ -101,6 +101,7 @@ put(holds={'SortCut/xfer@3060': True}); R_ = []; th = threading.Thread(target=la
 put(holds={'SortCut/xfer@3060': False}); th.join(8); assert R_ == [True] and not XL['note']; time.sleep(1.2)
 C.S['D'].r['actions']['xfer']['limit'] = 30; XF._DP[0] = 0; assert XF._cap(XL) == 30; C.S['D'].r['actions']['xfer']['limit'] = 0; XF._DP[0] = 0; assert XF._cap(XL) == 100; XL['run'] = False; print('✔ 搬檔：回報、先停、放行、中央給的速度上限都對')
 import importlib as il; sys.modules.pop('vs_yield'); import vs_yield as VY; y = VY.Yield(E, 'x') if hasattr(VY, 'Yield') else next(v for k, v in vars(VY).items() if isinstance(v, type) and hasattr(v, 'write_sc'))(E, 'x')
+y.sample = {'cpu_vs': 41.0, 'gpu_vs': 7.0}; y.t = time.time(); g0_ = VY.get; VY.get = lambda: y; assert C.S['D'].report()['use'] == {'cpu': 41.0, 'gpu': 7.0}; C.S['D'].poke(); time.sleep(1.2); VY.get = g0_; print('✔ 回報整套用了多少 CPU'); y.sample = {}
 y.on = True; y.gov.level = 1; y.gov.max_level = 1; y.hs_d = {'cpu_cap': 5, 'no_new_heavy': True, 'why': 'x'}; y.tk_pids = {1}; y.read_alert = lambda: None
 assert y.level == 10 and '先停' in y.hold('conv') and y.hold('thumb') == '' and y.hs_cpu_cap() in (None, C.cpu()); put(holds={'SortCut/conv@3060': False, 'SortCut/to480@3060': False, 'SortCut/dance_b@3060': False}); assert y.hold('conv') == '' and y.hs_cpu_cap() in (None, C.cpu()), y.hold('conv')
 VY.LINK_DIR = __import__('pathlib').Path('/tmp/b2t/rl'); y.write_sc(); j_ = json.load(open('/tmp/b2t/rl/sortcut.json')); assert 'level' not in j_ and 'why' in j_, j_; print('✔ 中央在管：舊的握手不插手；sortcut.json 沒有 level')

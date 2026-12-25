@@ -323,6 +323,17 @@ def _idle():
     except Exception: return None
 
 
+class _D(SC.Dispatch):
+    """公版客戶端一字不改；回報多帶一欄 use（規格 14.3）：整套連子程式用了整台的幾 % CPU、顯示卡."""
+    def report(self):
+        d = super().report()
+        try:
+            import vs_yield; y = vs_yield.get(); u = _sys(S['E'])[1]
+            if u and y is not None and time.time() - float(getattr(y, 't', 0) or 0) < 15: d['use'] = u
+        except Exception: pass
+        return d
+
+
 def start(E, ver=None, force=False):
     """開程式、熱更新、存設定時叫；設定沒變、已經在跑就不動；沒設定就不開線."""
     if ver: S['ver'] = str(ver).lstrip('Vv')
@@ -331,7 +342,7 @@ def start(E, ver=None, force=False):
     if not ready(E):
         if D is not None: D.stop(); S['D'] = None
         S.update(sig=sig, gen=GEN, mode=''); return
-    N = SC.Dispatch(app='SortCut', ver='V' + str(S.get('ver') or ''), urls=urls(E), key=_key(E), actions=lambda: actions(S['E']), machine=me(E), sys_fn=lambda: _sys(S['E'])[0], idle_fn=_idle, old_ui_removed=True)
+    N = _D(app='SortCut', ver='V' + str(S.get('ver') or ''), urls=urls(E), key=_key(E), actions=lambda: actions(S['E']), machine=me(E), sys_fn=lambda: _sys(S['E'])[0], idle_fn=_idle, old_ui_removed=True)
     if D is not None:
         if S.get('sig') == sig: N.r, N.ok_t, N.url, N.acked, N.peers, N.safe = D.r, D.ok_t, D.url, D.acked, D.peers, D.safe      # 熱更新：接著用剛才的回答，中間不會斷
         D.stop()

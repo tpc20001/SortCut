@@ -35,6 +35,7 @@ LINK_DIR = Path(os.environ.get('ProgramData') or r'C:\ProgramData') / 'ResLink'
 TK_FILE = 'tiklive.json'
 SC_FILE = 'sortcut.json'
 TK_NAMES = ('tiklivemonitor.exe', 'tiklive.exe', 'tiklivemonitor_gui.exe')
+AI_NAMES = ('tlm_ai.exe', 'tlm_aifast.exe', 'python.exe', 'pythonw.exe')        # V0.9.18 AI 大腦、跳舞分析的程式（它們開的 FFmpeg 也算在一起）
 MEDIA_NAMES = ('ffmpeg.exe', 'ffprobe.exe', 'ffmpeg', 'ffprobe')
 DUTY = {10: 1.0, 9: 1.0, 8: 1.0, 7: 1.0, 6: 0.9, 5: 0.8, 4: 0.65, 3: 0.5, 2: 0.35, 1: 0.2}     # FFmpeg 每秒能跑幾成時間
 COL = {1: '#e5484d', 2: '#e5484d', 3: '#f76b15', 4: '#f76b15', 5: '#f5a524', 6: '#f5a524', 7: '#8bc34a', 8: '#45d483', 9: '#2ecc71', 10: '#2ecc71'}
@@ -153,6 +154,12 @@ _ITEM = {False: _mk_item(ctypes.c_double), True: _mk_item(ctypes.c_longlong)}
 class _PE(ctypes.Structure):
     _fields_ = [('dwSize', ctypes.c_ulong), ('cntUsage', ctypes.c_ulong), ('th32ProcessID', ctypes.c_ulong), ('th32DefaultHeapID', ctypes.c_void_p), ('th32ModuleID', ctypes.c_ulong),
                 ('cntThreads', ctypes.c_ulong), ('th32ParentProcessID', ctypes.c_ulong), ('pcPriClassBase', ctypes.c_long), ('dwFlags', ctypes.c_ulong), ('szExeFile', ctypes.c_wchar * 260)]
+
+
+class _XL(ctypes.Structure):                                                     # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    _fields_ = [('PerProcessUserTimeLimit', ctypes.c_longlong), ('PerJobUserTimeLimit', ctypes.c_longlong), ('LimitFlags', ctypes.c_ulong), ('MinWS', ctypes.c_size_t), ('MaxWS', ctypes.c_size_t),
+                ('ActiveProcessLimit', ctypes.c_ulong), ('Affinity', ctypes.c_size_t), ('PriorityClass', ctypes.c_ulong), ('SchedulingClass', ctypes.c_ulong),
+                ('io', ctypes.c_ulonglong * 6), ('mem', ctypes.c_size_t * 4)]
 
 
 class _CR(ctypes.Structure): _fields_ = [('ControlFlags', ctypes.c_ulong), ('CpuRate', ctypes.c_ulong)]
@@ -334,6 +341,27 @@ class _Win:
             done.add(pid)
         R_['mjob_pids'] = done & set(pids)
 
+    def ai_job(self, pct, pids):
+        """V0.9.18 AI 程式（和它們自己開的 FFmpeg）另外一組：CPU 硬上限 pct%（None＝不限）；主程式關掉、當掉時，Windows 會把整組一起結束，不會留在背景吃 CPU."""
+        c = self.c; R_ = _reg(); job = R_.get('ajob')
+        if job is None:
+            if not pids: return
+            self.k.CreateJobObjectW.restype = c.c_void_p; job = self.k.CreateJobObjectW(None, None)
+            if not job: raise OSError('CreateJobObject 失敗')
+            x = _XL(); x.LimitFlags = 0x2000                                     # KILL_ON_JOB_CLOSE：這個把手只有主程式有
+            if not self.k.SetInformationJobObject(c.c_void_p(job), 9, c.byref(x), c.sizeof(x)): raise OSError(f'AI 工作物件設不了 {self.k.GetLastError()}')
+            R_['ajob'] = job; R_['ajob_pids'] = set(); R_['ajob_cap'] = None
+        old = R_.get('ajob_cap')
+        if (pct is None) != (old is None) or (pct is not None and abs(pct - old) >= 1.5): self._cr(job, pct); R_['ajob_cap'] = pct
+        done = R_['ajob_pids']
+        for pid in list(set(pids) - done):
+            h = self._open(pid, 0x0100 | 0x0001 | 0x1000)
+            if h:
+                try: self.k.AssignProcessToJobObject(c.c_void_p(h), c.c_void_p(job))      # 已經在裡面的（AI 自己開的會自動在裡面）再放一次也沒關係
+                finally: self.k.CloseHandle(c.c_void_p(h))
+            done.add(pid)
+        R_['ajob_pids'] = done & set(pids)
+
     def suspend(self, pid, on):
         if not self.ntdll: return False
         h = self._open(pid, 0x0800)                                                     # PROCESS_SUSPEND_RESUME
@@ -373,7 +401,7 @@ def _tree(P, roots):
 class Yield:
     def __init__(self, E=None, ver=''):
         self.E = E; self.ver = str(ver); self.stop = False; self.gov = Gov(); self.sample = {}; self.tk = None; self.tk_pids = set(); self.vs_pids = set()
-        self.media = set(); self.lowered = set(); self.suspended = set(); self.win = None; self.err = ''; self.t = 0.0; self.nv_t = 0.0; self.nv = None
+        self.media = set(); self.ai = set(); self.lowered = set(); self.suspended = set(); self.win = None; self.err = ''; self.t = 0.0; self.nv_t = 0.0; self.nv = None
         self.on = True; self.hs = None; self.hs_d = {'mode': 'alone', 'why': '', 'peers': []}
         try:
             import vs_heat; self.heat = vs_heat.Heat()                           # V0.5.81 🌡 轉檔看溫度＋自己學
@@ -556,13 +584,15 @@ class Yield:
         roots = ([int(tk['pid'])] if tk and tk.get('pid') else [pid for pid, _pp, n in P if n in TK_NAMES]) if self.tk_cfg() and not self.tk_central() else []   # V0.6.07 不讓路給 TikLive：當作這台沒有它
         self.tk_pids = _tree(P, roots) - {me}; vs = _tree(P, [me]) - self.tk_pids; self.vs_pids = vs
         self.media = {pid for pid, _pp, n in P if pid in vs and pid != me and n in MEDIA_NAMES}
+        self.ai = _tree(P, [pid for pid, _pp, n in P if pid in vs and pid != me and n in AI_NAMES]) & vs - {me}
         s['tk_seen'] = bool(self.tk_pids)
         try:
             Pf = getattr(self.E, 'perf', None); s['cpu'] = float(Pf.cpu) if Pf is not None else None; s['ram'] = float(Pf.ram) if Pf is not None else None
             g = getattr(Pf, 'gpu', None) or {}
             if g.get('mem_t'): s['vram'] = 100.0 * float(g['mem']) / float(g['mem_t']); s['_vram_t'] = float(g['mem_t']) * 1024 * 1024
         except Exception: pass
-        s['cpu_vs'] = W.cpu_of(vs, now); s['cpu_tk'] = W.cpu_of(self.tk_pids, now); W.prune(vs | self.tk_pids)
+        m_ = self.media - self.ai; s['cpu_ai'] = W.cpu_of(self.ai, now); s['cpu_md'] = W.cpu_of(m_, now); s['cpu_me'] = W.cpu_of(vs - self.ai - m_, now)      # V0.9.18 分三份：AI、轉檔、其他（主程式）
+        s['cpu_vs'] = min(100.0, s['cpu_ai'] + s['cpu_md'] + s['cpu_me']); s['cpu_tk'] = W.cpu_of(self.tk_pids, now); W.prune(vs | self.tk_pids)
         G = W.gpu({'vs': vs, 'tk': self.tk_pids})
         if G:
             if G.get('by'): s['by'] = G['by']                                        # V0.9.12 兩張卡各自的用量
@@ -612,7 +642,9 @@ class Yield:
                 if self.tk_pids: self._apply_lower()
                 self._heat()
                 self._thermal()
-                try: self.win.job_add(self.media)                                 # 新開的 FFmpeg 放進限速組（主程式不放）
+                try: self.win.ai_job(self.cpu_split()[0], self.ai)               # V0.9.18 🚦 AI 程式也要照中央給的 CPU
+                except Exception as ex: self.err = f'AI 限速：{ex}'[:160]
+                try: self.win.job_add(self.media - self.ai)                                 # 新開的 FFmpeg 放進限速組（主程式不放）
                 except Exception: pass
                 self.write_sc()
                 if self.gov.level != old and self.E is not None and self.sched() is None and time.time() - last_log > 20:
@@ -663,9 +695,19 @@ class Yield:
             if d.get('nvenc_cap') is not None: self.gov.nvenc_limit = max(1, min(self.gov.nvenc_limit, int(d['nvenc_cap']) or 1))
         except Exception as ex: self.err = f'握手：{ex}'[:160]
 
+    def cpu_split(self):
+        """V0.9.18 🚦 中央給的 CPU 是「整套加起來」的 → (AI 最多幾 %, 轉檔最多幾 %)；None＝中央沒在管、或沒限.
+        主程式自己用掉的先扣（主程式不能壓，畫面要順）；兩邊都在做就對半，一邊用不到的給另一邊."""
+        C = self.sched(); c = C.cpu() if C is not None else None
+        if c is None or c >= 99: self._me = None; return None, None
+        s = self.sample or {}; me = float(s.get('cpu_me') or 0); o = getattr(self, '_me', None); self._me = me = me if o is None else o * 0.7 + me * 0.3
+        T = max(5.0, c - me); a, m = float(s.get('cpu_ai') or 0), float(s.get('cpu_md') or 0)
+        ai = T if not (self.media - self.ai) else max(T / 2, T - m); md = T if not self.ai else max(T / 2, T - a)
+        return round(max(3.0, ai), 1), round(max(3.0, md), 1)
+
     def hs_cpu_cap(self):
         D_ = getattr(self, 'hs_d', None) or {}; C = self.sched(); c = C.cpu() if C is not None else None      # V0.9.10 🚦 中央給的 CPU 份量
-        if C is not None: return c if c is not None and c < 99 else None           # V0.9.15 中央在管：只聽它的，握手的不看
+        if C is not None: return self.cpu_split()[1]                               # V0.9.15 中央在管：只聽它的，握手的不看；V0.9.18 扣掉主程式和 AI 用的
         return float(D_['cpu_cap']) if (self.on and D_.get('cpu_cap') is not None) else None
 
     # ---- 🌡 控溫（V0.5.79）：主機板電源 IC 會過熱斷電 → 整台電腦的 CPU 壓在預算內，這邊只用剩下的（可以慢）
