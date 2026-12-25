@@ -23,4 +23,5 @@ if os.name == 'nt':
     def use(): T = Y._tree(w_.procs(), [p.pid]); w_.cpu_of(T, time.time()); time.sleep(4); return len(T), w_.cpu_of(T, time.time())
     k_, u_ = use(); print(f'AI 限 15%：{k_} 個程式用了 {u_:.1f}%', flush=True); assert k_ > n and 6 < u_ < 20, u_
     w_.ai_job(None, {p.pid}); k_, u_ = use(); print(f'放開：{u_:.1f}%', flush=True); assert u_ > 40, u_
+    q = subprocess.Popen([sys.executable, '-c', 'import time;time.sleep(1.5)\n' + kid]); w_.job_cap(12.0); w_.job_add({q.pid}); time.sleep(4); p, p_ = q, p; w_.ai_job(5.0, {p_.pid}); k_, u_ = use(); print(f'轉檔限 12%：{u_:.1f}%', flush=True); assert u_ < 17, u_; T = Y._tree(w_.procs(), [q.pid]); [subprocess.run(['taskkill', '/F', '/PID', str(x)], capture_output=True) for x in T]; p = p_
     T = Y._tree(w_.procs(), [p.pid]); w_.k.CloseHandle(__import__('ctypes').c_void_p(Y._reg()['ajob'])); time.sleep(2); L_ = {a for a, _b, _c in w_.procs()}; assert not (T & L_), '主程式的把手關了，AI 還在'; print('主程式沒了，AI 和它開的都跟著結束 OK', flush=True)

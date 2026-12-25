@@ -8,4 +8,4 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.11'}
       - env: {PYTHONUTF8: "1"}
-        run: python tools/dev/diag_job.py
+        run: python tools/t_who.py
