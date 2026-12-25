@@ -56,8 +56,32 @@ def t_clear():
     X._disk = od
 
 
+def t_adopt(old=None):
+    """V0.9.17 熱更新時正在傳的不停、不重來，只換成新的限速；硬碟很慢時畫面拿狀態不用等."""
+    import importlib.util
+    sp = importlib.util.spec_from_file_location('vs_xfer_old', old or X.__file__); O = importlib.util.module_from_spec(sp); sp.loader.exec_module(O)
+    T = tempfile.mkdtemp(); data = os.path.join(T, 'data'); os.makedirs(data); S = os.path.join(T, 'src', 'A'); D = os.path.join(T, 'out'); os.makedirs(S); os.makedirs(os.path.join(D, 'A'))
+    for i in range(60):
+        b = os.urandom(1_000_000)
+        for d in (S, os.path.join(D, 'A')): open(os.path.join(d, f'{i}.jpg'), 'wb').write(b)
+    od, nd, fu = O._disk, X._disk, O._full; O._disk = X._disk = lambda p: 'X:' if os.sep + 'src' in str(p) else 'Y:'
+    O._full = lambda a, b, L: (time.sleep(0.05), fu(a, b, L))[1]                     # 舊的慢慢比，留時間更新
+    e = eng(data); O.setup(e, add=[S], dst=D, mode='clear'); O.enqueue(e); time.sleep(1.3); L = O._G(e)['live'][1]; assert L['run'] and L['skip'] > 0
+    e2 = eng(data, prev=e, cfg=json.loads(json.dumps(e.cfg))); X._G(e2); n0 = L['skip']; assert O._full is X._full and O._wait is X._wait, '沒有換成新的限速'
+    X.setup(e2, cap=5, ret=False); time.sleep(3); n1 = L['skip'] - n0; assert L['run'] and 8 <= n1 <= 26, f'限 5 MB/s，3 秒比了 {n1} 個 1 MB 的檔'
+    X.setup(e2, cap=0, ret=False); ex, du = os.path.exists, shutil.disk_usage
+    X.os.path.exists = lambda p: (time.sleep(0.6), ex(p))[1]
+    try:
+        t = time.time(); X.view_fast(e2); X.view_fast(e2); assert time.time() - t < 0.1, '畫面被硬碟卡住'
+        t = time.time(); X.view_fast(e2, 0.4); assert time.time() - t < 0.55
+    finally: X.os.path.exists = ex
+    v = wait(e2); assert v['jobs'][0]['state'] == 'done' and L['skip'] == 60 and not ex(S) and len(v['jobs']) == 1, v['jobs'][0]['msg']
+    r = X.view_fast(e2, 3); assert r and r['jobs'][0]['state'] == 'done'
+    print(f'  🐢 更新時沒有停：限速 5 MB/s 後 3 秒比了 {n1} 個；{v["jobs"][0]["msg"]}'); O._disk, X._disk = od, nd; shutil.rmtree(T, ignore_errors=True)
+
+
 def main():
-    t_clear()
+    t_clear(); t_adopt()
     T = tempfile.mkdtemp(); data = os.path.join(T, 'data'); os.makedirs(data)
     src = os.path.join(T, 'src', 'A'); os.makedirs(os.path.join(src, 's'))
     for i in range(500): open(os.path.join(src, 's', f'p{i}.jpg'), 'wb').write(os.urandom(2000 + i))

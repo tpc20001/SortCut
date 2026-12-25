@@ -29,7 +29,7 @@ def _G(E):
     if G is not None:                                                            # V0.6.84 熱更新：接手，傳送不斷
         if 'E' not in G:                                                         # 從 V0.6.83 接手：舊的排程繼續管它原本那幾筆，新的排程只管之後排的
             G['legacy_max'] = max([j['id'] for j in (E.cfg.get('xferq') or [])] + [0]); G['boss'] = None
-        G.setdefault('est', {}); G.setdefault('dr', {}); G['E'] = E; E.__dict__['_xferG'] = G; return G
+        G.setdefault('est', {}); G.setdefault('dr', {}); G['E'] = E; E.__dict__['_xferG'] = G; _adopt(E, G); return G
     G = E.__dict__['_xferG'] = {'lock': threading.RLock(), 'live': {}, 'boss': None, 'est': {}, 'dr': {}, 'E': E}
     Q = list(E.cfg.get('xferq') or []); ch = False
     for j in Q:                                                                  # 真的重開：做到一半的變暫停
@@ -39,6 +39,50 @@ def _G(E):
         if j.get('state') != 'done': _estimate(E, j)
     if any(w.get('on') for w in (E.cfg.get('xfer_watch') or [])): threading.Timer(5, lambda: _watch_kick(E)).start()   # V0.7.11 重開後接著監看
     return G
+
+
+def _adopt(E, G):
+    """V0.9.17 熱更新：正在傳的那幾筆不停、不重來（還是原本的執行緒在做），只把它每一小段會叫的「等一下、比對、調速」換成新版的 → 馬上聽新的限速."""
+    try:
+        T = {t.ident for t in threading.enumerate() if t.name.startswith('VsXfer') and t.name[6:].isdigit()}
+        for i, f in list(sys._current_frames().items()):
+            while i in T and f is not None:
+                if f.f_code.co_name == '_run' and '_Pace' in f.f_globals and f.f_globals is not globals():
+                    for k in ('_full', '_wait', '_yield'):
+                        if k in f.f_globals: f.f_globals[k] = globals()[k]
+                    break
+                f = f.f_back
+        for j in list(E.cfg.get('xferq') or []):
+            L = G['live'].get(j.get('id'))
+            if L is not None and L.get('run'): L.setdefault('cap_live', int(j.get('cap') or 0))
+    except Exception: E.log.err('🚛 接手正在傳的')
+
+
+def _disp():
+    """🚦 效能調度給搬檔的：(被叫停的原因, 最快幾 MB/s；0＝沒限)."""
+    now = time.time()
+    if now - _DP[0] > 1:
+        _DP[0] = now
+        try: import vs_sched as C; _DP[1] = (C.bgw('xfer', True), C.limit('xfer'))
+        except Exception: _DP[1] = ('', 0)
+    return _DP[1]
+
+
+_DP = [0.0, ('', 0)]
+
+
+def _cap(L):
+    """現在最快幾 MB/s（拉桿和效能調度取小的；0＝自動）."""
+    return min([x for x in (int(L.get('cap_live') or 0), _disp()[1]) if x] or [0])
+
+
+def _breath(L, n, dt):
+    """讀了 n 位元組、花了 dt 秒 → 歇一下，硬碟不要一直 100%（不然整台電腦、SortCut 的畫面都會跟著卡）."""
+    c = _cap(L); z = max(dt * 0.15, n / (c * 1e6) - dt) if c else dt * (0.5 if dt < 0.3 else 1.0)
+    z += L.pop('_owe', 0)
+    if z < 0.02: L['_owe'] = z; return                                           # 小檔：欠著，湊到 20 毫秒再一起歇（Windows 睡不了那麼短）
+    e = time.time() + min(z, 5.0)
+    while not L['stop'] and time.time() < e: time.sleep(min(0.2, max(0.001, e - time.time())))
 
 
 def _CE(E):
@@ -66,7 +110,7 @@ def _saveQ(E, Q): _CE(E).cfg.set('xferq', Q)
 def _draft(E): return dict(_CE(E).cfg.get('xfer') or {'src': [], 'dst': '', 'mode': 'copy', 'cap': 0})
 
 
-def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None, junk=None, verify=None, conflict=None):
+def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None, junk=None, verify=None, conflict=None, ret=True):
     C = _draft(E); S = list(C.get('src') or [])
     if src is not None: S = [os.path.normpath(str(x)) for x in src if str(x).strip()]
     for x in (add or []):
@@ -88,9 +132,12 @@ def setup(E, src=None, dst=None, mode=None, cap=None, add=None, rm=None, junk=No
     if verify is not None: C['verify'] = bool(verify)                            # V0.7.05 複製完再抽查一次（預設關）
     if conflict in ('rename', 'newer'): C['conflict'] = conflict                 # V0.7.12 同名不同大小：另存 (2)（預設）／比較新的蓋過去
     if cap is not None:
-        try: C['cap'] = max(0, min(5000, int(cap)))
+        try:
+            C['cap'] = max(0, min(5000, int(cap)))
+            for L in list(G['live'].values()):                                   # V0.9.17 正在傳的也馬上照新的速度
+                if L.get('run'): L['cap_live'] = C['cap']
         except Exception: pass
-    _CE(E).cfg.set('xfer', C); return view(E)
+    _CE(E).cfg.set('xfer', C); return view(E) if ret else None
 
 
 def routes(E): return list(_CE(E).cfg.get('xfer_routes') or [])
@@ -191,11 +238,11 @@ def _dscan(E, p):
     """拖進來就開始算：幾個檔、幾個資料夾、多大（邊算邊更新，不用等算完就能按開始）；每個資料夾的大小記下來給樹狀圖用."""
     G = _G(E); D = G.setdefault('dr', {})
     if p in D: return
-    R = D[p] = {'n': 0, 'd': 0, 'b': 0, 'scan': True, 'by': {}, 'ok': os.path.exists(p), 'isdir': os.path.isdir(p), 'agg': {'': [0, 0, 0]}}
+    R = D[p] = {'n': 0, 'd': 0, 'b': 0, 'scan': True, 'by': {}, 'ok': True, 'isdir': True, 'agg': {'': [0, 0, 0]}}
 
     def go():
         try:
-            k = _disk(p); A = R['agg']
+            R['ok'] = os.path.exists(p); R['isdir'] = os.path.isdir(p); k = _disk(p); A = R['agg']      # V0.9.17 問硬碟的都在背景做
             if os.path.isfile(p): R['n'] = 1; R['b'] = os.path.getsize(p); return
             st = [(p, '')]
             while st and p in D:
@@ -532,6 +579,7 @@ def _boss(E):
     G = _G(E); idle = 0
     while idle < 30:
         try:
+            _others(E)                                                           # 問硬碟的先做完再鎖：畫面按暫停時不用等
             with G['lock']:
                 Q = _Q(E); busy = set(); started = _reconcile(E, Q)
                 for j in Q:
@@ -548,7 +596,7 @@ def _boss(E):
                         m_ = f"等 {'、'.join(sorted(set(hv)))} 做完"; started = started or j.get('msg') != m_; j['msg'] = m_; busy |= set(j.get('disks') or []); continue
                     j['state'] = 'run'; j['msg'] = '開始'; busy |= set(j.get('disks') or []); started = True
                     L = G['live'][j['id']] = {'run': True, 'pause': False, 'stop': False, 'msg': '開始掃…', 'done_b': 0, 'done_n': 0, 'skip': 0, 'fail': [],
-                                              'total_b': 0, 'total_n': 0, 'scan': True, 'cur': '', 'lat': 0, 'lim': 0, 't0': time.time(), 'hist': collections.deque(maxlen=80)}
+                                              'total_b': 0, 'total_n': 0, 'scan': True, 'cur': '', 'lat': 0, 'lim': 0, 't0': time.time(), 'hist': collections.deque(maxlen=80), 'cap_live': int(j.get('cap') or 0)}
                     threading.Thread(target=_run, args=(E, dict(j), L), name=f"VsXfer{j['id']}", daemon=True).start()
                 if started: _saveQ(E, Q); G['had_run'] = G.get('had_run') or any(j['state'] == 'run' for j in Q)
                 anyrun = any(j['state'] in ('run', 'wait') for j in Q)
@@ -622,7 +670,12 @@ def _set_state(E, jid, state, msg, res=None):
 
 
 def _wait(L):
-    while L['pause'] and not L['stop']: time.sleep(0.2)
+    while not L['stop']:
+        w = '' if L['pause'] else _disp()[0]                                      # V0.9.17 在效能調度按了「先停」：停在原地，放行自己接著傳
+        if w: L['note'] = w; L['disp'] = True
+        elif L.pop('disp', None): L['note'] = ''
+        if not w and not L['pause']: break
+        L['hist'].clear(); time.sleep(0.2)
     return not L['stop']
 
 
@@ -669,6 +722,8 @@ def set_sched(E, k):
 
 def _yield(E, J, L, pace):
     """每 3 秒看一次：別的搬檔用同一顆 → 等它；預覽圖／轉檔在讀 → 最多 40 MB/s."""
+    c = _cap(L) * 1e6                                                            # V0.9.17 傳到一半也能改速度
+    if c != pace.cap: pace.cap = c; pace.lim = c if c and (not pace.lim or pace.lim > c) else pace.lim if c else 0; pace.t0 = time.time(); pace.b = 0
     if time.time() - L.get('_ck', 0) < 3: return True
     L['_ck'] = time.time()
     ok, why = _in_sched(E)
@@ -722,6 +777,7 @@ class _Has:
                     elif e.is_file(follow_symlinks=False) and not e.name.endswith(('.sortcut_part', '.sortcut_part.pos')) and _nc(e.path) not in bad:
                         self.m.setdefault(e.stat().st_size, []).append(e.path); self.n += 1
                         if self.n % 2000 == 0: L['msg'] = f'🧹 先看目標有哪些檔：{self.n:,} 個'
+                        if self.n % 200 == 0: time.sleep(0.004)                   # 讓畫面先
                 except OSError: pass
 
     def find(self, src, sz, dst, L):
@@ -739,10 +795,10 @@ def _full(a, b, L):
         if os.path.samefile(a, b) or os.path.getsize(a) != os.path.getsize(b): return False
         with open(a, 'rb') as fa, open(b, 'rb') as fb:
             while True:
-                if L['stop']: raise InterruptedError
-                x = fa.read(CH)
-                if x != fb.read(CH): return False
-                if not x: return True
+                if not _wait(L): raise InterruptedError
+                t_ = time.time(); x = fa.read(CH); y = fb.read(CH); _breath(L, len(x), time.time() - t_)
+                if x != y: return False
+                if len(x) < CH: return True
     except OSError as ex:
         if isinstance(ex, InterruptedError): raise
         return False
@@ -1112,6 +1168,24 @@ def _label(E, X, p):
     try: lb = type(E).vol_label(p) if hasattr(type(E), 'vol_label') else ''
     except Exception: lb = ''
     _LB[X] = (time.time(), lb or ''); return lb or ''
+
+
+def view_fast(E, wait=0.0):
+    """V0.9.17 給電腦版畫面用：問硬碟的在背景做，畫面只拿上一次的（硬碟 100% 時，問一句剩多少空間都可能要好幾秒）. wait＝最多等幾秒拿新的."""
+    G = _G(E); V = G.setdefault('vf', {'busy': False, 'again': False, 'r': None, 'ev': threading.Event(), 'lk': threading.Lock()})
+
+    def go():
+        while True:
+            V['again'] = False
+            try: V['r'] = view(E)
+            except Exception: E.log.err('🚛 搬檔狀態')
+            with V['lk']:
+                if not V['again']: V['busy'] = False; V['ev'].set(); return
+    with V['lk']:
+        V['ev'].clear(); V['again'] = V['busy']
+        if not V['busy']: V['busy'] = True; threading.Thread(target=go, name='VsXferView', daemon=True).start()
+    if wait: V['ev'].wait(wait)
+    return V['r']
 
 
 def view(E):

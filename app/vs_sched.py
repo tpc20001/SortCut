@@ -15,7 +15,7 @@ import urllib.parse
 import sched_client as SC
 
 DEAD = 20.0
-ACTS = (('dance', '跳舞分析', 'compute'), ('ai_brain', 'AI 大腦', 'compute'), ('cut', '剪片／合併', 'cpu'), ('to480', '轉 480p', 'encode'), ('conv', '轉檔', 'encode'),
+ACTS = (('dance', '跳舞分析', 'compute'), ('ai_brain', 'AI 大腦', 'compute'), ('cut', '剪片／合併', 'cpu'), ('xfer', '搬檔', 'cpu'), ('to480', '轉 480p', 'encode'), ('conv', '轉檔', 'encode'),
         ('slim', '影片瘦身', 'encode'), ('smooth', '精華轉順滑版', 'encode'), ('thumb', '預覽圖', 'cpu'), ('tidy', '整理（比對、檢查）', 'cpu'))      # id 定了就不要改（順位是認它的）；排的順序＝同順位時的先後
 BGK = {'conv': 'conv', 'thumb': 'thumb', 'probe': 'thumb', 'cut': 'cut', 'slim': 'slim', 'enc': 'slim'}      # 後台的種類 → 中央的 id
 TIDY = ('meta', 'hash', 'health', 'repair', 'ana'); DROP = 600.0                 # 先停超過 10 分鐘：顯示卡還出來
@@ -134,6 +134,21 @@ def kind(k):
     return bgw(BGK[k]) if k in BGK else ''
 
 
+def limit(aid):
+    """V0.9.17 中央給的速度上限（MB/s；0＝沒限）：回答裡那個動作的 limit."""
+    try: return max(0, min(5000, int((_a(aid) or {}).get('limit') or 0)))
+    except (TypeError, ValueError): return 0
+
+
+def _xfer(E):
+    """🚛 穩定搬檔：在傳幾個、多快."""
+    G = E.__dict__.get('_xferG'); X = sys.modules.get('vs_xfer')
+    L = [x for x in list((G or {}).get('live', {}).values()) if x.get('run') and not x.get('pause')]
+    if not L or X is None: return None
+    v = X.ev_state(E) or {}; n = sum(int(x.get('done_n') or 0) + int(x.get('skip') or 0) for x in L); t = sum(int(x.get('total_n') or 0) for x in L)
+    return {'p': 100.0 * n / t if t else None, 'note': f'{n}/{t} 個', 'now': float(v.get('rate') or 0), 'cap': min([X._cap(x) for x in L if X._cap(x)] or [0])}
+
+
 def ask(aid):
     """主要那張卡的 AI 要先問過；第二張卡的（dance_b、brain_b）只看有沒有被按先停."""
     return gate(aid) if aid in ('dance', 'ai_brain') else bgw(aid, True)
@@ -220,6 +235,10 @@ def _doing(E):
                 o['brain_b'] = o['ai_brain']
                 if not G.get('c2on'): o.pop('ai_brain')
         except Exception: pass
+    try:
+        x = _xfer(E)
+        if x: o['xfer'] = (True, x['p'], x['note'])
+    except Exception: pass
     F = getattr(sys.modules.get('fc_app'), 'ENG', None)
     if F is not None:
         try:
@@ -281,6 +300,9 @@ def actions(E):
         a = {'id': aid, 'label': lab, 'kind': kind, 'state': st}
         if p is not None and b: a['prog'] = round(max(0.0, min(100.0, float(p))))
         if note and b: a['note'] = note[:24]
+        if aid == 'xfer':                                                         # V0.9.17 可以調速度的功能：現在幾 MB/s、上限多少（0＝自動）
+            try: x_ = _xfer(E) or {}; a['limit'] = {'unit': 'MB/s', 'now': round(x_.get('now') or 0, 1), 'cap': int(x_.get('cap') or 0), 'set': [0, 10, 25, 50, 100, 200]}
+            except Exception: pass
         e = S['eta'].get(aid)
         if e and now - e[0] < 6 and st == 'run': a['eta_s'] = round(e[1])
         acts.append(a)

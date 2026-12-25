@@ -93,6 +93,13 @@ K.set_boost(W, {'off': True}); th, R = dance(8); [(C.gate('ai_brain'), time.slee
 D.S['job']['run'] = False; C.S['go'].clear(); C.S['hold'].clear()
 put(holds={'SortCut/dance_b@3060': True, 'SortCut/conv@3060': True, 'SortCut/to480@3060': True}); Q_ = [True]; E.db = types.SimpleNamespace(one=lambda q: 1 if Q_[0] and 'cv_state' in q else None)
 C.bgw('to480', True); C.S['D'].poke(); time.sleep(1.5); assert C.kind('conv') and not C.kind('thumb') and C.bgw('to480', True) and C.gate('dance') is not None and ST('conv') == 'wait' and ST('to480') == 'wait' and ST('thumb') == 'idle'; Q_[0] = False; C.S['D'].poke(); time.sleep(1.5); assert ST('conv') == 'idle'; print('✔ 轉檔、轉 480p 也能單獨先停；有東西在排才報「在等」')
+# --- V0.9.17 🚛 搬檔也是一格：先停、放行、中央給速度上限
+import vs_xfer as XF, collections
+XL = {'run': True, 'pause': False, 'stop': False, 'hist': collections.deque(maxlen=80), 'done_n': 30, 'skip': 20, 'total_n': 200, 'total_b': 10, 'done_b': 1, 'cap_live': 100}; E.__dict__['_xferG'] = {'live': {1: XL}, 'E': E}
+C.S['D'].poke(); time.sleep(1.5); a_ = next(x for x in C.S['D'].report()['actions'] if x['id'] == 'xfer'); assert ST('xfer') == 'run' and a_['note'] == '50/200 個' and a_['limit']['cap'] == 100 and a_['prog'] == 25, a_
+put(holds={'SortCut/xfer@3060': True}); R_ = []; th = threading.Thread(target=lambda: R_.append(XF._wait(XL)), daemon=True); th.start(); time.sleep(2); assert not R_ and '先停' in XL['note']; C.S['D'].poke(); time.sleep(1); assert ST('xfer') == 'wait'
+put(holds={'SortCut/xfer@3060': False}); th.join(8); assert R_ == [True] and not XL['note']; time.sleep(1.2)
+C.S['D'].r['actions']['xfer']['limit'] = 30; XF._DP[0] = 0; assert XF._cap(XL) == 30; C.S['D'].r['actions']['xfer']['limit'] = 0; XF._DP[0] = 0; assert XF._cap(XL) == 100; XL['run'] = False; print('✔ 搬檔：回報、先停、放行、中央給的速度上限都對')
 import importlib as il; sys.modules.pop('vs_yield'); import vs_yield as VY; y = VY.Yield(E, 'x') if hasattr(VY, 'Yield') else next(v for k, v in vars(VY).items() if isinstance(v, type) and hasattr(v, 'write_sc'))(E, 'x')
 y.on = True; y.gov.level = 1; y.gov.max_level = 1; y.hs_d = {'cpu_cap': 5, 'no_new_heavy': True, 'why': 'x'}; y.tk_pids = {1}; y.read_alert = lambda: None
 assert y.level == 10 and '先停' in y.hold('conv') and y.hold('thumb') == '' and y.hs_cpu_cap() in (None, C.cpu()); put(holds={'SortCut/conv@3060': False, 'SortCut/to480@3060': False, 'SortCut/dance_b@3060': False}); assert y.hold('conv') == '' and y.hs_cpu_cap() in (None, C.cpu()), y.hold('conv')

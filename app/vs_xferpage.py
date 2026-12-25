@@ -274,7 +274,7 @@ class XferPage(QWidget):
         lb.addStretch(1)
         mc = QVBoxLayout(); row.addLayout(mc)                                     # V0.8.37 中間：拉速度（不把硬碟吃滿）
         mc.addWidget(QLabel('<b>⚡ 速度</b>'), 0, Qt.AlignHCenter)
-        self.spd = QSlider(Qt.Vertical); self.spd.setRange(0, 20); self.spd.setMinimumHeight(110); self.spd.setToolTip('最下面＝🧠 自動（塞住就降）；往上每格 +25 MB/s，最高 500 MB/s')
+        self.spd = QSlider(Qt.Vertical); self.spd.setRange(0, 20); self.spd.setMinimumHeight(110); self.spd.setToolTip('最下面＝🧠 自動（塞住就降）；往上每格 +25 MB/s，最高 500 MB/s；正在傳的也會馬上照新的速度')
         self.spd_l = QLabel('🧠 自動'); self.spd_l.setAlignment(Qt.AlignHCenter); mc.addWidget(self.spd, 0, Qt.AlignHCenter); mc.addWidget(self.spd_l); mc.addStretch(1)
         self.spd.valueChanged.connect(lambda v: self.spd_l.setText('🧠 自動' if not v else f'{v * 25} MB/s'))
         self.spd.sliderReleased.connect(lambda: self._setup(cap=self.spd.value() * 25))
@@ -318,11 +318,11 @@ class XferPage(QWidget):
         sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame); self.jw = JobArea(self); self.jl = QVBoxLayout(self.jw); self.jl.setContentsMargins(0, 0, 0, 0)
         self.empty = QLabel('還沒有。上面拉好一筆按「開始傳送」就會出現在這裡；正在傳的時候也可以一直加。'); self.empty.setStyleSheet('color:#8a96a8;padding:16px'); self.empty.setAlignment(Qt.AlignCenter)
         self.jl.addWidget(self.empty); self.jl.addStretch(1); sc.setWidget(self.jw); v.addWidget(sc, 1)
-        self.tm = QTimer(self); self.tm.timeout.connect(self.refresh); self.tm.start(1500); self._dsig = None
+        self.tm = QTimer(self); self.tm.timeout.connect(lambda: self.refresh(0)); self.tm.start(1500); self._dsig = None
 
     # ---- 上面這一筆
     def _setup(self, **k):
-        try: self.XF.setup(self.E, **k)
+        try: self.XF.setup(self.E, ret=False, **k)
         except Exception as ex: self.win.msg(f'沒成功：{ex}', 4000)
         self.refresh()
 
@@ -567,10 +567,11 @@ class XferPage(QWidget):
         r = self.XF.ctl(self.E, jid, a); self.win.msg(r.get('message', ''), 3000); self.refresh()
 
     # ---- 畫面
-    def refresh(self):
+    def refresh(self, wait=0.4):
         if not self.isVisible(): return
-        try: j = self.XF.view(self.E)
+        try: j = self.XF.view_fast(self.E, wait)
         except Exception: return
+        if not j: self.sum.setText('讀取中…（硬碟很忙，等一下就好）'); return
         D = j['draft']; sig = (tuple(D['src']), D['dst'], D['mode'], D['cap'], D.get('junk'), D.get('verify'), D.get('conflict'))
         if sig != self._dsig:
             self._dsig = sig
