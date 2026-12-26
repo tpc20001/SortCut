@@ -142,7 +142,7 @@ def hold(E, gid, kind):
     _tick(E); m = main_(); c = G.get(gid)
     if c is None: return '這張顯示卡不見了'
     if S['hot'].get(gid): return f"{c['short']} 太熱了，降到 {COOL} 度再繼續"
-    try:                                                                         # V0.9.20 🚦 使用者在效能調度按了「繼續」：借來的也不還，照做
+    try:                                                                         # V0.9.21 🚦 使用者在效能調度按了「繼續」：借來的也不還，照做
         import vs_sched as C; mi = bool(m and gid == m['id'])
         if C.S['me'] != '1060' and C.free({'dance': 'dance', 'b2': 'ai_brain'}.get(kind, '') if mi else {'dance': 'dance_b', 'b2': 'brain_b'}.get(kind, '')): return ''
     except Exception: pass

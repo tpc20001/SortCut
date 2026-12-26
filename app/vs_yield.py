@@ -48,7 +48,7 @@ NAMES = {'cpu': 'CPU', 'gpu': '顯示卡', 'enc': '顯示卡編碼（NVENC）', 
 
 
 def _free():
-    """V0.9.20 🚦 使用者在效能調度按了「繼續」：舊的讓路整套不聽（1060 除外；過熱、斷電照舊）."""
+    """V0.9.21 🚦 使用者在效能調度按了「繼續」：舊的讓路整套不聽（1060 除外；過熱、斷電照舊）."""
     try: C = sys.modules.get('vs_sched'); return bool(C is not None and C.free_any())
     except Exception: return False
 
@@ -437,7 +437,7 @@ class Yield:
         """後台同時做幾個：Lv 10＝照設定，Lv 1＝1 個；🌡 控溫時最多 1 個（可以慢）."""
         try:
             n = int(n)
-            try: import vs_sched as C0; n = C0.slow_n(C0.BGK.get(kind, 'tidy'), n)      # V0.9.20 剛放行：第一分鐘慢慢加
+            try: import vs_sched as C0; n = C0.slow_n(C0.BGK.get(kind, 'tidy'), n)      # V0.9.21 剛放行：第一分鐘慢慢加
             except Exception: pass
             if n > 1 and (self.thermal_on() or (self.on and self.read_alert())): return 1
             C = self.sched()
@@ -452,7 +452,7 @@ class Yield:
         if al and kind in ('conv', 'slim', 'enc'):                              # ⚡ 斷電警報：轉檔／瘦身不開新的（stop 和 min 都是，比較保險）
             return f"⚡ TikLive 斷電警報（24 小時內 {al.get('n24', '?')} 次）：轉檔／瘦身先不開新的，到 {time.strftime('%m-%d %H:%M', time.localtime(float(al['until'])))}"
         C = self.sched(); fr = False; w_ = ''
-        try: import vs_sched as C0; w_ = C0.bgw('slim', True) if kind == 'slim' else C0.kind(kind); fr = C is None and (_free() or C0.me(self.E) != '1060' and bool(C0.free(C0.BGK.get(kind, ''))))      # V0.9.20 「先停」不用等總開關；按過「繼續」＝不聽 TikLive 的讓路
+        try: import vs_sched as C0; w_ = C0.bgw('slim', True) if kind == 'slim' else C0.kind(kind); fr = C is None and (_free() or C0.me(self.E) != '1060' and bool(C0.free(C0.BGK.get(kind, ''))))      # V0.9.21 「先停」不用等總開關；按過「繼續」＝不聽 TikLive 的讓路
         except Exception: pass
         if w_: return w_                                                         # V0.9.15 🚦 在效能調度按了「先停」
         if not self.on and C is None: return ''

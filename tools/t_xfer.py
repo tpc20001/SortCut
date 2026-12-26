@@ -57,7 +57,7 @@ def t_clear():
 
 
 def t_tame():
-    """V0.9.20 🐢 外面的程式（FFmpeg 直接複製）衝硬碟：真的壓得住、內容不會壞；重開後沒傳完的自己接."""
+    """V0.9.21 🐢 外面的程式（FFmpeg 直接複製）衝硬碟：真的壓得住、內容不會壞；重開後沒傳完的自己接."""
     import subprocess, vs_gentle as VG
     T = tempfile.mkdtemp(); f = os.path.join(T, 'x.bin'); c = "import sys,time\nb=b'x'*(1<<20)\nf=open(sys.argv[1],'wb',buffering=0)\nfor i in range(200):\n    f.write(b); time.sleep(0.001)\n"
     p = os.path.join(T, 'w.py'); open(p, 'w').write(c); exe = getattr(sys, '_base_executable', None) or sys.executable

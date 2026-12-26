@@ -415,7 +415,7 @@ def tl_share():
     """V0.7.92 對接 TikLive「3060 顯示卡讓路」：TikLive 幫手每分鐘寫 gpu_share.json；busy 而且 180 秒內有更新 → 回傳 TikLive 要用的 %（SortCut 退到剩下的）."""
     now = time.time()
     if now - TLS['t'] < 15: return TLS['v']
-    if _freed(): return None                                                     # V0.9.20 🚦 按了「繼續」：不聽別的軟體叫停
+    if _freed(): return None                                                     # V0.9.21 🚦 按了「繼續」：不聽別的軟體叫停
     TLS['t'] = now; v = None
     try:
         if os.path.isfile(TL_SHARE):
@@ -522,21 +522,21 @@ def _sc_gate(J=None, aid='dance'):
 
 
 def _freed():
-    """V0.9.20 🚦 使用者在效能調度按了「繼續」（1060 除外）."""
+    """V0.9.21 🚦 使用者在效能調度按了「繼續」（1060 除外）."""
     C = _sched()
     try: return bool(C is not None and C.free_any())
     except Exception: return False
 
 
 def _stopped(*ids):
-    """V0.9.20 🚦 這幾個有沒有被按「先停」：停著的不可以佔著「一次一個」的位子."""
+    """V0.9.21 🚦 這幾個有沒有被按「先停」：停著的不可以佔著「一次一個」的位子."""
     C = _sched()
     try: return C is not None and any(C._held(i) for i in ids)
     except Exception: return False
 
 
 def _ramp(J, aid, stop):
-    """V0.9.20 剛放行：第一支馬上開始，後面的隔 15 秒加一支."""
+    """V0.9.21 剛放行：第一支馬上開始，後面的隔 15 秒加一支."""
     C = _sched()
     while C is not None and int(J.get('_i') or 0) >= C.slow_n(aid, 99) and not stop() and S.get('gen') is GEN: J['msg'] = '🚦 剛放行，慢慢加'; time.sleep(1)
 
@@ -868,7 +868,7 @@ def _scan1(E, p, J, fast=None):
                 elif C_.unload(aid_) and not J['stop']:
                     pr.kill(); raise GiveUp('讓出顯示卡')                          # 要整張卡：AI 關掉（顯示記憶體才放得掉），這支之後重看
                 else: bz_ = True
-            elif C_ is not None and int(J.get('_i') or 0) >= C_.slow_n(aid_, 99): bz_ = True     # V0.9.20 剛放行：一支一支接回來，不要一次全開
+            elif C_ is not None and int(J.get('_i') or 0) >= C_.slow_n(aid_, 99): bz_ = True     # V0.9.21 剛放行：一支一支接回來，不要一次全開
             if bz_: pause = True
             tb_ = time.time()
             if bz_ and J.get('_bt'): J['_pz'] = J.get('_pz', 0) + (tb_ - J['_bt'])   # 停給 AI 大腦的時間（算速度時扣掉）
@@ -912,7 +912,7 @@ def _cut(E, p, segs, dst):
         for i, (a, b, _s) in enumerate(segs):
             f = tmp / f'{i:03d}.mp4'
             r = vs_gentle.run([E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-ss', f'{a:.2f}', '-i', p, '-t', f'{b - a:.2f}', '-map', '0:v:0', '-map', '0:a?', '-c', 'copy',
-                                '-avoid_negative_ts', 'make_zero', str(f)], 1800, (p, dst))      # V0.9.20 🐢 直接剪：限速，不衝硬碟
+                                '-avoid_negative_ts', 'make_zero', str(f)], 1800, (p, dst))      # V0.9.21 🐢 直接剪：限速，不衝硬碟
             if r.returncode == 0 and f.exists() and f.stat().st_size > 0: L.append(f)
         if not L: raise RuntimeError('剪不出來')
         lst = tmp / 'list.txt'; lst.write_text(''.join(f"file '{x.as_posix()}'\n" for x in L), encoding='utf-8')
@@ -2230,7 +2230,7 @@ def _helper_bg(E):
                                 if not b: break
                                 tw_ = time.time(); o.write(b); got += len(b); HS['dl']['got'] = got; HS['bytes'] += len(b); gq += len(b)
                                 mb = 0 if HS.get('bulk_on') else float(_cfg(E).get('dlmb') or 0)   # V0.8.92 大量傳輸不限速；平常照設定（預設 1 MB/s，區網原檔也一樣）   # V0.7.77 下載限速 MB/s（0＝不限）；V0.8.34 區網傳原檔不限速
-                                if time.time() - tw_ > 0.5: time.sleep(3)          # V0.9.20 🐢 寫不進去＝硬碟撐不住：歇一下
+                                if time.time() - tw_ > 0.5: time.sleep(3)          # V0.9.21 🐢 寫不進去＝硬碟撐不住：歇一下
                                 if mb > 0:
                                     w = gq / (mb * 1048576) - (time.time() - tq)
                                     if w > 0: time.sleep(min(w, 5))

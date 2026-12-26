@@ -480,14 +480,14 @@ def _disp(kind=None):
 
 
 def _disp_free(kind):
-    """V0.9.20 🚦 使用者在效能調度按了「繼續」的 12 小時內：設定的時段先不管."""
+    """V0.9.21 🚦 使用者在效能調度按了「繼續」的 12 小時內：設定的時段先不管."""
     try:
         import vs_sched as C; return time.time() - C.free(C.BGK.get(kind, 'xfer')) < 43200
     except Exception: return False
 
 
 def _disp_x():
-    """V0.9.20 🚦 搬檔類（🚛 🚚 📤 都算「搬檔」）被叫停的原因（'' ＝可以搬）."""
+    """V0.9.21 🚦 搬檔類（🚛 🚚 📤 都算「搬檔」）被叫停的原因（'' ＝可以搬）."""
     try:
         import vs_sched as C; return C.bgw('xfer', True)
     except Exception: return ''
@@ -517,7 +517,7 @@ def _gpu_kw(cmd, kind):
 
 def run(cmd, timeout=60, prio='normal', kind='', gentle=False):
     try:
-        if gentle: p = VG.run(cmd, timeout, (cmd[-1],)); return p.returncode, p.stdout.decode('utf-8', 'replace'), p.stderr.decode('utf-8', 'replace')      # V0.9.20 🐢 直接複製的：限速
+        if gentle: p = VG.run(cmd, timeout, (cmd[-1],)); return p.returncode, p.stdout.decode('utf-8', 'replace'), p.stderr.decode('utf-8', 'replace')      # V0.9.21 🐢 直接複製的：限速
         cmd, kw_, _g = _gpu_kw(cmd, kind) if kind else (cmd, {}, '')
         p = subprocess.run(cmd, **kw_, capture_output=True, timeout=timeout, creationflags=NO_WINDOW | PRIO.get(prio, 0), stdin=subprocess.DEVNULL)
         return p.returncode, p.stdout.decode('utf-8', 'replace'), p.stderr.decode('utf-8', 'replace')
@@ -1154,7 +1154,7 @@ class Engine:
         on = bool(on); was = bool(self.bg_pause.get(kind))
         if on: self.bg_pause[kind] = True
         else: self.bg_pause.pop(kind, None); self.bg_auto.pop(kind, None); self.bg_ramp[kind] = time.time()      # 繼續：慢慢加速
-        try:                                                                    # V0.9.20 記下誰、什麼時候、為什麼停的（效能調度會顯示）
+        try:                                                                    # V0.9.21 記下誰、什麼時候、為什麼停的（效能調度會顯示）
             pw = dict(self.cfg.get('bg_pw') or {}); pw.pop(kind, None)
             if on: pw[kind] = [str(why)[:20], int(time.time())]
             self.cfg.set('bg_pw', pw)
@@ -2490,7 +2490,7 @@ class Engine:
         if not L: return 0
         rows = self.db.q(f"SELECT id, path, th_dir FROM files WHERE {self._pk_sql()} AND upper(substr(path,1,1)) IN ({','.join('?' * len(L))}) ORDER BY path LIMIT ?", (tag, *L, int(limit)))
         n = 0; DQ = getattr(self, '_pk_del', None); G_ = VG.Pace((rows[0]['th_dir'], rows[0]['path']) if rows else (), 20, auto=True, stop=lambda: not self.alive() or self.bg_hold('pack'), most=20)
-        if rows and (G_.busy() or G_.blind): return 0                             # V0.9.20 🐢 自己會跑的：忙、或看不到用量就先不搬
+        if rows and (G_.busy() or G_.blind): return 0                             # V0.9.21 🐢 自己會跑的：忙、或看不到用量就先不搬
         if DQ is None: DQ = self._pk_del = deque()
         for r in rows:
             if not self.alive() or self.bg_hold('pack'): break
@@ -2863,7 +2863,7 @@ class Engine:
         while not self.stop_all:
             j = self.cfg.get('disk_move') or {}
             if j.get('state') == 'stop': return False
-            w_ = _disp_x()                                                       # V0.9.20 🚦 在效能調度按了「先停」：停在原地，放行接著搬
+            w_ = _disp_x()                                                       # V0.9.21 🚦 在效能調度按了「先停」：停在原地，放行接著搬
             if not self.bg_pause.get('move') and not self.bg_sched_hold('move') and not w_: return True
             self._mv()['speed_now'] = 0.0; time.sleep(1)
         return False
@@ -2957,7 +2957,7 @@ class Engine:
                     if not b: break
                     fo.write(b); done += len(b)
                     if done - last_sync >= (64 << 20): os.fsync(fo.fileno()); last_sync = done
-                    G_.did(len(b), time.time() - t_)                         # V0.9.20 🐢 有上限、寫一段歇一段、硬碟變慢就停下來休息
+                    G_.did(len(b), time.time() - t_)                         # V0.9.21 🐢 有上限、寫一段歇一段、硬碟變慢就停下來休息
                     now = time.time(); win.append((now, done)); win = win[-30:]
                     M['speed_now'] = (win[-1][1] - win[0][1]) / max(0.2, win[-1][0] - win[0][0])
                 os.fsync(fo.fileno())
@@ -3721,7 +3721,7 @@ class Engine:
                 cmd = [self.ff, '-hide_banner', '-nostdin', '-loglevel', 'error', '-y'] + e['pre'] + ['-ss', f'{a:.3f}', '-i', str(src), '-t', f'{b - a:.3f}',
                        '-map', '0:v:0?', '-map', '0:a?'] + e['v'] + ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-progress', 'pipe:1', '-nostats', str(tmp)]
             o.parent.mkdir(parents=True, exist_ok=True)
-            P = Proc(cmd, 'normal').start(); self.procs.add(P); kind == 'copy' and VG.tame(P.p, (src, o)); rc = P.wait(stop=lambda: self.stop_all, stall=300); self.procs.discard(P)      # V0.9.20 🐢 不重壓的：限速，不衝硬碟
+            P = Proc(cmd, 'normal').start(); self.procs.add(P); kind == 'copy' and VG.tame(P.p, (src, o)); rc = P.wait(stop=lambda: self.stop_all, stall=300); self.procs.discard(P)      # V0.9.21 🐢 不重壓的：限速，不衝硬碟
             if rc == 0 and tmp.exists() and tmp.stat().st_size > 1000:
                 os.replace(str(tmp), str(o)); self.log.w(f'　初剪一段好了（{"免轉檔" if kind == "copy" else "重新壓縮"}）：{fmt_t(a)}～{fmt_t(b)} → {o}（{fmt_b(o.stat().st_size)}）'); return True, o, ''
             err = P.errtext() or f'ffmpeg {rc}'; self.log.w(f'　初剪一段失敗（{kind}，{"改用下一個方法" if ti < len(tries) - 1 else "沒有別的方法了"}）：{src}　{fmt_t(a)}～{fmt_t(b)}：{err[-300:]}\n　指令：{cmd_text(cmd)}')
@@ -3849,7 +3849,7 @@ class Engine:
         tmp = dst.with_name(dst.name + '.vspart'); size = src.stat().st_size; need_space(dst.parent, size, 2e8)
         def pg(n):
             if t is not None and size: t['pct'] = round(n / size * 100)
-        VG.data(str(src), str(tmp), VG.Pace((src, dst), most=10.0, stop=lambda: self.stop_all), pg)      # V0.9.20 🐢 有上限、寫一段歇一段、忙就停一下
+        VG.data(str(src), str(tmp), VG.Pace((src, dst), most=10.0, stop=lambda: self.stop_all), pg)      # V0.9.21 🐢 有上限、寫一段歇一段、忙就停一下
         if tmp.stat().st_size != size: raise IOError('大小不對，沒有完成')
         try: shutil.copystat(str(src), str(tmp))
         except Exception: pass
@@ -7207,7 +7207,7 @@ class Engine:
                             if not b: break
                             fo.write(b); done += len(b); C['pct'] = int(done * 100 / tot)
                             if done - ls_ >= (64 << 20): os.fsync(fo.fileno()); ls_ = done
-                            G_.did(len(b), time.time() - t_)                      # V0.9.20 🐢 有上限、寫一段歇一段、忙就停一下
+                            G_.did(len(b), time.time() - t_)                      # V0.9.21 🐢 有上限、寫一段歇一段、忙就停一下
                             now = time.time(); win.append((now, done)); win = win[-30:]; C['speed'] = (win[-1][1] - win[0][1]) / max(0.2, win[-1][0] - win[0][0])
                         os.fsync(fo.fileno())
                     if self.stop_all: os.remove(tmp); break

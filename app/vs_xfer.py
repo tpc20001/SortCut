@@ -38,7 +38,7 @@ def _G(E):
     Q = list(E.cfg.get('xferq') or []); ch = False
     for j in Q:                                                                  # 真的重開：做到一半的變暫停
         if j.get('state') == 'run' and j.pop('up', None): j['state'] = 'pause'; j['msg'] = '暫停'; ch = True      # 關掉之前就是你按的暫停：照樣停著
-        elif j.get('state') in ('run', 'wait'): j['state'] = 'wait'; j['aft'] = time.time() + AFT; j['msg'] = f'SortCut 剛重開：{AFT // 60} 分鐘後自己接著傳（按 ▶ 馬上接）'; ch = True      # V0.9.20 關機、睡醒、重開都自己接回去
+        elif j.get('state') in ('run', 'wait'): j['state'] = 'wait'; j['aft'] = time.time() + AFT; j['msg'] = f'SortCut 剛重開：{AFT // 60} 分鐘後自己接著傳（按 ▶ 馬上接）'; ch = True      # V0.9.21 關機、睡醒、重開都自己接回去
     if ch: E.cfg.set('xferq', Q)
     for j in Q:
         if j.get('state') != 'done': _estimate(E, j)
@@ -712,14 +712,14 @@ _OT = {'t': 0, 'v': {}}
 
 def _others(E):
     """V0.6.90 別的功能現在在用哪幾顆硬碟 → {'G': ['🔁 轉檔', …]}（3 秒快取；不含穩定搬檔自己）."""
-    if time.time() - _OT['t'] < 3: return _OT['v']
+    if time.time() - _OT['t'] < 3 and _OT.get('e') == id(E): return _OT['v']
     D = {}
     try:
         for r in (E.drive_busy() if hasattr(E, 'drive_busy') else []):
             b = [x for x in r.get('busy') or [] if not x.startswith('🚛')]
             if b: D[str(r['d'])[:1].upper()] = b
     except Exception: pass
-    _OT['t'] = time.time(); _OT['v'] = D; return D
+    _OT['t'] = time.time(); _OT['e'] = id(E); _OT['v'] = D; return D
 
 
 def _clash(E, disks):
@@ -761,7 +761,7 @@ def _yield(E, J, L, pace):
     if time.time() - L.get('_ck', 0) < 3: return True
     L['_ck'] = time.time()
     t0 = time.time(); w = _busy(J)
-    while w and not L['stop'] and time.time() - t0 < 60: L['note'] = f'⏳ {w}，先停一下'; L['hist'].clear(); time.sleep(2.5); w = _busy(J)      # V0.9.20 🐢 忙就停（最多一分鐘，之後慢慢做）
+    while w and not L['stop'] and time.time() - t0 < 60: L['note'] = f'⏳ {w}，先停一下'; L['hist'].clear(); time.sleep(2.5); w = _busy(J)      # V0.9.21 🐢 忙就停（最多一分鐘，之後慢慢做）
     if L.get('note', '').startswith('⏳'): L['note'] = ''
     L['_bz'] = bool(w)
     ok, why = _in_sched(E)
@@ -967,7 +967,7 @@ def _copy(src, dst, sz, L, pace):
                 if not buf: break
                 if time.time() - t_ > 2: L['note'] = f'來源讀很慢（{time.time() - t_:.1f} 秒）'
                 fo.write(buf); n = len(buf); L['done_b'] += n; L['cur_b'] = L.get('cur_b', 0) + n; dt_ = time.time() - t_; pace.wrote(n)
-                if not _cap(L): _rest(L, dt_ * 0.25)                              # V0.9.20 🐢 沒設上限也不衝到 100%
+                if not _cap(L): _rest(L, dt_ * 0.25)                              # V0.9.21 🐢 沒設上限也不衝到 100%
                 L['hist'].append((time.time(), L['done_b'])); _spd(L)
                 if pace.due(): ck()
             pace.sync(fo)

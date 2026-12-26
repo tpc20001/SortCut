@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QToolButton, QApplication, QMainWindow, QWidget, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.20'
+APP_VERSION = '0.9.21'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -6570,7 +6570,7 @@ class FCEmbedPage(QWidget):
         try:                                                                    # V0.5.71 🤝 Lv 1（TikLive 很忙）：整理整檔讀的先不開新的
             import vs_sched; w_ = vs_sched.bgw('tidy')                          # V0.9.15 🚦 在效能調度按了「先停」
             if w_: return w_
-            if ENG.cfg.get('fc_yield') is False or vs_sched.free('tidy'): return ''  # V0.9.20 按了「繼續」：不讓
+            if ENG.cfg.get('fc_yield') is False or vs_sched.free('tidy'): return ''  # V0.9.21 按了「繼續」：不讓
             import vs_yield; y_ = vs_yield.get()
             if y_ is not None and y_.on and y_.level <= 1 and y_.tk_pids: return f'🤝 讓路給 TikLive：{y_.gov.why}'
         except Exception: pass
@@ -8845,7 +8845,7 @@ class Main(QMainWindow):
                 try:
                     import vs_sched; vs_sched.start(ENG, APP_VERSION)              # V0.9.10 🚦 效能調度中心：有貼網址和金鑰才連
                 except Exception: pass
-                try:                                                             # V0.9.20 🚛 重開、睡醒、關機前還沒搬完的：10 分鐘後自己接著搬
+                try:                                                             # V0.9.21 🚛 重開、睡醒、關機前還沒搬完的：10 分鐘後自己接著搬
                     if '_xferG' not in ENG.__dict__ and any(j.get('state') in ('run', 'wait') for j in (ENG.cfg.get('xferq') or [])): import vs_xfer; vs_xfer._G(ENG)
                 except Exception: pass
                 try:

@@ -131,7 +131,7 @@ def _boot():
 
 
 def free(aid):
-    """V0.9.20 使用者在效能調度按了「繼續」：回按的時間（0＝沒有）. 不是 0 → 自己以前的暫停、別的軟體叫停的都不擋；保護（過熱、斷電、硬碟滿、1060 錄影）照舊."""
+    """V0.9.21 使用者在效能調度按了「繼續」：回按的時間（0＝沒有）. 不是 0 → 自己以前的暫停、別的軟體叫停的都不擋；保護（過熱、斷電、硬碟滿、1060 錄影）照舊."""
     try: return S['D'].forced(aid)
     except Exception: return 0
 
@@ -148,7 +148,7 @@ def slow_n(aid, n):
 
 def bgw(aid, work=False):
     """轉檔、CPU 類的（不用先問，中央只會叫它先停）：現在可以開新的一件嗎？'' ＝可以. work＝手上真的有工作在等（回報「在等」用）."""
-    a = _a(aid); h = _held(aid); b = _boot()                                     # V0.9.20 「先停」不用等調度的總開關
+    a = _a(aid); h = _held(aid); b = _boot()                                     # V0.9.21 「先停」不用等調度的總開關
     if not h and not b and (a is None or a.get('go') is not False): S['hold'].pop(aid, None); return ''
     if work: S['hold'][aid] = time.time()
     return b or _why(aid)
@@ -281,7 +281,7 @@ def _doing(E):
 
 
 def _left(E, aid):
-    """V0.9.20 還有幾件在等（被先停也要數；在回報的那條背景線上，最多一分鐘問一次資料庫）；None＝不知道."""
+    """V0.9.21 還有幾件在等（被先停也要數；在回報的那條背景線上，最多一分鐘問一次資料庫）；None＝不知道."""
     c = S['qc'].get(aid)
     if c and time.time() - c[0] < (60 if aid in ('conv', 'thumb', 'dance', 'smooth') else 4): return c[1]
     n = None; D = sys.modules.get('vs_dance')
@@ -315,7 +315,7 @@ def _clean(t):
 
 
 def _block(E, aid):
-    """V0.9.20 有工作在等、卻沒在跑：被誰（什麼）停著. 只報自己這邊的原因（中央自己叫停的它知道）；沒有就空的."""
+    """V0.9.21 有工作在等、卻沒在跑：被誰（什麼）停著. 只報自己這邊的原因（中央自己叫停的它知道）；沒有就空的."""
     if _held(aid): return ''
     try:
         F = getattr(sys.modules.get('fc_app'), 'ENG', None) if aid in ('tidy', 'slim') else None
@@ -371,7 +371,7 @@ def _for(E, aid):
 
 
 def _undo(E, aid):
-    """V0.9.20 使用者在效能調度按了「繼續」：SortCut 自己以前的暫停、舊的讓路通通解開（每按一次做一次）. 保護用的不動. 整理成表在 PAUSES."""
+    """V0.9.21 使用者在效能調度按了「繼續」：SortCut 自己以前的暫停、舊的讓路通通解開（每按一次做一次）. 保護用的不動. 整理成表在 PAUSES."""
     did = []
     def t(name, fn):
         try:
@@ -471,7 +471,7 @@ def actions(E):
         q = _left(E, aid); bl = ''
         if st == 'idle' and _queued(E, aid):
             if bgw(aid): st = 'wait'
-            else:                                                                 # V0.9.20 不是中央停的：自己這邊的原因；要用顯示卡算的不報「在等」（免得別人白白讓它）
+            else:                                                                 # V0.9.21 不是中央停的：自己這邊的原因；要用顯示卡算的不報「在等」（免得別人白白讓它）
                 bl = _block(E, aid); st = 'wait' if bl and kind != 'compute' else st
         elif st != 'idle' and b and aid in ('xfer', 'dance', 'dance_b', 'ai_brain', 'brain_b'): bl = _block(E, aid)
         a = {'id': aid, 'label': lab, 'kind': kind, 'state': st}
