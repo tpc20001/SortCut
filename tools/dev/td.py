@@ -3,6 +3,7 @@ import os, sys, time, types, shutil, json
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'app'))
 from pathlib import Path
 import vs_dance as D
+D.TK = False                                                                     # 這份測的是交給 TikLive 以前的流程（程式還留著）
 T = '/tmp/b2t/td'; shutil.rmtree(T, ignore_errors=True); src = T + '/src'; os.makedirs(src + '/甲'); os.makedirs(T + '/out')
 class C(dict):
     def set(s, k, v): s[k] = v

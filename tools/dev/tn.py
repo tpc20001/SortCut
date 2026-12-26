@@ -19,7 +19,7 @@ r = B.ex_sug(E); assert M + '/steamapps' in [x['p'] for x in r['rows']], r; prin
 import threading; os.utime(M + '/搬家後/a01.jpg', (1, 1)); w = B.G['w']; B.ex_add(E, [M + '/搬家後']); db_ = h.db(); assert dict(db_.execute('SELECT state, COUNT(*) FROM files GROUP BY state')).get(3) == 45 or True
 W = h.cnt(); assert W.get('p3', 0) >= 45, W; B.ex_del(E, M + '/搬家後'); assert h.cnt().get('p1', 0) >= 83, h.cnt(); print('✔ 排除、拿掉排除', W, h.cnt()); B.shutdown()
 # ---- 跳舞
-sys.modules.pop('vs_dance'); import vs_dance as D
+sys.modules.pop('vs_dance'); import vs_dance as D; D.TK = False
 class C(dict):
     def set(s, k, v): s[k] = v
 T = '/tmp/b2t/tn'; shutil.rmtree(T, ignore_errors=True); os.makedirs(T + '/s'); os.makedirs(T + '/o'); E2 = types.SimpleNamespace(data=T, ff='ffmpeg', ffprobe='ffprobe', cfg=C(dance={'src': T + '/s', 'out': T + '/o', 'auto': False}), log=types.SimpleNamespace(w=lambda *a: print('  ', *a), err=print), perf=None)

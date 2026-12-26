@@ -729,6 +729,7 @@ class WebServer:
         if a not in ('dash', 'hello', 'take', 'prog'): DN.S.pop('resc', None)
         if a == 'install': return jresp(DN.install(E))
         if a == 'badback': return jresp(DN.bad_back(E))
+        if a == 'pxclear': return jresp(DN.px_clear(E))                              # V0.9.22 交給 TikLive 以後：清掉用不到的 480p 暫存（使用者按的）
         if a == 'fb': return jresp(DN.feedback(E, d.get('p'), d.get('k'), d.get('t')))   # V0.9.13 🚩 這段不是跳舞／有漏掉的
         if a == 'fast': return jresp(DN.fast_set(E, str(d.get('v') or '')))
         if a == 'start': return jresp(DN.start(E))

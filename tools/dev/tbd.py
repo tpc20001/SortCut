@@ -5,6 +5,7 @@ rows = [{'p': f'F:\\a\\人{i%40}-20260101-{i}.mp4', 'n': f'人{i%40}-20260101-{i
 class C(dict):
     def set(s, k, v): s[k] = v
 import types, vs_dance as D, os
+D.TK = False
 T = '/tmp/b2t/tbd'; os.makedirs(T + '/s', exist_ok=True); os.makedirs(T + '/o', exist_ok=True)
 E = types.SimpleNamespace(data=T, ff='ffmpeg', ffprobe='ffprobe', cfg=C(dance={'src': T + '/s', 'out': T + '/o'}), log=types.SimpleNamespace(w=print)); st = json.loads(json.dumps(D.state(E))); st['rows'] = rows
 LT = "(()=>{window.__lt=[];new PerformanceObserver(l=>l.getEntries().forEach(e=>__lt.push(Math.round(e.duration)))).observe({type:'longtask',buffered:true});return new Promise(r=>setTimeout(()=>r(__lt),6000))})()"

@@ -47,7 +47,7 @@ a = h.cnt(); comfy('run'); time.sleep(3); assert h.cnt() == a and ST('ai_brain')
 SL[0] = 0; comfy('idle'); h.wait(lambda: not B.job_get(E).get('on'), 200, what='AI 大腦做完'); print('✔ 接著做完了', h.cnt()); assert not h.cnt().get('p0') and not h.cnt().get('v0')
 h.wait(lambda: ST('ai_brain') == 'idle', 30, what='做完報 idle')
 # --- 跳舞：重新載入真的 vs_dance，假的 tlm_ai
-sys.modules.pop('vs_dance'); import vs_dance as D; D.S['job']['run'] = True; D.S['job']['cur'] = 'x.mp4'; T = '/tmp/b2t/tsc'; shutil.rmtree(T, ignore_errors=True); os.makedirs(T + '/tlm_ai')
+sys.modules.pop('vs_dance'); import vs_dance as D; D.TK = False; D.S['job']['run'] = True; D.S['job']['cur'] = 'x.mp4'; T = '/tmp/b2t/tsc'; shutil.rmtree(T, ignore_errors=True); os.makedirs(T + '/tlm_ai')
 open(T + '/tlm_ai/tlm_ai', 'w').write('''#!/usr/bin/env python3
 import sys, json, time
 a = sys.argv; g = lambda k: a[a.index(k) + 1]; p = 0; n = float(open('/tmp/b2t/tsc/sec').read())

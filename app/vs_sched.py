@@ -226,14 +226,23 @@ def _dual():
     except Exception: return None
 
 
+def _tk():
+    """V0.9.22 跳舞分析交給 TikLive 了（試算表「對接」TikLive V1.6.12）：dance、dance_b 不再回報；手上那支還沒看完的那幾分鐘照報."""
+    try: import vs_dance as D; return bool(D.TK)
+    except Exception: return False
+
+
 def _doing(E):
     """現在在做什麼：{id: (有沒有工作, 進度, 說明)}；只看記憶體，不碰硬碟、不碰資料庫."""
     o = {}; D = sys.modules.get('vs_dance')
     if D is not None:
         try:
             J = D.S['job']; H = D.HS.get('sc') or {}; on = bool(D.HS.get('scs')); n = (D._LB.get('v') or {}).get('n')
-            if J.get('run') and J.get('cur'): o['dance'] = (True, J.get('pct'), f'剩 {n} 支' if n else '')
+            if J.get('run') and J.get('cur'): o['dance'] = (True, J.get('pct'), f'剩 {n} 支' if n and not D.TK else '')
             elif on: o['dance'] = (True, H.get('pct'), f"幫忙算 {H.get('n', 0)} 支")
+            else:                                                                # V0.9.22 更新前那一份還在看的幾支：照樣報「在跑」，中央才會讓它看完（不報的話它會一直等中央點頭）
+                L_ = D.oldies()
+                if L_: o['dance'] = (True, sum(float(w.get('pct') or 0) for w in L_) / len(L_), '看完就停' if D.TK else '')
         except Exception: pass
         try:
             L = list(D.PXJ.values())
@@ -282,6 +291,7 @@ def _doing(E):
 
 def _left(E, aid):
     """V0.9.21 還有幾件在等（被先停也要數；在回報的那條背景線上，最多一分鐘問一次資料庫）；None＝不知道."""
+    if aid in ('dance', 'dance_b') and _tk(): return 0                           # V0.9.22 交給 TikLive：後面沒有要看的了
     c = S['qc'].get(aid)
     if c and time.time() - c[0] < (60 if aid in ('conv', 'thumb', 'dance', 'smooth') else 4): return c[1]
     n = None; D = sys.modules.get('vs_dance')
@@ -420,7 +430,8 @@ def _after(E, D):
             if now - F[aid] < 86400: _undo(E, aid)                               # 很久以前按的（剛更新到這版）：記下來就好
         D.poke()
     for aid in L:
-        h = D.held(aid); w = h and '在效能調度按了「先停」' or (D.mine.get(aid) == 'wait' and (S.get('blk') or {}).get(aid) or D.reason(aid) if D.mine.get(aid) == 'wait' else '')
+        try: h = D.held(aid); w = h and '在效能調度按了「先停」' or (D.mine.get(aid) == 'wait' and (S.get('blk') or {}).get(aid) or D.reason(aid) if D.mine.get(aid) == 'wait' else '')
+        except Exception: continue                                               # 中央回了看不懂的東西：這一輪不記
         o = S['st'].get(aid)
         if w and o is None: S['st'][aid] = [now, w, False]
         elif w and o[2] is False and (h or now - o[0] > 30): o[2] = True; E.log.w(f'🚦 {L[aid]} 停在這裡：{w}')
@@ -465,8 +476,9 @@ def _sys(E):
 
 def actions(E):
     """公版客戶端每次回報前來拿：這套「所有」的動作，沒在跑的報 idle."""
-    now = time.time(); W = _doing(E); acts = []
+    now = time.time(); W = _doing(E); acts = []; tk = _tk()
     for aid, lab, kind in ACTS + (ACT2 if _dual() else ()):
+        if tk and aid in ('dance', 'dance_b') and aid not in W: continue
         b, p, note = W.get(aid) or (False, None, ''); st = _state(aid, b, now)
         q = _left(E, aid); bl = ''
         if st == 'idle' and _queued(E, aid):

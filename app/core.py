@@ -493,6 +493,13 @@ def _disp_x():
     except Exception: return ''
 
 
+def _tk_frozen(E, p):
+    """V0.9.22 這個檔是不是已經交給 TikLive 的那批跳舞原檔（交接以後原檔不改、不搬、不刪）."""
+    try:
+        import vs_dance; return vs_dance.frozen_file(E, p)
+    except Exception: return False
+
+
 def _mf_active():
     """V0.6.08 🛟 主程式優先中？（看 sys 上的狀態，不用 import，熱更新也一樣）."""
     try: return float(getattr(sys, '_vs_mf', {}).get('until') or 0) > time.time()
@@ -1065,7 +1072,7 @@ class Engine:
             return int(left)
         except Exception: return 0
 
-    BOOT_WHAT = ['🖼 預覽圖', '🔍 讀影片資訊', '🔁 轉檔', '📦 搬檔', '💃 跳舞精華（有新影片會自己開始）', '🤝 當幫手／🔵 轉 480p 給幫手', '🧠 AI 大腦（每天自動更新照片索引）']
+    BOOT_WHAT = ['🖼 預覽圖', '🔍 讀影片資訊', '🔁 轉檔', '📦 搬檔', '🧠 AI 大腦（每天自動更新照片索引）']
 
     def boot_view(self):
         L = self.boot_left()
@@ -5244,6 +5251,8 @@ class Engine:
                         if J_.get('phase') == 'finish' and J_.get('tmp_local'): continue      # 在本機收尾：不佔那顆外接硬碟
                         act[J_.get('lane')] = act.get(J_.get('lane'), 0) + 1
                     for c_ in R_:                                               # V0.1.91 同一顆 HDD／USB 硬碟同時只轉 1 部（3 部一起讀寫會把 USB 硬碟壓到斷線）
+                        if _tk_frozen(self, c_['path']):                         # V0.9.22 交給 TikLive 的那批原檔：不轉（轉了大小會變，TikLive 就對不到）
+                            self.db.x('UPDATE files SET cv_state=6, cv_err=? WHERE id=? AND cv_state=1', ('這支已經交給 TikLive（跳舞分析那批）：原檔不動，不轉', int(c_['id']))); continue
                         ln = self.lane_of(c_['cv_del'] if dict(c_).get('cv_redo') and dict(c_).get('cv_del') else c_['path'])
                         if self.drives.media(ln) in ('SSD', 'NVME') or act.get(ln, 0) < self._disk_cap(ln, per, n): r = c_; break
                     if r is not None:

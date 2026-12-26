@@ -2,6 +2,7 @@
 import os, sys, stat, time, types, shutil
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'app'))
 import vs_dance as D
+D.TK = False
 T = '/tmp/b2t/tf'; shutil.rmtree(T, ignore_errors=True)
 SC = '''#!/usr/bin/env python3
 import os, sys, json, time

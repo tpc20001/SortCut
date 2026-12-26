@@ -136,3 +136,7 @@ class LiteWin(QWidget):
         if busy: self.l_up.setText(f'☁ 下載 V{I2.get("version", "")} 中…（好了會自己換新版）')
         elif not ck and time.time() - getattr(self, '_ut', 0) > 20: self.l_up.setText(f"☁ V{self.ver}・" + ('有新版' if newer else '已是最新'))
         self.b_up.setVisible(newer)
+        Hd = L.get('hand')                                                        # V0.9.22 跳舞分析交給 TikLive：這台不用再幫忙，開始鈕和連線設定收起來
+        if Hd:
+            self.b_on.setVisible(False); self.setf.setVisible(False); self.dot.setText('🟣')
+            self.l_msg.setText('💃 跳舞分析已經交給 TikLive 了：這台不用再幫忙算。' + (f"（{Hd['msg']}）" if Hd.get('st') == 'stop' and Hd.get('msg') else '') + (f"\n以前算完 {L['done']} 支" if L['done'] else ''))

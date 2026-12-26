@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QToolButton, QApplication, QMainWindow, QWidget, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.21'
+APP_VERSION = '0.9.22'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -6648,6 +6648,8 @@ class FCEmbedPage(QWidget):
     def _conv_busy(self, src):
         """整理的 🗜 影片瘦身要轉 src 之前問：SortCut 的 🔁 轉檔已經排了／正在轉／轉好了這部 → 回原因（跳過）."""
         try:
+            import vs_dance
+            if vs_dance.frozen_file(ENG, src): return '已經交給 TikLive（跳舞分析那批），原檔不動'      # V0.9.22
             r = ENG.db.one('SELECT cv_state FROM files WHERE path=?', (str(src),)) or ENG.db.one('SELECT cv_state FROM files WHERE lower(path)=lower(?)', (str(src),))
             c = int(r[0] or 0) if r else 0
             return {1: 'SortCut 的「🔁 轉檔」已經排了這部', 2: 'SortCut 的「🔁 轉檔」正在轉這部', 3: 'SortCut 已經轉過這部'}.get(c, '')
@@ -8865,6 +8867,7 @@ class Main(QMainWindow):
                     import vs_dual; vs_dual.start(ENG)
                     import vs_dance
                     if vs_dance.S.get('oldw') or vs_dance.HS.get('upd'): vs_dance.kick(ENG)   # V0.9.12 更新前正在看跳舞：馬上接著看
+                    vs_dance.hand_start(ENG)                                   # V0.9.22 跳舞分析交給 TikLive：開程式就顧著把交接單出好（在背景）
                     import vs_gpus; vs_gpus.check(ENG)                         # V0.9.11 🎮 顯示卡多了、少了、驅動不合 → 提醒（在背景問）
                 except Exception: ENG.log.err('看顯示卡')
             threading.Thread(target=g_, name='VsGpuCheck', daemon=True).start()

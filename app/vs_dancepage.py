@@ -1,11 +1,12 @@
 """💃 跳舞精華：電腦版畫面（V0.7.47）. 做事都在 vs_dance（手機同一套）."""
 import os
+import time
 
 import threading
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPainter, QColor, QPen
-from PySide6.QtWidgets import (QLineEdit, QGroupBox, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QSlider, QCheckBox, QTableWidget, QTableWidgetItem,
+from PySide6.QtWidgets import (QMessageBox, QLineEdit, QGroupBox, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QSlider, QCheckBox, QTableWidget, QTableWidgetItem,
                                QHeaderView, QAbstractItemView, QProgressBar, QDoubleSpinBox, QSpinBox)
 
 import vs_dance as DN
@@ -16,6 +17,9 @@ def _fb(b):
     for u in ('B', 'KB', 'MB', 'GB', 'TB'):
         if b < 1024 or u == 'TB': return f'{b:.0f} {u}' if u == 'B' else f'{b:.1f} {u}'
         b /= 1024
+
+
+def _esc(x): return str(x).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')      # 舊的 EXE 裡沒有 html 這個模組
 
 
 def _sec(s):
@@ -31,20 +35,25 @@ class DancePage(QWidget):
         t = QLabel('💃 跳舞精華'); t.setStyleSheet('font-size:20px;font-weight:700;color:#ff7eb6'); v.addWidget(t)
         n = QLabel('把影片（例如 IG 整理收好的「螢幕錄影」）交給 AI 看：找出跳舞的段落，剪下來接成一支「…_跳舞精華.mp4」。AI 跟 TikLive 用同一套（自己電腦跑、不上傳）。原檔不動。')
         n.setWordWrap(True); v.addWidget(n)
+        # V0.9.22 跳舞分析交給 TikLive：上面的設定和開始按鈕收起來（box），只留說明和以前的結果
+        self.n0 = n; self.l_hand = QLabel(''); self.l_hand.setWordWrap(True); self.l_hand.setTextFormat(Qt.RichText); self.l_hand.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.l_hand.setStyleSheet('border:1px solid #b48cff;border-radius:10px;padding:8px;background:rgba(180,140,255,.10)'); self.l_hand.setVisible(False); v.addWidget(self.l_hand)
+        self.b_px = QPushButton(''); self.b_px.clicked.connect(self._pxclear); self.b_px.setVisible(False); v.addWidget(self.b_px, 0, Qt.AlignLeft)
+        self.box = QWidget(); bv = QVBoxLayout(self.box); bv.setContentsMargins(0, 0, 0, 0); v.addWidget(self.box)
         c = DN._cfg(eng)
         r = QHBoxLayout(); r.addWidget(QLabel('① 影片在哪：')); self.l_src = QLabel(c['src'] or '還沒選'); self.l_src.setWordWrap(True); r.addWidget(self.l_src, 1)
-        b = QPushButton('📁 選…'); b.clicked.connect(lambda: self._pick('src')); r.addWidget(b); v.addLayout(r)
+        b = QPushButton('📁 選…'); b.clicked.connect(lambda: self._pick('src')); r.addWidget(b); bv.addLayout(r)
         r = QHBoxLayout(); r.addWidget(QLabel('② 精華放哪：')); self.l_out = QLabel(c['out'] or '還沒選'); self.l_out.setWordWrap(True); r.addWidget(self.l_out, 1)
-        b = QPushButton('📁 選…'); b.clicked.connect(lambda: self._pick('out')); r.addWidget(b); v.addLayout(r)
+        b = QPushButton('📁 選…'); b.clicked.connect(lambda: self._pick('out')); r.addWidget(b); bv.addLayout(r)
         r = QHBoxLayout(); self.c_px = QCheckBox('🔵 先轉成 480p 再給幫手'); self.c_px.setToolTip('打勾：先在這台轉小再傳（在外面、網路慢的時候）；不勾：幫手直接拿原檔（同一個區網）')
         self.c_px.setChecked(int(c.get('pxcap') or 0) > 0); self.c_px.toggled.connect(lambda x: DN.setup(self.E, px480=x)); r.addWidget(self.c_px); r.addStretch(1)      # V0.9.15 效能拉桿拿掉：用多少改到 🚦 效能調度調
         r.addWidget(QLabel('🎯 靈敏度')); self.sn = QDoubleSpinBox(); self.sn.setRange(0.5, 2.0); self.sn.setSingleStep(0.1); self.sn.setValue(float(c['sens'])); self.sn.valueChanged.connect(lambda x: DN.setup(self.E, sens=x)); r.addWidget(self.sn)
-        r.addWidget(QLabel('　最短')); self.mn = QSpinBox(); self.mn.setRange(2, 120); self.mn.setValue(int(c['min'])); self.mn.setSuffix(' 秒'); self.mn.valueChanged.connect(lambda x: DN.setup(self.E, min=x)); r.addWidget(self.mn); v.addLayout(r)
+        r.addWidget(QLabel('　最短')); self.mn = QSpinBox(); self.mn.setRange(2, 120); self.mn.setValue(int(c['min'])); self.mn.setSuffix(' 秒'); self.mn.valueChanged.connect(lambda x: DN.setup(self.E, min=x)); r.addWidget(self.mn); bv.addLayout(r)
         r = QHBoxLayout(); self.c_auto = QCheckBox('全自動：AI 沒裝就自己裝（失敗會重試），有新影片就自己看、自己剪'); self.c_auto.setChecked(bool(c['auto'])); self.c_auto.toggled.connect(lambda x: DN.setup(self.E, auto=x)); r.addWidget(self.c_auto, 1)
         self.b_ins = QPushButton('⬇ 安裝 AI（約 400 MB）'); self.b_ins.clicked.connect(lambda: self._say(DN.install(self.E))); r.addWidget(self.b_ins)
         b = QPushButton('▶ 開始看'); b.clicked.connect(lambda: self._say(DN.start(self.E))); r.addWidget(b)
         b = QPushButton('⏹ 停'); b.clicked.connect(lambda: DN.stop(self.E)); r.addWidget(b)
-        b = QPushButton('📊 儀表板'); b.setToolTip('轉 480p／傳給 4080／AI 在看：各多少、多快、預計多久（用瀏覽器開，跟手機同一頁）'); b.clicked.connect(self._dash); r.addWidget(b); v.addLayout(r)   # V0.8.95
+        b = QPushButton('📊 儀表板'); b.setToolTip('轉 480p／傳給 4080／AI 在看：各多少、多快、預計多久（用瀏覽器開，跟手機同一頁）'); b.clicked.connect(self._dash); r.addWidget(b); bv.addLayout(r)   # V0.8.95
         g = QGroupBox('🤝 幫手電腦（4080、第三台…一起算；有空就來拿下一支，快的自然拿得多）'); gv = QVBoxLayout(g)
         self.l_key = QLabel(''); self.l_key.setTextInteractionFlags(Qt.TextSelectableByMouse); self.l_key.setWordWrap(True); gv.addWidget(self.l_key)
         r = QHBoxLayout(); self.c_loc = QCheckBox('這台自己也算'); self.c_loc.setChecked(c.get('local', True) is not False); self.c_loc.toggled.connect(lambda x: DN.setup(self.E, local=x)); r.addWidget(self.c_loc)
@@ -66,7 +75,7 @@ class DancePage(QWidget):
         self.e_n = QLineEdit(hc['name']); self.e_n.setPlaceholderText('這台的名字'); r.addWidget(self.e_n, 1)
         b = QPushButton('存'); b.clicked.connect(self._hsave); r.addWidget(b); gv.addLayout(r)
         self.c_lite = QCheckBox('幫手精簡模式：大視窗藏起來，只留右下角小圖示（點了只看到傳輸／辨識進度，看不到檔名、圖片、影片）'); self.c_lite.setChecked(bool(hc.get('lite', True))); gv.addWidget(self.c_lite)
-        self.l_hs = QLabel(''); self.l_hs.setStyleSheet('color:#8a96a8'); gv.addWidget(self.l_hs); v.addWidget(g)
+        self.l_hs = QLabel(''); self.l_hs.setStyleSheet('color:#8a96a8'); gv.addWidget(self.l_hs); bv.addWidget(g)
         self.msg = QLabel(''); self.msg.setWordWrap(True); v.addWidget(self.msg); self.pg = QProgressBar(); self.pg.setVisible(False); v.addWidget(self.pg)
         self.tb = QTableWidget(0, 4); self.tb.setHorizontalHeaderLabels(['影片', '結果', '大小', '']); self.tb.verticalHeader().setVisible(False)
         self.tb.setEditTriggers(QAbstractItemView.NoEditTriggers); self.tb.setSelectionBehavior(QAbstractItemView.SelectRows); self.tb.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
@@ -96,6 +105,23 @@ class DancePage(QWidget):
             try: self.win._lite_boot(); self.win._tray_click()
             except Exception: pass
 
+    def _pxclear(self):
+        if QMessageBox.question(self, '🧹 清掉 480p 暫存', '把以前先轉好、等幫手來拿的 480p 暫存清掉？\n\n這些已經用不到了。原片、結果、精華都不會動。清掉以後救不回來（也不需要）。') == QMessageBox.Yes: self._say(DN.px_clear(self.E))
+
+    def _hand(self, S):
+        """V0.9.22 交給 TikLive 以後：設定和開始按鈕收起來，寫現在停到哪、交接單出了沒."""
+        Hd = S.get('hand'); self.box.setVisible(not Hd); self.n0.setVisible(not Hd); self.l_hand.setVisible(bool(Hd))
+        if not Hd: self.b_px.setVisible(False); return
+        c = S.get('cfg') or {}; st = Hd.get('st')
+        t = '💃 <b>跳舞分析已經交給 TikLive 了</b>：SortCut 不再看新的影片。'
+        if st == 'stop': t += '<br>⏳ ' + _esc(Hd.get('msg') or '正在收尾') + '。停好以後會自己出交接單給 TikLive。'
+        elif st == 'done': t += f"<br>✔ 交接單 {time.strftime('%m/%d %H:%M', time.localtime(Hd.get('t') or 0))} 出好了：" + _esc(Hd.get('txt') or '') + '。<br>原片和結果從現在起都不再動；剪好的精華留著，下面照樣可以看。'
+        else: t += '<br>這台沒有要交的東西，也不用再幫忙算了。'
+        if c.get('src'): t += f"<br><span style='color:#8a96a8'>影片：{_esc(c['src'])}　精華：{_esc(c.get('out') or '')}</span>"
+        self.l_hand.setText(t); px = Hd.get('px') or [0, 0]
+        self.b_px.setVisible(bool(px[0])); self.b_px.setEnabled(not Hd.get('pxrun'))
+        self.b_px.setText('🧹 清理中…' if Hd.get('pxrun') else f'🧹 清掉 480p 暫存（{px[0]:,} 個、{px[1] / 1e9:.1f} GB）：以前先轉好等幫手來拿的，已經用不到')
+
     def _say(self, r):
         if r.get('message'): self.win.msg(r['message'])
         self.refresh(True)
@@ -123,7 +149,9 @@ class DancePage(QWidget):
     def _apply(self, S, force):
         self._inflight = False
         if not S: return
-        I, J, Sm = S['inst'], S['job'], S['sum']
+        I, J, Sm = S['inst'], S['job'], S['sum']; Hd = S.get('hand')
+        try: self._hand(S)
+        except Exception: self.E.log.err('💃 交給 TikLive 的說明')
         self.b_ins.setVisible(not S['installed']); self.b_ins.setEnabled(not I['run'])
         m = []
         if I['run'] or (I['msg'] and not S['installed']): m.append('🤖 ' + (I['msg'] or ''))
@@ -131,7 +159,7 @@ class DancePage(QWidget):
         elif J['msg']: m.append(J['msg'])
         sp = lambda x: f"{x['x']}× 倍速・{x['mb']} MB/s" if x else '還在量'                         # V0.7.61 速度＋大概什麼時候看完
         H = [h for h in S['helpers'] if h['on'] and h.get('spd')]
-        if S.get('spd') or H:
+        if (S.get('spd') or H) and not Hd:
             mb = ((S['spd'] or {}).get('mb', 0) if S['cfg'].get('local') is not False else 0) + sum(h['spd'].get('mb', 0) for h in H)
             tz = sum(r['z'] for r in S['rows'] if r['st'] == 'todo'); eta = tz / 1e6 / mb if mb else 0
             m.append(f"⚡ {S.get('me') or '本機'}：{sp(S.get('spd'))}" + ''.join(f"｜{h.get('lab') or h['name']}：{sp(h['spd'])}" for h in H))
@@ -139,7 +167,7 @@ class DancePage(QWidget):
         if X.get('busy') and S['cfg'].get('pxcap'): m.append(f"🔵 轉 480p 給幫手：" + ('、'.join(f"{round(j_['pct'])}%" for j_ in X.get('jobs') or []) and f"同時轉 {len(X['jobs'])} 支（" + '、'.join(f"{round(j_['pct'])}%" for j_ in X['jobs']) + '）' or '等著') + f"・準備好 {X.get('ready', 0)} 支・轉好過 {X.get('done', 0)} 支　🩷 本機 AI 用 {X.get('aicap')}%")
         if Sm['n']:                                                                     # V0.7.86 儀表板：剩幾支（倒數）、每小時幾支、大約幾小時後完成
             left = sum(1 for r in S['rows'] if r['st'] == 'todo'); ph = S.get('ph')
-            m.append(f"⏳ 還剩 {left:,} 支　🚀 每小時 " + (f"約 {round(ph)} 支" if ph is not None else '還在量') + (f"　🏁 大約 {round(left / ph) if left / ph >= 1 else '不到 1'} 小時後完成" if ph else '')
+            m.append((f"🟣 還沒看的 {left:,} 支由 TikLive 接手" if Hd else f"⏳ 還剩 {left:,} 支　🚀 每小時 " + (f"約 {round(ph)} 支" if ph is not None else '還在量') + (f"　🏁 大約 {round(left / ph) if left / ph >= 1 else '不到 1'} 小時後完成" if ph else ''))
                      + f"\n✔ 已完成 {Sm['done']:,}　💃 有跳舞 {Sm['dance']:,}　🎬 精華 {_fb(Sm['oz'])}　（共 {Sm['n']:,} 支，{_fb(Sm['z'])}）")
         X = S.get('sys') or {}                                                          # V0.7.89 這台電腦狀態＋瓶頸（幫手才有）
         if X: m.append(f"🖥 CPU {X.get('cpu', '—')}%・記憶體 {X.get('ram', '—')}%・顯卡 {X.get('gpu', '—')}%（編碼 {X.get('enc', '—')}%／解碼 {X.get('dec', '—')}%）・顯卡記憶體 {X.get('vram', '—')}%・顯卡 {X.get('gt', '—')}°・CPU {X.get('ct') if X.get('ct') is not None else '—'}°・網路 ⬇{X.get('rx', '—')} ⬆{X.get('tx', '—')} MB/s")

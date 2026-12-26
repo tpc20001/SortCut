@@ -24,7 +24,7 @@ jobs:
         with: { python-version: '3.11' }
       - run: |
           set -e; mkdir -p /tmp/b2t
-          for t in tg tgw th td tbg tdu; do echo "== $t"; timeout 400 python tools/dev/$t.py; done
+          for t in tg tgw th td tbg tdu thd; do echo "== $t"; timeout 400 python tools/dev/$t.py; done
   build:
     needs: dual
     runs-on: windows-latest

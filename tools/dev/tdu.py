@@ -10,6 +10,7 @@ G.S['fake_dx'] = [{'i': 0, 'name': 'NVIDIA GeForce RTX 3060', 'ven': 0x10DE, 'so
 fy = types.SimpleNamespace(E=None, tk=None, sample={}, gov=None, th={}); Y.get = lambda: fy
 def oth(a=0, b=0): fy.sample['by'] = {A: {'gpu': a, 'gpu_vs': 0}, B: {'gpu': b, 'gpu_vs': 0}}; put(); N.N['all_t'] = 0; U.S['smp'] = 0
 import vs_dance as D, core
+D.TK = False                                                                     # 這份測的是交給 TikLive 以前的流程（程式還留著）
 class C(dict):
     def set(s, k, v): s[k] = v
 T = '/tmp/b2t/tdu'; shutil.rmtree(T, ignore_errors=True); os.makedirs(T + '/src'); os.makedirs(T + '/out'); LG = []
@@ -82,7 +83,7 @@ threading.Thread(target=shake, daemon=True).start(); t = go(150); stop.append(1)
 # ---- 熱更新：兩張卡都在忙時換新的一份程式
 mode(sec=1.5); files(14, 'y'); clear(); D.S['job'].update(run=False, stop=False, stop_t=0); oth(0); U.S['idle'][A] = time.time() - 900; D.start(E); time.sleep(4); assert len(G.ON) >= 2, G.ON; old = D
 for m in ('vs_dance', 'vs_dual', 'vs_gpus'): sys.modules.pop(m)
-import vs_dance as D, vs_dual as U, vs_gpus as G; D.move_bad = lambda *a: None; D.ensure_ff = lambda E_: True; U.start(E); t = time.time()
+import vs_dance as D, vs_dual as U, vs_gpus as G; D.TK = False; D.move_bad = lambda *a: None; D.ensure_ff = lambda E_: True; U.start(E); t = time.time()
 while time.time() - t < 60 and any(r['st'] == 'todo' for r in D.results(E)):
     if not D.S['job']['run']: D.S['job']['stop_t'] = 0; D.start(E)
     D._LC['t'] = 0; time.sleep(.5)

@@ -38,6 +38,8 @@ def _cfg(E):
 
 def setup(E, **kw):
     c = _cfg(E)
+    if TK and any(kw.get(k) is not None and str(kw[k]).strip().strip('"') != c[k] for k in ('src', 'out')):      # V0.9.22 交給 TikLive 了：這兩個位置它在用，不能再改
+        return {'ok': False, 'message': '跳舞分析已經交給 TikLive：「影片在哪」「精華放哪」不能再改'}
     for k in ('src', 'out'):
         if kw.get(k) is not None: c[k] = str(kw[k]).strip().strip('"')
     for k in ('upmb', 'dlmb'):
@@ -77,9 +79,219 @@ def _key(p):
     except Exception: return ''
 
 
+# ---------------------------------------------------------------- V0.9.22 跳舞分析交給 TikLive（使用者 12/26 決定：以後全部由 TikLive 做；細節在試算表「對接」TikLive V1.6.12 那一列）
+# ①手上這支看完就停，這台和幫手都不再接新的，重開也不會自己開始 ②停好 → 出交接單 Data\dance\_交接_TikLive.json ③之後凍結：原檔、結果檔、歷程、dance.src／out 都不再動，不再搬壞檔
+# ④剪好的精華留著 ⑤效能調度不再報 dance、dance_b. 看以前結果的畫面照留；交接以後的 👍 ⭐、順滑版記在 Data\dance_marks.json（結果檔不能再改）.
+TK = True                                                                        # 測試舊流程時才關
+TKM = '💃 跳舞分析已經交給 TikLive 了：這裡不再看新的影片，以前的結果和精華照樣可以看'
+HAND = '_交接_TikLive.json'; TKBUF = 'TikLive 舊帳號暫存'                          # TKBUF：TikLive 自己的暫存資料夾（萬一放在「影片在哪」裡），不算這一批
+HD = S.setdefault('hand', {})
+for _k, _v in (('ok_t', 0.0), ('msg', ''), ('run', False), ('frz', False)): HD.setdefault(_k, _v)
+HD['load'] = time.time(); HD['ok_t'] = 0.0; QUIET = 20.0                         # 都停了以後再等 20 秒才出交接單（幫手交回來的結果可能還在路上）
+
+
+def hand(E): return dict(E.cfg.get('dance_hand') or {})
+
+
+def frozen(E):
+    """交接單出了：原檔、結果檔、歷程都不能再動."""
+    return TK and (bool(HD.get('frz')) or hand(E).get('st') == 'done')
+
+
+_FF = {'t': 0.0, 'v': None}
+
+
+def frozen_file(E, p):
+    """這個檔是不是交給 TikLive 的那批原檔（交接以後；在「影片在哪」裡、不是精華、不在底線開頭的資料夾）. 5 秒才重讀一次設定."""
+    now = time.time()
+    if now - _FF['t'] > 5:
+        c = _cfg(E); _FF['t'] = now
+        _FF['v'] = (os.path.normcase(os.path.abspath(c['src'])).rstrip('\\/') + os.sep, (os.path.normcase(os.path.abspath(c['out'])).rstrip('\\/') + os.sep) if c['out'] else '\0') if frozen(E) and c['src'] else None
+    v = _FF['v']
+    if not v: return False
+    a = os.path.normcase(os.path.abspath(str(p)))
+    if not a.startswith(v[0]) or a.startswith(v[1]) or os.path.splitext(a)[1].lower() not in VID or a.endswith(os.path.normcase('_跳舞精華.mp4')): return False
+    return not any(x.startswith(('_', '.')) or x == os.path.normcase(TKBUF) for x in a[len(v[0]):].split(os.sep)[:-1])
+
+
+def _hand_busy(E):
+    """還有哪些沒停好（空的＝都停了）. 只算「正在看的」：排著還沒看的不等."""
+    now = time.time(); L = []; J = S['job']
+    n = (len([w for w in list((S.get('jw') or {}).values()) if isinstance(w, dict) and w.get('cur')]) if J.get('run') else 0) + len(oldies())
+    if n or J.get('run'): L.append(f'這台還有 {max(1, n)} 支在看')
+    if PXJ: L.append(f'{len(PXJ)} 支在轉 480p')
+    if HS.get('run'): L.append('這台幫主電腦算的還沒交回去')
+    hq = sum(1 for q in list(Q.values()) if q.get('who') not in (RSV, '再試一次', '本機') and now - q.get('t', 0) < LEASE)
+    sc = sum(1 for h in list(HL.values()) for v in list((h.get('scans') or {}).values()) if now - v[1] < 150)
+    if hq or sc: L.append(f'幫手那台還有 {max(hq, sc)} 支沒交回來')
+    if S.get('finn', 0) > 0: L.append('有結果正在存')
+    return L
+
+
+def _hl_count(E):
+    """剪好的精華有幾支、多大（「_待刪除」裡的另外算）."""
+    out = _cfg(E)['out']; n = b = tn = 0
+    if not out or not os.path.isdir(out): return 0, 0, 0
+    td = os.path.normcase(os.path.join(os.path.abspath(out), '_待刪除'))
+    for r, _ds, fs in os.walk(out):
+        tr = (os.path.normcase(os.path.abspath(r)) + os.sep).startswith(td + os.sep)
+        for f in fs:
+            if tr: tn += 1
+            elif f.endswith('_跳舞精華.mp4'):
+                try: b += os.path.getsize(os.path.join(r, f)); n += 1
+                except OSError: pass
+    return n, b, tn
+
+
+def _hand_items(E):
+    """交接單的每一筆：檔名（不含路徑）、大小、結果檔名、秒數、狀態（ok 看完／none 還沒看／part 只看到一部分／err 看不了）. 慢慢讀，不衝硬碟."""
+    C = _Dirs(); jd = Path(jdir(E)); items = []; n = {'ok': 0, 'none': 0, 'part': 0, 'err': 0}
+    for p in list_src(E):
+        s = C.st(p)
+        if not s or (os.sep + TKBUF + os.sep) in p: continue
+        rp = _res_fast(E, p, C, jd); hit = rp is not None and str(rp) in _RC; R = _summary(rp) if rp else None
+        st = 'none' if rp is None else 'err' if R is None or R.get('_err') else 'part' if R.get('_part') else 'ok'
+        try: d = round(float((R or {}).get('dur') or 0), 1)
+        except (TypeError, ValueError): d = 0
+        items.append({'n': os.path.basename(p), 'z': int(s[0]), 'k': rp.stem if rp is not None and re.fullmatch(r'[0-9a-f]{20}', rp.stem) else '', 'dur': d, 'st': st}); n[st] += 1
+        if rp is not None and not hit: time.sleep(0.02)                          # 剛讀了一個大的結果檔：歇一下
+        if S.get('gen') is not GEN: raise RuntimeError('程式要關了')
+    return items, n
+
+
+def _hand_htmp(E):
+    """幫手這台：先傳好、還沒算的暫存影片還給主電腦、清掉（那些只是複本，原檔都在主電腦）."""
+    t = _hcfg(E).get('tmp') or ''; d = Path(t) if t else Path(E.data) / 'dance_h'; n = z = bad = 0
+    try:
+        if not d.is_dir(): return
+        for f in sorted(d.glob('sc_*')):
+            try:
+                if f.name.endswith('.json'):
+                    try:
+                        if bad < 2: _hcall(E, 'fail', {'p': json.loads(f.read_text(encoding='utf-8'))['p'], 'err': '跳舞分析交給 TikLive 了'}, 8)      # 跟主電腦說一聲；連不到就算了
+                    except Exception: bad += 1
+                else: z += f.stat().st_size; n += 1
+                f.unlink(); time.sleep(0.05)
+            except Exception: pass
+        if n: E.log.w(f'🤝 幫手：先傳好還沒算的 {n} 支暫存影片清掉了（{z / 1e9:.1f} GB；只是複本，原檔都在主電腦）')
+    except Exception: E.log.err('🤝 清幫手暫存')
+
+
+def _hand_step(E):
+    """每 5 秒看一次：都停好了就出交接單. 回 True＝這台交接完了（不用再看）."""
+    H = hand(E)
+    if H.get('st') in ('done', 'none'): return True
+    if not H.get('st'):
+        H = {'st': 'stop', 't0': round(time.time())}; E.cfg.set('dance_hand', H)
+        E.log.w('💃 跳舞分析交給 TikLive：手上正在看的看完就停，不再接新的、重開也不會自己開始；停好會出交接單')
+    try:
+        if E.boot_left() > 0: HD['msg'] = '剛開程式，等一下'; return False
+    except Exception: pass
+    B = _hand_busy(E)
+    if B: HD.update(msg='、'.join(B) + '，看完就停', ok_t=0.0); return False
+    HD['ok_t'] = HD.get('ok_t') or time.time()
+    if time.time() - HD['ok_t'] < QUIET or time.time() - HD['load'] < QUIET: HD['msg'] = '都停了，再確認一下就出交接單'; return False
+    _hand_htmp(E); c = _cfg(E)
+    if not c['src']: E.cfg.set('dance_hand', dict(H, st='none', t=round(time.time()))); HD['msg'] = ''; return True      # 這台沒有設「影片在哪」：沒有東西要交
+    if not os.path.isdir(c['src']): HD['msg'] = '影片資料夾不在（硬碟沒接上？）：接上以後才出交接單'; return False
+    with FIN:                                                                    # 沒有結果正在存；從這一刻起結果檔、歷程、原檔都不再動
+        if _hand_busy(E): HD['ok_t'] = 0.0; return False
+        HD['frz'] = True
+    try:
+        HD['msg'] = '正在出交接單（一支一支對）…'; px_save(E, True); items, n = _hand_items(E); jd = Path(jdir(E))
+        if not items and next((1 for f in jd.glob('*.json') if re.fullmatch(r'[0-9a-f]{20}', f.stem)), 0):
+            HD.update(frz=False, ok_t=0.0, msg='影片資料夾裡一支影片都沒有（硬碟沒接好？）：先不出交接單'); return False
+        hn, hb, tn = _hl_count(E); pn = pb = 0
+        try:
+            for f in pxdir(E).glob('*.mkv'): pb += f.stat().st_size; pn += 1
+        except OSError: pass
+        S.pop('badn', None); sm = dict(n, bad=bad_count(E), hl=hn, hl_b=hb, hl_del=tn, px=pn, px_b=pb); t = round(time.time())
+        f = jd / HAND; tmp = jd / (HAND + '.tmp')
+        tmp.write_text(json.dumps({'v': 1, 't': t, 'frozen': True, 'items': items, 'sum': sm}, ensure_ascii=False), encoding='utf-8'); os.replace(tmp, f)
+        E.cfg.set('dance_hand', dict(H, st='done', t=t, sum=sm)); HD['msg'] = ''; _FF['t'] = 0
+        with S['lock']: PX.clear(); [Q.pop(p, None) for p, q in list(Q.items()) if q.get('who') in (RSV, '再試一次')]
+        E.log.w('💃 跳舞分析交給 TikLive：交接單出好了（' + hand_txt(sm) + '）。原檔、結果、歷程從現在起都不再動'); return True
+    except Exception:
+        HD.update(frz=False, ok_t=0.0, msg='交接單沒寫成，等一下再試'); E.log.err('💃 出交接單'); return False
+
+
+def hand_txt(sm):
+    g = lambda k: int(sm.get(k) or 0)
+    return (f"看完 {g('ok'):,} 部、還沒看 {g('none'):,} 部、只看到一部分 {g('part'):,} 部、看不了 {g('err'):,} 部；待查壞檔 {g('bad'):,} 部；"
+            f"精華 {g('hl'):,} 支共 {g('hl_b') / 1e9:.1f} GB" + (f"（另外「_待刪除」裡 {g('hl_del'):,} 個）" if g('hl_del') else ''))
+
+
+def _hand_bg(E):
+    try:
+        while S.get('gen') is GEN and not getattr(E, 'stop_all', False):
+            try:
+                if _hand_step(E): break
+            except Exception: E.log.err('💃 交給 TikLive')
+            for _ in range(5):
+                if S.get('gen') is not GEN: return
+                time.sleep(1)
+    finally:
+        if HD.get('gen') is GEN: HD['run'] = False
+
+
+def hand_start(E):
+    """開程式、更新後、打開跳舞頁都會叫：還沒交接完就在背景顧著（馬上回）."""
+    if not TK or hand(E).get('st') in ('done', 'none') or (HD.get('run') and HD.get('gen') is GEN): return
+    HD.update(run=True, gen=GEN); threading.Thread(target=_hand_bg, args=(E,), name='DanceHand', daemon=True).start()
+
+
+def hand_view(E):
+    """畫面用：{'st': stop 還在停／done 交接好了／none 這台沒有東西要交, 'msg', 'sum', 't', 'txt', 'px': [幾支, 位元組]}；沒有交給 TikLive（測試）回 None."""
+    if not TK: return None
+    hand_start(E); H = hand(E); st = H.get('st') or 'stop'; o = {'st': st, 'msg': HD.get('msg') or '', 't': H.get('t') or 0, 'sum': H.get('sum') or None, 'txt': hand_txt(H['sum']) if H.get('sum') else ''}
+    if st == 'done':
+        c = HD.get('pxc')
+        if not c or time.time() - c[0] > 30:
+            n = b = 0
+            try:
+                for f in (Path(E.data) / 'dance' / 'proxy').glob('*.mkv'): b += f.stat().st_size; n += 1
+            except OSError: pass
+            c = HD['pxc'] = (time.time(), n, b)
+        o['px'] = [c[1], c[2]]; o['pxrun'] = bool(HD.get('pxdel'))
+    return o
+
+
+def px_clear(E):
+    """交接以後，以前先轉好等幫手拿的 480p 暫存已經用不到：使用者按了才清（一個一個刪、中間歇一下）. 原檔、結果、精華都不碰."""
+    if not frozen(E): return {'ok': False, 'message': '交接單出好以後才能清'}
+    if HD.get('pxdel'): return {'ok': False, 'message': '已經在清了'}
+    HD['pxdel'] = True
+
+    def go():
+        n = z = 0
+        try:
+            for f in list((Path(E.data) / 'dance' / 'proxy').glob('*')):
+                try:
+                    if f.is_file(): z += f.stat().st_size; f.unlink(); n += 1
+                except OSError: pass
+                if n % 20 == 0: time.sleep(0.1)
+            E.log.w(f'🧹 跳舞：以前轉給幫手用的 480p 暫存清掉了（{n:,} 個、{z / 1e9:.1f} GB）')
+        finally: HD['pxdel'] = False; HD['pxc'] = None; S.pop('pxgb', None)
+    threading.Thread(target=go, name='DancePxClear', daemon=True).start()
+    return {'ok': True, 'message': '🧹 開始清 480p 暫存（慢慢刪；原檔、結果、精華都不會動）'}
+
+
+# 交接以後 👍 ⭐、順滑版、回報記在這裡（結果檔不能再改）：{結果檔名: {'_like': …}}
+def _ov(E):
+    if HD.get('ov') is None:
+        try: HD['ov'] = json.loads((Path(E.data) / 'dance_marks.json').read_text(encoding='utf-8'))
+        except Exception: HD['ov'] = {}
+    return HD['ov']
+
+
+def _ov_save(E):
+    f = Path(E.data) / 'dance_marks.json'; t = f.with_suffix('.tmp'); t.write_text(json.dumps(HD.get('ov') or {}, ensure_ascii=False), encoding='utf-8'); os.replace(t, f)
+
+
 # ---------------------------------------------------------------- 裝 AI（跟 TikLive 同一個元件）
 def install(E, auto=False):
     I = S['inst']
+    if TK and auto: return {'ok': False, 'message': TKM}                          # V0.9.22 不再自己裝 AI 元件（已經裝的留著）
     if I['run']: return {'ok': False, 'message': '已經在下載了'}
     I.update(run=True, msg='找最新版…', pct=0)
     threading.Thread(target=_install_bg, args=(E,), daemon=True).start()
@@ -376,6 +588,7 @@ def _out_path(E, p):
 
 
 def start(E):
+    if TK: return {'ok': False, 'message': TKM}                                   # V0.9.22
     c = _cfg(E); J = S['job']
     if not exe(E): return install(E, True)
     if not ensure_ff(E): return {'ok': False, 'message': f"這台沒有 FFmpeg（自動下載沒成功）：{S['inst'].get('msg', '')}"[:220]}
@@ -1013,6 +1226,7 @@ def _by_size(L):
 
 def claim(E, who):
     """拿下一支還沒看、也沒人在看的."""
+    if TK: return None                                                           # V0.9.22 交給 TikLive：這台和幫手都不再接新的
     now = time.time()
     L = _interleave(list_src(E))
     if _cfg(E).get('short1', True): L = _by_size(L)                             # V0.8.42 使用者要的：短的（檔案小的）先做，剩下的支數掉得快
@@ -1095,6 +1309,7 @@ def hsy_add(E, who, X):
         if last and time.time() - last['t'] < 60: return
         o = {'t': round(time.time()), 'w': who, **{k: X.get(k) for k in ('cpu', 'ram', 'gpu', 'gt', 'ct', 'enc', 'dec', 'vram') if X.get(k) is not None}}
         HSY.append(o); del HSY[:-20000]
+        if frozen(E): return                                                     # V0.9.22 交接以後歷程不再寫
         with open(jdir2(E) / '幫手狀態.jsonl', 'a', encoding='utf-8') as f: f.write(json.dumps(o, ensure_ascii=False) + '\n')
     except Exception: pass
 
@@ -1260,7 +1475,14 @@ def journey_view(E, n=60):
 
 def finish(E, p, R, J=None):
     """看完（本機或幫手傳回來的）→ 找段落 → 剪 → 存結果. 一次剪一支（不要好幾個 ffmpeg 一起搶硬碟）."""
+    S['finn'] = S.get('finn', 0) + 1
+    try: return _finish(E, p, R, J)
+    finally: S['finn'] = max(0, S.get('finn', 0) - 1)
+
+
+def _finish(E, p, R, J=None):
     with FIN:
+        if frozen(E): release(p); return                                         # V0.9.22 交接單出了：結果檔不再寫（這一份不收）
         c = _cfg(E); rp = _res_path(E, p)
         if not rp: return
         R['_src'] = p; R.setdefault('_t', time.time())
@@ -1310,7 +1532,7 @@ def move_bad(E, p, why=''):
     """V0.7.85 壞到救不回來的原檔 → 搬到來源資料夾裡的「_待查壞檔」（同顆硬碟、只是換位置），旁邊記一行為什麼；之後一次處理."""
     try:
         src = _cfg(E).get('src') or ''
-        if not src or not os.path.isfile(p): return
+        if not src or not os.path.isfile(p) or frozen(E): return                 # V0.9.22 交接以後原檔不再搬
         d = Path(src) / BADDIR; d.mkdir(exist_ok=True)
         rel = os.path.relpath(os.path.dirname(p), src)
         if rel not in ('.', '') and not rel.startswith('..'): d = d / rel; d.mkdir(parents=True, exist_ok=True)
@@ -1574,12 +1796,13 @@ def helper_api(E, req_json, who, a):
                 mark_add(E, f"{lab(who)}：V{sig[0]}・同時算 {sig[1]} 支・{'🌐 區網直接傳原檔（3060 不轉 480p）' if sig[2] else '🔵 外網，3060 先轉 480p'}")
             if sig: h['sig'] = sig
         except Exception: pass
-        for p_ in req_json.get('hold') or []:                                   # V0.8.33 幫手手上排著的也算「還在做」：續約（以前排太久 15 分鐘就被收回 → 算完交不出去、白做）
+        for p_ in ([] if TK else req_json.get('hold') or []):                   # V0.9.22 交給 TikLive：排著還沒算的不再續約   # V0.8.33 幫手手上排著的也算「還在做」：續約（以前排太久 15 分鐘就被收回 → 算完交不出去、白做）
             q_ = Q.get(p_)
             if q_ and q_['who'] == who: q_['t'] = now
             elif not q_ and isinstance(p_, str) and os.path.exists(p_) and not _has_res(E, p_): Q[p_] = {'who': who, 't': now}   # V0.8.82 主電腦重開過（排隊紀錄不見了）：幫手手上已經有的照樣算它的，不要再發給別人、不要重傳
-        return {'ok': True, 'spd': spd_view(), 'px': px_brief(), 'left': left_brief(E), 'amax': int(_cfg(E).get('amax') or 60), 'setpar': (_cfg(E).get('hpars') or {}).get(who), 'bulk': _cfg(E)['bulk']}         # V0.8.05 還剩幾支（幫手推算要幾天）；順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
+        return {'ok': True, 'hand': bool(TK), 'spd': spd_view(), 'px': px_brief(), 'left': None if TK else left_brief(E), 'amax': int(_cfg(E).get('amax') or 60), 'setpar': (_cfg(E).get('hpars') or {}).get(who), 'bulk': _cfg(E)['bulk']}         # V0.8.05 還剩幾支（幫手推算要幾天）；順便告訴幫手：主電腦自己的速度（幫手畫面對照用）
     if a == 'take':
+        if TK: return {'ok': True, 'none': True, 'message': '跳舞分析已經交給 TikLive，沒有要算的了'}      # V0.9.22 不再發新的
         if not _cfg(E).get('helpers', True): return {'ok': True, 'none': True}
         if int(_cfg(E).get('pxcap') or 0) > 0:                                  # V0.7.73 先在主電腦轉成 480p 再給幫手（傳得快）；還沒轉好就等一下
             _px_start(E); p = _px_take(who)
@@ -1597,6 +1820,10 @@ def helper_api(E, req_json, who, a):
         if not h.get('cur'): h['cur'] = os.path.basename(p); h['pct'] = 0     # 只是先給（之後幫手回報「正在算」才算數）
         return {'ok': True, 'id': hashlib.sha1(p.encode('utf-8', 'replace')).hexdigest()[:16], 'p': p, 'n': os.path.basename(p), 'z': z}
     p = req_json.get('p') or ''
+    if TK and a in ('done', 'prog', 'fail') and (frozen(E) or (a == 'prog' and not req_json.get('scan'))):      # V0.9.22 交接單出了：晚到的結果不收；還在排、沒開始算的：收回，不用算了
+        (h.get('scans') or {}).pop(os.path.basename(p), None); h['cur'] = '' if h.get('cur') == os.path.basename(p) else h.get('cur', '')
+        if (Q.get(p) or {}).get('who') == who: release(p)
+        return {'ok': False, 'message': '跳舞分析已經交給 TikLive，這支不用算了'}
     q = Q.get(p)
     if a == 'done' and p and (not q or q['who'] != who):                        # V0.8.33 超時被收回了也收下結果（已經算完了，不要白做）
         if q and q['who'] != RSV: E.log.w(f'💃 {lab(who)} 交回的 {os.path.basename(p)} 已經被收回給 {lab(q["who"])}，先收這份')
@@ -1701,7 +1928,7 @@ def shutdown():
 
 
 def _px_start(E):
-    if PXS['run']: return
+    if PXS['run'] or TK: return                                                  # V0.9.22 沒有幫手要拿了：不再轉 480p
     PXS['run'] = True; threading.Thread(target=_px_bg, args=(E,), daemon=True).start()
 
 
@@ -1781,6 +2008,7 @@ def sq_min():
 def bad_back(E):
     """V0.9.05 「_待查壞檔」裡的搬回原位、再看一次（以前 FFmpeg 被壓速度時，慢的會被當成壞檔）。真的壞的看完還是會搬回去."""
     src = _cfg(E).get('src') or ''; L = Path(src) / BADDIR / '_待查清單.txt'
+    if TK: return {'ok': False, 'message': '跳舞分析已經交給 TikLive：這裡不再搬、不再重看（「_待查壞檔」裡的原樣留著）'}
     if not src or not L.exists(): return {'ok': False, 'message': '沒有待查的檔案'}
     n = miss = 0
     for ln in dict.fromkeys(L.read_text(encoding='utf-8', errors='replace').splitlines()):
@@ -1920,7 +2148,7 @@ if HS['run']: HS['stop'] = True; HS['stop_t'] = time.time()                   # 
 if HS['run']: HS['upd'] = True                                                #   V0.9.12 正在算的那幾支讓舊的做完、交回去（以前每次更新都砍掉重做）
 if S['job'].get('run') and not S['job'].get('stop'):                          # V0.9.12 本機也一樣：舊的那幾條做完手上這支就結束；新的一份馬上可以開工，位子扣掉舊的還在用的
     S['oldw'] = {**{(id(S['jw']), k): w for k, w in (S.get('jw') or {}).items() if isinstance(w, dict) and w.get('cur')}, **{k: w for k, w in (S.get('oldw') or {}).items() if w.get('cur')}}
-    S['job'] = dict(S['job'], run=False, stop=False, cur='', pct=0, paused=False, n=0, ws=[], msg='更新好了，接著看', stop_t=0)
+    S['job'] = dict(S['job'], run=False, stop=False, cur='', pct=0, paused=False, n=0, ws=[], msg='' if TK else '更新好了，接著看', stop_t=0)
 
 
 def oldies():
@@ -2003,6 +2231,7 @@ def _probe(E, mb=24):
 
 
 def helper_start(E):
+    if TK: return                                                               # V0.9.22 交給 TikLive：不再當幫手
     if HS['run'] or time.time() - HS.get('stop_t', 0) < 45: return            # 剛叫舊線程停：等它睡醒自己結束再開
     HS.update(run=True, stop=False, upd=False, msg='連主電腦…')
     threading.Thread(target=_helper_bg, args=(E,), daemon=True).start()
@@ -2337,7 +2566,7 @@ def _helper_bg(E):
 def lite_state(E):
     """幫手小視窗用：不給檔名，只給大小和進度."""
     h = _hcfg(E); dl = HS.get('dl') or {}; sc = HS.get('sc') or {}
-    return {'on': h['on'], 'run': HS['run'], 'msg': HS['msg'], 'done': HS['done'], 'wait': HS.get('wait', 0), 'paused': HS.get('paused', False),
+    return {'hand': hand_view(E), 'on': h['on'], 'run': HS['run'], 'msg': HS['msg'], 'done': HS['done'], 'wait': HS.get('wait', 0), 'paused': HS.get('paused', False),
             'dl': {'on': bool(dl.get('on')), 'z': dl.get('z', 0), 'got': dl.get('got', 0)}, 'sc': {'on': bool(sc.get('on')), 'z': sc.get('z', 0), 'pct': sc.get('pct', 0), 'n': sc.get('n', 1 if sc.get('on') else 0)},
             'tmp': str(htmp(E)), 'cap': _cfg(E).get('cap'), 'par': h.get('par', 2), 'tune': (ATH.get('msg') or f'🧠 智能：現在 {hpar(E)} 支') if h.get('par') == 0 else '', 'sweet': h.get('sweet'), 'spd': spd_view(), 'mspd': HS.get('mspd'), 'mpx': HS.get('mpx'), 'ai': bool(exe(E)), 'inst': {k: S['inst'].get(k) for k in ('run', 'msg', 'pct')},
             'sys': sys_now(E), 'tl': TL[-8:], 'diag': diag(E) if h['on'] else None, 'slots': slot_view(E), 'mleft': HS.get('mleft'), 'eta_d': eta_days(E, (HS.get('mleft') or {}).get('n')), 'net': HS.get('net'), 'netf': NET_FAST}
@@ -2578,9 +2807,10 @@ def _res_save(E, R, src):
 
 def results(E):
     """每支影片：看了沒、幾段跳舞、多長、精華檔在哪."""
-    out = []; C = _Dirs(); jd = Path(jdir(E))
+    out = []; C = _Dirs(); jd = Path(jdir(E)); O = _ov(E) if TK else {}
     for p in _list_cached(E):
         rp = _res_fast(E, p, C, jd); R = _summary(rp) if rp else None
+        if R is not None and O and rp.stem in O: R = dict(R, **O[rp.stem])
         sg = (R or {}).get('_segs') or []
         z = (C.st(p) or (0,))[0]; o = (R or {}).get('_out') or ''; os_ = C.st(o) if o else None
         w_, dy = who_of(os.path.basename(p))
@@ -2626,7 +2856,7 @@ def state(E):
         if r.get('out') and os.path.basename(r['out']) in SN: r['sn'] = 1
     sml = sum(1 for r in R if r.get('out') and not r.get('sm'))
     if sml and c.get('smooth') and not SMQ.get('run'): smooth_kick(E)
-    return {'ok': True, 'cfg': c, 'spd': spd_view(), 'lv': LV, 'opn': _opened(E), 'sm': {'left': sml, 'on': bool(c.get('smooth')), 'run': SMQ.get('run'), 'msg': SMQ.get('msg'), 'done': SMQ.get('done')}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
+    return {'ok': True, 'hand': hand_view(E), 'cfg': c, 'spd': spd_view(), 'lv': LV, 'opn': _opened(E), 'sm': {'left': sml, 'on': bool(c.get('smooth')), 'run': SMQ.get('run'), 'msg': SMQ.get('msg'), 'done': SMQ.get('done')}, 'key': key(E), 'helpers': helpers_view(), 'hcfg': {k: v for k, v in _hcfg(E).items() if k != 'key'} | {'key_set': bool(_hcfg(E)['key'])},
             'hs': {k: HS.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'paused')}, 'lite': lite_state(E), 'installed': bool(exe(E)), 'fast': fast_state(E), 'inst': {k: I.get(k) for k in ('run', 'msg', 'pct')}, 'job': {k: J.get(k) for k in ('run', 'msg', 'cur', 'pct', 'done', 'total', 'paused', 'ws')},
             'px': {'run': PXS.get('run'), 'jobs': [{'n': x['n'], 'pct': x.get('pct', 0), 'sec': round(time.time() - x.get('t', time.time())), 'z': x.get('z', 0)} for x in list(PXJ.values())], 'ready': sum(1 for p in PX if (Q.get(p) or {}).get('who') == RSV), 'done': PXS.get('done', 0), 'aicap': ai_cap(E), 'busy': helpers_busy()},
             'active': active_view(), 'me': lab(''), 'at': {'n': AT.get('n'), 'msg': AT.get('msg')} if c.get('lpar') == 0 else None, 'sweet': E.cfg.get('dance_sweet'), 'ph': per_hour(), 'phz': per_hour_gb(), 'sys': sys_now(E), 'tly': tl_share() if not (_sched() and _sched().resp()) else None, 'aicap': ai_cap(E), 'sb': sb_view(E),
@@ -2637,6 +2867,7 @@ def kick(E):
     try: sys_now(E); sb_start(E); av_prewarm(E, 30)                              # V0.7.98 順便先做 30 張頭像；V0.7.88 背景一直記效能紀錄；V0.7.93 跟 TikLive 共用上限
     except Exception: pass
     """程式開著每幾分鐘叫一次：設定好了、AI 裝好了、有還沒看的 → 自己開始（使用者要的：全自動）."""
+    if TK: hand_start(E); return                                                 # V0.9.22 交給 TikLive：不再自己開始、不當幫手；只顧著把交接單出好
     c = _cfg(E)
     try:
         if E.boot_left() > 0: return                                            # V0.8.25 剛開程式：先等 2 分鐘（或按「現在開始」）
@@ -2651,7 +2882,13 @@ def _edit_res(E, p, fn):
     rp = _res_path(E, p)
     if not rp or not rp.exists(): return None
     with FIN:
-        R = json.loads(rp.read_text(encoding='utf-8')); fn(R); rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
+        R = json.loads(rp.read_text(encoding='utf-8'))
+        if frozen(E):                                                            # V0.9.22 交接以後結果檔不能再改：改的那幾欄另外記（看的時候合起來）
+            O = _ov(E); R.update(O.get(rp.stem) or {}); b = {k: json.dumps(v, sort_keys=True, ensure_ascii=False) for k, v in R.items() if k[:1] == '_'}; fn(R)
+            d = {k: v for k, v in R.items() if k[:1] == '_' and b.get(k) != json.dumps(v, sort_keys=True, ensure_ascii=False)}
+            if d: O[rp.stem] = dict(O.get(rp.stem) or {}, **d); _ov_save(E)
+            return R
+        fn(R); rp.write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
     return R
 
 
@@ -2780,6 +3017,7 @@ def trash(E, p, what='hl'):
     """V0.7.59 🗑：不直接刪，搬到「精華放哪」裡的 _待刪除（自己確認後再刪）. what＝hl 精華／orig 原片／both."""
     c = _cfg(E); p = file_ok(E, p)
     if not p or not c['out']: return {'ok': False, 'message': '找不到這支'}
+    if what in ('orig', 'both') and frozen(E): return {'ok': False, 'message': '原片已經交給 TikLive 管：這裡不能搬（精華可以丟）'}      # V0.9.22
     rp = _res_path(E, p); R = json.loads(rp.read_text(encoding='utf-8')) if rp and rp.exists() else {}
     td = os.path.join(c['out'], '_待刪除'); os.makedirs(td, exist_ok=True); moved = []
     def mv(f):
