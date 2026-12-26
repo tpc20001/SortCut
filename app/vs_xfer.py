@@ -12,6 +12,7 @@
 - 「每顆硬碟」累計：待傳（還要從這顆讀走的）、待收（還要寫進這顆的）、忙碌 %、讀寫速度、已用 %、剩多少。
 """
 import os, sys, threading, time, collections, queue, shutil
+import vs_gentle
 
 CH = 4 * 1024 * 1024
 SMALL = 8 * 1024 * 1024
@@ -19,6 +20,9 @@ SYNC_EVERY = 32 * 1024 * 1024
 SAMPLE = 65536
 SKIP_DIRS = {'$recycle.bin', 'system volume information'}
 LIVE = ('resumed', 'run', 'pause', 'msg', 'done_b', 'done_n', 'skip', 'total_b', 'total_n', 'scan', 'cur', 'cur_sz', 'cur_b', 'lat', 'lim', 'note', 't0', 't1')
+
+
+AFT = 600                                                                        # 重開後先等 10 分鐘（剛開機硬碟最忙）
 
 
 def _G(E):
@@ -33,10 +37,12 @@ def _G(E):
     G = E.__dict__['_xferG'] = {'lock': threading.RLock(), 'live': {}, 'boss': None, 'est': {}, 'dr': {}, 'E': E}
     Q = list(E.cfg.get('xferq') or []); ch = False
     for j in Q:                                                                  # 真的重開：做到一半的變暫停
-        if j.get('state') in ('run', 'wait'): j['state'] = 'pause'; j['msg'] = 'SortCut 重開過，按 ▶ 繼續'; ch = True
+        if j.get('state') == 'run' and j.pop('up', None): j['state'] = 'pause'; j['msg'] = '暫停'; ch = True      # 關掉之前就是你按的暫停：照樣停著
+        elif j.get('state') in ('run', 'wait'): j['state'] = 'wait'; j['aft'] = time.time() + AFT; j['msg'] = f'SortCut 剛重開：{AFT // 60} 分鐘後自己接著傳（按 ▶ 馬上接）'; ch = True      # V0.9.20 關機、睡醒、重開都自己接回去
     if ch: E.cfg.set('xferq', Q)
     for j in Q:
         if j.get('state') != 'done': _estimate(E, j)
+    if any(j.get('aft') and j['state'] == 'wait' for j in Q): threading.Timer(2, lambda: _kick(E)).start()
     if any(w.get('on') for w in (E.cfg.get('xfer_watch') or [])): threading.Timer(5, lambda: _watch_kick(E)).start()   # V0.7.11 重開後接著監看
     return G
 
@@ -83,6 +89,12 @@ def _breath(L, n, dt):
     if z < 0.02: L['_owe'] = z; return                                           # 小檔：欠著，湊到 20 毫秒再一起歇（Windows 睡不了那麼短）
     e = time.time() + min(z, 5.0)
     while not L['stop'] and time.time() < e: time.sleep(min(0.2, max(0.001, e - time.time())))
+
+
+def _rest(L, z):
+    z += L.pop('_ow2', 0)
+    if z < 0.02: L['_ow2'] = z
+    else: time.sleep(min(z, 3.0))
 
 
 def _CE(E):
@@ -508,10 +520,11 @@ def ctl(E, jid, a):
             for j in Q:
                 L_ = G['live'].get(j['id'])
                 if a == 'pause_all':
-                    if L_ and L_.get('run') and not L_.get('pause'): L_['pause'] = True; n += 1
-                    elif j['state'] == 'wait': j['state'] = 'pause'; j['msg'] = '暫停'; n += 1
+                    if L_ and L_.get('run') and not L_.get('pause'): L_['pause'] = True; j['up'] = 1; n += 1
+                    elif j['state'] == 'wait': j['state'] = 'pause'; j['msg'] = '暫停'; j.pop('aft', None); n += 1
                 else:
-                    if L_ and L_.get('run') and L_.get('pause'): L_['pause'] = False; n += 1
+                    if L_ and L_.get('run') and L_.get('pause'): L_['pause'] = False; j.pop('up', None); n += 1
+                    elif j['state'] == 'wait' and j.pop('aft', None): j['msg'] = '排隊中'; n += 1
                     elif j['state'] == 'pause': j['state'] = 'wait'; j['msg'] = '排隊中'; n += 1
             _saveQ(E, Q)
             if a == 'resume_all': _kick(E)
@@ -524,11 +537,12 @@ def ctl(E, jid, a):
         if J is None: return {'ok': False, 'message': '找不到這一筆'}
         run = bool(L and L.get('run'))
         if a == 'pause':
-            if run: L['pause'] = True
-            elif J['state'] == 'wait': J['state'] = 'pause'; J['msg'] = '暫停'
+            if run: L['pause'] = True; J['up'] = 1
+            elif J['state'] == 'wait': J['state'] = 'pause'; J['msg'] = '暫停'; J.pop('aft', None)
             msg = '暫停'
         elif a == 'resume':
-            if run: L['pause'] = False
+            if run: L['pause'] = False; J.pop('up', None)
+            elif J.pop('aft', None) and J['state'] == 'wait': J['msg'] = '排隊中'
             elif J['state'] in ('pause', 'stop', 'fail'): J['state'] = 'wait'; J['msg'] = '排隊中'
             msg = '繼續'
         elif a == 'stop':
@@ -574,18 +588,31 @@ def _kick(E):
             G['boss'] = threading.Thread(target=_boss, args=(E,), name='VsXferBoss', daemon=True); G['boss'].start()
 
 
+def _nodrv(j, ask=True):
+    """這一筆用到、現在沒接上的磁碟機代號（只有 Windows 路徑才看）."""
+    L = sorted({os.path.splitdrive(str(p))[0] for p in list(j.get('src') or [])[:50] + [j.get('dst') or '']} - {''})
+    return [d for d in L if not ask or not os.path.exists(d + '\\')]
+
+
 def _boss(E):
     """排程：照順序看，用到的硬碟都沒被前面的佔著就開始（同一顆硬碟一次一筆，不同硬碟同時）."""
     G = _G(E); idle = 0
     while idle < 30:
         try:
             _others(E)                                                           # 問硬碟的先做完再鎖：畫面按暫停時不用等
+            nod = {d for j in _Q(E) if j.get('aft') and j['aft'] <= time.time() for d in _nodrv(j)}      # 重開後自己接的：硬碟還沒接上就再等
             with G['lock']:
                 Q = _Q(E); busy = set(); started = _reconcile(E, Q)
                 for j in Q:
                     if j['state'] == 'run': busy |= set(j.get('disks') or [])
                 for j in Q:
                     if j['state'] != 'wait': continue
+                    if j.get('aft'):
+                        if j['aft'] > time.time(): continue
+                        x_ = [d for d in _nodrv(j, ask=False) if d in nod]
+                        if x_:
+                            m_ = f"等硬碟 {'、'.join(x_)} 接上"; started = started or j.get('msg') != m_; j['msg'] = m_; continue
+                        j.pop('aft')
                     if j['id'] <= G.get('legacy_max', 0): busy |= set(j.get('disks') or []); continue   # 舊版排程管的
                     if busy & set(j.get('disks') or []): busy |= set(j.get('disks') or []); continue   # 前面排的先用：後面的不能插隊用同一顆
                     okS, whyS = _in_sched(E)
@@ -720,12 +747,23 @@ def set_sched(E, k):
     k = k if k in SCHED else ''; _CE(E).cfg.set('xfer_sched', k); _kick(E); return {'ok': True, 'message': f'🕑 穩定搬檔：{SCHED[k]}'}
 
 
+def _busy(J):
+    """別的程式把電腦用滿了嗎（扣掉 SortCut 自己用的 CPU）；硬碟自己在搬也會忙，不算——那個看寫進去要多久（_Pace）."""
+    try: c = vs_gentle.load(J.get('disks') or (), own=False)[0]
+    except Exception: c = None
+    return f'電腦很忙（別的程式 CPU {c:.0f}%）' if c is not None and c >= 85 else ''
+
+
 def _yield(E, J, L, pace):
     """每 3 秒看一次：別的搬檔用同一顆 → 等它；預覽圖／轉檔在讀 → 最多 40 MB/s."""
     c = _cap(L) * 1e6                                                            # V0.9.17 傳到一半也能改速度
     if c != pace.cap: pace.cap = c; pace.lim = c if c and (not pace.lim or pace.lim > c) else pace.lim if c else 0; pace.t0 = time.time(); pace.b = 0
     if time.time() - L.get('_ck', 0) < 3: return True
     L['_ck'] = time.time()
+    t0 = time.time(); w = _busy(J)
+    while w and not L['stop'] and time.time() - t0 < 60: L['note'] = f'⏳ {w}，先停一下'; L['hist'].clear(); time.sleep(2.5); w = _busy(J)      # V0.9.20 🐢 忙就停（最多一分鐘，之後慢慢做）
+    if L.get('note', '').startswith('⏳'): L['note'] = ''
+    L['_bz'] = bool(w)
     ok, why = _in_sched(E)
     while not ok and not L['stop']:                                              # 時段外：手上這個檔做完就停，時段到了自動接著
         L['note'] = why; L['hist'].clear(); time.sleep(10); ok, why = _in_sched(E)
@@ -735,7 +773,7 @@ def _yield(E, J, L, pace):
         L['note'] = f"等 {'、'.join(sorted(set(hv)))} 做完（同一顆硬碟一次一個搬）"; time.sleep(5); _OT['t'] = 0; hv, lt = _clash(E, J.get('disks'))
         L['hist'].clear()
     if L.get('note', '').startswith('等 '): L['note'] = ''
-    pace.ext = 40e6 if lt else 0
+    pace.ext = 10e6 if L['_bz'] or vs_gentle._disp()[1] else 40e6 if lt else 0       # 還是很忙、或在 1060（要錄影）：最多 10 MB/s
     if lt: L['note'] = f"{'、'.join(sorted(set(lt))[:2])} 也在用這顆 → 最多 40 MB/s"
     elif L.get('note', '').endswith('最多 40 MB/s'): L['note'] = ''
     return not L['stop']
@@ -910,7 +948,7 @@ def _copy(src, dst, sz, L, pace):
     part = dst + '.sortcut_part'
     if sz <= SMALL:                                                              # 小檔：一次讀寫完；累積到 32 MB 才 fsync 一次
         with open(src, 'rb') as fi, open(part, 'wb') as fo:
-            buf = fi.read(); fo.write(buf); n = len(buf); L['done_b'] += n; L['cur_b'] = n; pace.wrote(n)
+            t_ = time.time(); buf = fi.read(); fo.write(buf); _cap(L) or _rest(L, (time.time() - t_) * 0.25); n = len(buf); L['done_b'] += n; L['cur_b'] = n; pace.wrote(n)
             if pace.due(): pace.sync(fo)
     else:
         pos = _resume_at(src, part, sz) if os.path.exists(part) else 0
@@ -928,7 +966,8 @@ def _copy(src, dst, sz, L, pace):
                 t_ = time.time(); buf = fi.read(CH)
                 if not buf: break
                 if time.time() - t_ > 2: L['note'] = f'來源讀很慢（{time.time() - t_:.1f} 秒）'
-                fo.write(buf); n = len(buf); L['done_b'] += n; L['cur_b'] = L.get('cur_b', 0) + n; pace.wrote(n)
+                fo.write(buf); n = len(buf); L['done_b'] += n; L['cur_b'] = L.get('cur_b', 0) + n; dt_ = time.time() - t_; pace.wrote(n)
+                if not _cap(L): _rest(L, dt_ * 0.25)                              # V0.9.20 🐢 沒設上限也不衝到 100%
                 L['hist'].append((time.time(), L['done_b'])); _spd(L)
                 if pace.due(): ck()
             pace.sync(fo)
@@ -1130,8 +1169,10 @@ def _run(E, J, L):
         if VF and not stopped:                                                   # V0.7.05 ✔ 複製完再抽查一次（頭中尾各 64 KB）
             bad = 0; t_ = time.time()
             for i, (a, b, z) in enumerate(VF):
+                tv_ = time.time()
                 if not (os.path.isfile(b) and os.path.getsize(b) == z and (z <= SAMPLE * 3 and open(a, 'rb').read() == open(b, 'rb').read() or z > SAMPLE * 3 and _same(a, b, z))):
                     bad += 1; L['fail'].append([a, '抽查：目標的內容跟來源不一樣', b]); RC.w('抽查不一樣', a, b, z)
+                _breath(L, min(z, SAMPLE * 3), time.time() - tv_)
                 if time.time() - t_ > 0.5: t_ = time.time(); L['msg'] = f'✔ 抽查中 {i + 1:,}／{len(VF):,}'; L['note'] = ''
             vmsg = f"；✔ 抽查 {len(VF):,} 個" + (f"、⚠ {bad} 個不一樣" if bad else '都一樣')
         el = time.time() - L['t0']
@@ -1235,9 +1276,9 @@ def view(E):
             ahead = set()
             for k in Q:
                 if k['id'] == j['id']: break
-                if k['state'] in ('run', 'wait'): ahead |= set(k.get('disks') or [])
-            hit = ahead & set(j.get('disks') or [])
-            v['msg'] = f"等 {','.join(sorted(hit))} 那顆硬碟（前面那筆做完就開始）" if hit else (j.get('msg') if str(j.get('msg') or '').startswith(('等 ', '🕑')) else '排隊中')
+                if k['state'] in ('run', 'wait') and not k.get('aft'): ahead |= set(k.get('disks') or [])
+            hit = ahead & set(j.get('disks') or []) if not j.get('aft') else ()
+            v['msg'] = f"等 {','.join(sorted(hit))} 那顆硬碟（前面那筆做完就開始）" if hit else (j.get('msg') if str(j.get('msg') or '').startswith(('等 ', '🕑', 'SortCut 剛')) else '排隊中')
         out['jobs'].append(v)
         sd = j.get('sd') or sorted({_disk(s) for s in j['src'][:50]}); dd = j.get('dd') or _disk(j['dst'])
         for s in j['src'][:5]: path.setdefault(_disk(s), s)

@@ -56,6 +56,22 @@ def t_clear():
     X._disk = od
 
 
+def t_tame():
+    """V0.9.20 🐢 外面的程式（FFmpeg 直接複製）衝硬碟：真的壓得住、內容不會壞；重開後沒傳完的自己接."""
+    import subprocess, vs_gentle as VG
+    T = tempfile.mkdtemp(); f = os.path.join(T, 'x.bin'); c = "import sys,time\nb=b'x'*(1<<20)\nf=open(sys.argv[1],'wb',buffering=0)\nfor i in range(200):\n    f.write(b); time.sleep(0.001)\n"
+    p = os.path.join(T, 'w.py'); open(p, 'w').write(c); exe = getattr(sys, '_base_executable', None) or sys.executable
+    t = time.time(); r = VG.run([exe, p, f], 120, (f,)); d = time.time() - t; print(f'  🐢 外面的程式寫 210 MB：{d:.1f} 秒（{210 / d:.0f} MB/s，上限 60）', r.returncode, r.stderr[-200:])
+    assert r.returncode == 0 and os.path.getsize(f) == 200 << 20 and d > 2.0
+    b = os.path.join(T, 'y.bin'); VG.copy2(f, b); assert open(f, 'rb').read() == open(b, 'rb').read()
+    data = os.path.join(T, 'd'); os.makedirs(data); S = os.path.join(T, 's'); os.makedirs(S); open(os.path.join(S, 'k.txt'), 'w').write('k'); J = dict(id=1, src=[S], dst=os.path.join(T, 'o'), mode='move', cap=0, disks=['Q'], sd=['Q'], dd='Q', t=0, msg='')
+    aft, X.AFT = X.AFT, 2
+    e = eng(data, cfg={'xferq': [dict(J, state='run'), dict(J, id=2, state='run', up=1), dict(J, id=3, state='pause')]}); X._G(e); v = X.view(e)['jobs']; assert [x['state'] for x in v] == ['wait', 'pause', 'pause'] and '自己接著傳' in v[0]['msg'], v
+    t = time.time()
+    while X.view(e)['jobs'][0]['state'] != 'done' and time.time() - t < 20: time.sleep(.2)
+    v = X.view(e)['jobs']; assert [x['state'] for x in v] == ['done', 'pause', 'pause'] and time.time() - t > 1 and os.path.exists(os.path.join(T, 'o', 's', 'k.txt')), v; X.AFT = aft; print('  🔁 重開後自己接著傳；自己按的暫停照樣停著'); shutil.rmtree(T, ignore_errors=True)
+
+
 def t_adopt(old=None):
     """V0.9.17 熱更新時正在傳的不停、不重來，只換成新的限速；硬碟很慢時畫面拿狀態不用等."""
     import importlib.util
@@ -81,7 +97,7 @@ def t_adopt(old=None):
 
 
 def main():
-    t_clear(); t_adopt()
+    t_clear(); t_adopt(); t_tame()
     T = tempfile.mkdtemp(); data = os.path.join(T, 'data'); os.makedirs(data)
     src = os.path.join(T, 'src', 'A'); os.makedirs(os.path.join(src, 's'))
     for i in range(500): open(os.path.join(src, 's', f'p{i}.jpg'), 'wb').write(os.urandom(2000 + i))

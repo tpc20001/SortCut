@@ -11,6 +11,7 @@ from pathlib import Path
 from collections import OrderedDict, deque
 
 import vs_disk
+import vs_gentle as VG
 
 APP_NAME = 'SortCut'
 VIDEO_EXT = {'.mp4', '.m4v', '.mov', '.mkv', '.avi', '.flv', '.f4v', '.ts', '.m2ts', '.mts', '.tp', '.trp', '.rm', '.rmvb', '.wmv', '.asf',
@@ -478,6 +479,20 @@ def _disp(kind=None):
     except Exception: return False if kind is None else ''
 
 
+def _disp_free(kind):
+    """V0.9.20 🚦 使用者在效能調度按了「繼續」的 12 小時內：設定的時段先不管."""
+    try:
+        import vs_sched as C; return time.time() - C.free(C.BGK.get(kind, 'xfer')) < 43200
+    except Exception: return False
+
+
+def _disp_x():
+    """V0.9.20 🚦 搬檔類（🚛 🚚 📤 都算「搬檔」）被叫停的原因（'' ＝可以搬）."""
+    try:
+        import vs_sched as C; return C.bgw('xfer', True)
+    except Exception: return ''
+
+
 def _mf_active():
     """V0.6.08 🛟 主程式優先中？（看 sys 上的狀態，不用 import，熱更新也一樣）."""
     try: return float(getattr(sys, '_vs_mf', {}).get('until') or 0) > time.time()
@@ -500,8 +515,9 @@ def _gpu_kw(cmd, kind):
     return cmd, {}, ''
 
 
-def run(cmd, timeout=60, prio='normal', kind=''):
+def run(cmd, timeout=60, prio='normal', kind='', gentle=False):
     try:
+        if gentle: p = VG.run(cmd, timeout, (cmd[-1],)); return p.returncode, p.stdout.decode('utf-8', 'replace'), p.stderr.decode('utf-8', 'replace')      # V0.9.20 🐢 直接複製的：限速
         cmd, kw_, _g = _gpu_kw(cmd, kind) if kind else (cmd, {}, '')
         p = subprocess.run(cmd, **kw_, capture_output=True, timeout=timeout, creationflags=NO_WINDOW | PRIO.get(prio, 0), stdin=subprocess.DEVNULL)
         return p.returncode, p.stdout.decode('utf-8', 'replace'), p.stderr.decode('utf-8', 'replace')
@@ -1097,7 +1113,7 @@ class Engine:
         if ph: return ph
         try:
             L = self.cfg.get('lab') or {}
-            if not L.get('bg_sched'): return ''
+            if not L.get('bg_sched') or _disp_free(kind): return ''
             S = (L.get('sched') or {}).get(kind) or {}
             if not S.get('on'): return ''
             a, b = int(S.get('from', 0)) % 24, int(S.get('to', 0)) % 24; h = time.localtime().tm_hour
@@ -1138,6 +1154,11 @@ class Engine:
         on = bool(on); was = bool(self.bg_pause.get(kind))
         if on: self.bg_pause[kind] = True
         else: self.bg_pause.pop(kind, None); self.bg_auto.pop(kind, None); self.bg_ramp[kind] = time.time()      # 繼續：慢慢加速
+        try:                                                                    # V0.9.20 記下誰、什麼時候、為什麼停的（效能調度會顯示）
+            pw = dict(self.cfg.get('bg_pw') or {}); pw.pop(kind, None)
+            if on: pw[kind] = [str(why)[:20], int(time.time())]
+            self.cfg.set('bg_pw', pw)
+        except Exception: pass
         try: self.cfg.set('bg_pause', dict(self.bg_pause)); self.cfg.set('bg_last', dict(self.bg_last))
         except Exception: pass
         if kind == 'move' and not on and (self.cfg.get('disk_move') or {}).get('state') == 'run':      # V0.2.28 搬硬碟：按繼續（電腦或手機）就接著搬
@@ -2468,7 +2489,8 @@ class Engine:
         L = [X for X in {str(r)[:1].upper() for r in self.cfg.get('roots') or [] if len(str(r)) > 1 and str(r)[1] == ':'} if self._pack_ready(X)]
         if not L: return 0
         rows = self.db.q(f"SELECT id, path, th_dir FROM files WHERE {self._pk_sql()} AND upper(substr(path,1,1)) IN ({','.join('?' * len(L))}) ORDER BY path LIMIT ?", (tag, *L, int(limit)))
-        n = 0; DQ = getattr(self, '_pk_del', None)
+        n = 0; DQ = getattr(self, '_pk_del', None); G_ = VG.Pace((rows[0]['th_dir'], rows[0]['path']) if rows else (), 20, auto=True, stop=lambda: not self.alive() or self.bg_hold('pack'), most=20)
+        if rows and (G_.busy() or G_.blind): return 0                             # V0.9.20 🐢 自己會跑的：忙、或看不到用量就先不搬
         if DQ is None: DQ = self._pk_del = deque()
         for r in rows:
             if not self.alive() or self.bg_hold('pack'): break
@@ -2482,7 +2504,7 @@ class Engine:
             tmp = dst.with_name(dst.name + '.tmp')
             try:
                 shutil.rmtree(tmp, ignore_errors=True); dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copytree(src, tmp)
+                VG.copytree(src, tmp, G_)
                 if sum(1 for _ in tmp.glob('s*.jpg')) < sum(1 for _ in src.glob('s*.jpg')): raise IOError('複製不完整')
                 shutil.rmtree(dst, ignore_errors=True); os.replace(str(tmp), str(dst))
                 if self.db.x('UPDATE files SET th_dir=? WHERE id=? AND th_dir=?', (str(dst), fid, r['th_dir'])): DQ.append((time.time(), str(src))); n += 1
@@ -2494,7 +2516,7 @@ class Engine:
             time.sleep(0.02)
         while DQ and time.time() - DQ[0][0] > 300:                             # 本機那份：5 分鐘後才刪（畫面上可能還開著）
             _t, p = DQ.popleft()
-            if self.th_owned(p): shutil.rmtree(p, ignore_errors=True)
+            if self.th_owned(p): VG.rmtree(p)
         return n
 
     def _pack_sweep_local(self):
@@ -2508,7 +2530,7 @@ class Engine:
                 if not sub.is_dir(): continue
                 for d in sub.iterdir():
                     if d.is_dir() and d.name.isdigit() and int(d.name) in have and path_key(d) not in wait and int(d.name) not in self.th_active:
-                        shutil.rmtree(d, ignore_errors=True); n += 1
+                        VG.rmtree(d); time.sleep(0.02); n += 1
             if n: self.log.w(f'💽 這台電腦上已經搬到硬碟的預覽圖清掉 {n:,} 份')
             return n
         except Exception: self.log.err('💽 清本機預覽圖'); return 0
@@ -2841,7 +2863,8 @@ class Engine:
         while not self.stop_all:
             j = self.cfg.get('disk_move') or {}
             if j.get('state') == 'stop': return False
-            if not self.bg_pause.get('move') and not self.bg_sched_hold('move'): return True
+            w_ = _disp_x()                                                       # V0.9.20 🚦 在效能調度按了「先停」：停在原地，放行接著搬
+            if not self.bg_pause.get('move') and not self.bg_sched_hold('move') and not w_: return True
             self._mv()['speed_now'] = 0.0; time.sleep(1)
         return False
 
@@ -2920,26 +2943,23 @@ class Engine:
 
     def _mv_copy(self, s, d, J):
         """一塊一塊複製（4 MB）：照設定限速；電腦很忙（CPU 超過上限）就再放慢一半，但不會停；每 64 MB 寫進硬碟一次（不會佔一堆記憶體）."""
-        M = self._mv(); tmp = d + '.vsmove'; buf = 4 << 20; done = 0; t0 = time.time(); base = 0; last_sync = 0; win = [(t0, 0)]
-        os.makedirs(os.path.dirname(d), exist_ok=True)
+        M = self._mv(); tmp = d + '.vsmove'; buf = 4 << 20; done = 0; last_sync = 0; win = [(time.time(), 0)]
+        os.makedirs(os.path.dirname(d), exist_ok=True); G_ = VG.Pace((s, d), lambda: float((self.cfg.get('disk_move') or {}).get('speed') or 0) or 100, stop=lambda: self.stop_all)
         try:
             with open(s, 'rb', buffering=0) as fi, open(tmp, 'wb', buffering=0) as fo:
                 while True:
                     if self.stop_all: raise InterruptedError
-                    if (self.cfg.get('disk_move') or {}).get('state') == 'stop' or self.bg_pause.get('move'):
+                    if (self.cfg.get('disk_move') or {}).get('state') == 'stop' or self.bg_pause.get('move') or _disp_x():
                         if not self._mv_wait(J): raise InterruptedError
-                        t0 = time.time(); base = done; win = [(t0, done)]
-                    b = fi.read(buf)
+                        win = [(time.time(), done)]
+                    if not G_.wait(): raise InterruptedError
+                    t_ = time.time(); b = fi.read(buf)
                     if not b: break
                     fo.write(b); done += len(b)
                     if done - last_sync >= (64 << 20): os.fsync(fo.fileno()); last_sync = done
-                    lim = float((self.cfg.get('disk_move') or {}).get('speed') or 0) * 1e6
-                    if lim and float(self.perf.cpu or 0) >= float(self.cfg.get('cpu_max') or 90): lim *= 0.5
+                    G_.did(len(b), time.time() - t_)                         # V0.9.20 🐢 有上限、寫一段歇一段、硬碟變慢就停下來休息
                     now = time.time(); win.append((now, done)); win = win[-30:]
                     M['speed_now'] = (win[-1][1] - win[0][1]) / max(0.2, win[-1][0] - win[0][0])
-                    if lim:                                                  # 限速：看最近這段（約 120 MB）的平均，太快就睡一下
-                        ahead = (win[-1][1] - win[0][1]) / lim - (now - win[0][0])
-                        if ahead > 0: time.sleep(min(ahead, 2.0))
                 os.fsync(fo.fileno())
             shutil.copystat(s, tmp); os.replace(tmp, d); return done
         except BaseException:
@@ -3007,7 +3027,7 @@ class Engine:
             if not td or not os.path.isdir(td) or td[:2].upper() == d[:2].upper(): return
             nd = str(self.th_out_dir(fid, d))
             if nd[:2].upper() != d[:2].upper(): return
-            tmp = nd + '.tmp'; shutil.rmtree(tmp, ignore_errors=True); os.makedirs(os.path.dirname(nd), exist_ok=True); shutil.copytree(td, tmp)
+            tmp = nd + '.tmp'; shutil.rmtree(tmp, ignore_errors=True); os.makedirs(os.path.dirname(nd), exist_ok=True); VG.copytree(td, tmp)
             shutil.rmtree(nd, ignore_errors=True); os.replace(tmp, nd)
             if self.db.x('UPDATE files SET th_dir=? WHERE id=? AND th_dir=?', (nd, fid, td)) and self.th_owned(td, fid): shutil.rmtree(td, ignore_errors=True)
         except Exception: self.log.err(f'🚚 搬資料夾：預覽圖跟著搬 {fid}')
@@ -3035,7 +3055,7 @@ class Engine:
         try:
             if os.path.exists(d): d = self._mv_unique(d)
             tmp = d + '.tmp'; shutil.rmtree(tmp, ignore_errors=True); os.makedirs(os.path.dirname(d), exist_ok=True)
-            shutil.copytree(s, tmp)
+            VG.copytree(s, tmp)
             if sum(1 for _ in Path(tmp).glob('*')) < sum(1 for _ in Path(s).glob('*')): raise IOError('複製不完整')
             os.replace(tmp, d)
             self.db.x('UPDATE files SET th_dir=? WHERE th_dir=?', (d, s))
@@ -3701,7 +3721,7 @@ class Engine:
                 cmd = [self.ff, '-hide_banner', '-nostdin', '-loglevel', 'error', '-y'] + e['pre'] + ['-ss', f'{a:.3f}', '-i', str(src), '-t', f'{b - a:.3f}',
                        '-map', '0:v:0?', '-map', '0:a?'] + e['v'] + ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-progress', 'pipe:1', '-nostats', str(tmp)]
             o.parent.mkdir(parents=True, exist_ok=True)
-            P = Proc(cmd, 'normal').start(); self.procs.add(P); rc = P.wait(stop=lambda: self.stop_all, stall=300); self.procs.discard(P)
+            P = Proc(cmd, 'normal').start(); self.procs.add(P); kind == 'copy' and VG.tame(P.p, (src, o)); rc = P.wait(stop=lambda: self.stop_all, stall=300); self.procs.discard(P)      # V0.9.20 🐢 不重壓的：限速，不衝硬碟
             if rc == 0 and tmp.exists() and tmp.stat().st_size > 1000:
                 os.replace(str(tmp), str(o)); self.log.w(f'　初剪一段好了（{"免轉檔" if kind == "copy" else "重新壓縮"}）：{fmt_t(a)}～{fmt_t(b)} → {o}（{fmt_b(o.stat().st_size)}）'); return True, o, ''
             err = P.errtext() or f'ffmpeg {rc}'; self.log.w(f'　初剪一段失敗（{kind}，{"改用下一個方法" if ti < len(tries) - 1 else "沒有別的方法了"}）：{src}　{fmt_t(a)}～{fmt_t(b)}：{err[-300:]}\n　指令：{cmd_text(cmd)}')
@@ -3749,7 +3769,7 @@ class Engine:
             lst.write_text(''.join("file '" + str(Path(o).resolve()).replace("'", "'\\''") + "'\n" for o in outs), encoding='utf-8')
             final = unique_path(od / f'{base}_ALL{outs[0].suffix}')
             rc, _o, e = run([self.ff, '-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lst), '-c', 'copy'] +
-                            (['-movflags', '+faststart'] if final.suffix == '.mp4' else []) + [str(final)], timeout=3600)
+                            (['-movflags', '+faststart'] if final.suffix == '.mp4' else []) + [str(final)], timeout=3600, gentle=True)
             try: lst.unlink()
             except Exception: pass
             if rc == 0 and final.exists():
@@ -3826,14 +3846,10 @@ class Engine:
             try:
                 os.replace(str(src), str(dst)); return dst                      # 同一顆硬碟：一下就好
             except OSError: pass
-        tmp = dst.with_name(dst.name + '.vspart'); size = src.stat().st_size; got = 0; need_space(dst.parent, size, 2e8)
-        with open(src, 'rb') as fi, open(tmp, 'wb') as fo:
-            while True:
-                if self.stop_all: raise InterruptedError('停止')
-                b = fi.read(8 << 20)
-                if not b: break
-                fo.write(b); got += len(b)
-                if t is not None and size: t['pct'] = round(got / size * 100)
+        tmp = dst.with_name(dst.name + '.vspart'); size = src.stat().st_size; need_space(dst.parent, size, 2e8)
+        def pg(n):
+            if t is not None and size: t['pct'] = round(n / size * 100)
+        VG.data(str(src), str(tmp), VG.Pace((src, dst), most=10.0, stop=lambda: self.stop_all), pg)      # V0.9.20 🐢 有上限、寫一段歇一段、忙就停一下
         if tmp.stat().st_size != size: raise IOError('大小不對，沒有完成')
         try: shutil.copystat(str(src), str(tmp))
         except Exception: pass
@@ -5362,7 +5378,7 @@ class Engine:
                     pre_big = not force and self.cfg.get('cv_skip_big') is True and bool(tq.get('pred')) and float(tq.get('seg') or 0) >= 2.0 and tq['pred'] >= float(r['size'] or 0) * 0.95   # V0.1.95 預設一定整部轉完再看大小（樣本預估不準：常常預估會變大、其實會變小）       # 樣本就看得出轉了不會變小 → 不用整部轉（1 秒的樣本頭部比例太大、不準，不用它判斷）
 
             def ffrun(cmd, name):
-                J['enc'] = name; J['phase'] = 'enc'; P = Proc(cmd, self.cfg.get('cv_prio') or 'below', 'conv').start(); self.procs.add(P); J['proc'] = P; t0 = time.time()
+                J['enc'] = name; J['phase'] = 'enc'; P = Proc(cmd, self.cfg.get('cv_prio') or 'below', 'conv').start(); self.procs.add(P); J['proc'] = P; t0 = time.time(); '不重壓' in name and VG.tame(P.p, (src, cmd[-1]))
                 if P.gid:
                     try: import vs_dual; J['gpu'] = vs_dual.label(P.gid); J['enc'] = f"{name}（{J['gpu']}）"      # V0.9.12 記下是哪張卡轉的
                     except Exception: pass
@@ -7156,9 +7172,9 @@ class Engine:
         C = self._cs; Q = self._cq
         try:
             while Q and not self.stop_all and not getattr(self, 'retired', False):   # V0.2.88 熱更新後舊引擎做完手上這個就停，新引擎接著做
-                h_ = self.bg_sched_hold('copy')                                        # V0.3.90 🕑 時段外／直播中：排隊留著，時段到了 copy_kick 接著做
+                h_ = self.bg_sched_hold('copy') or _disp_x()                                        # V0.3.90 🕑 時段外／直播中：排隊留著，時段到了 copy_kick 接著做
                 if h_: C['err'] = h_; break
-                C.pop('err', None) if str(C.get('err') or '').startswith(('🕑', '🎥')) else None
+                C.pop('err', None) if str(C.get('err') or '').startswith(('🕑', '🎥', '🚦')) else None
                 it_ = Q.pop(0); self._cq_save(); L = self.cfg.get('lab') or {}; dst = self.copy_dest()
                 src = it_ if isinstance(it_, str) else (self.file(it_) or {}).get('path')        # V0.2.59 也可以直接放路徑（剪好的片段）
                 if not dst and str(L.get('copy_dir') or ''): C['err'] = '上傳資料夾那顆硬碟沒接上'; Q.insert(0, it_); self._cq_save(); break   # 等硬碟接回來再做（排隊留著）
@@ -7181,18 +7197,18 @@ class Engine:
                             C['err'] = f'上傳資料夾那顆空間不夠（{os.path.basename(src)} 要 {fmt_b(os.path.getsize(src))}）'; Q.insert(0, it_); self._cq_save(); self._cpause = True
                             self.log.w('📤 ' + C['err'] + '：先暫停'); break
                     except Exception: pass
-                    os.makedirs(dst, exist_ok=True); tmp = out + '.vscopy'; tot = max(1, os.path.getsize(src)); done = 0; win = [(time.time(), 0)]
+                    os.makedirs(dst, exist_ok=True); G_ = VG.Pace((src, out), lambda: float(L.get('copy_mbps') or 60), stop=lambda: self.stop_all); tmp = out + '.vscopy'; ls_ = 0; tot = max(1, os.path.getsize(src)); done = 0; win = [(time.time(), 0)]
                     with open(src, 'rb', buffering=0) as fi, open(tmp, 'wb', buffering=0) as fo:
                         while not self.stop_all:
-                            if self.bg_pause.get('move') or getattr(self, '_cpause', False): time.sleep(1); win = [(time.time(), done)]; continue
-                            b = fi.read(4 << 20)
+                            w_ = _disp_x(); C['err'] = w_ if w_ else '' if str(C.get('err') or '').startswith('🚦') else C.get('err', '')
+                            if self.bg_pause.get('move') or getattr(self, '_cpause', False) or w_: time.sleep(1); win = [(time.time(), done)]; continue
+                            if not G_.wait(): break
+                            t_ = time.time(); b = fi.read(4 << 20)
                             if not b: break
                             fo.write(b); done += len(b); C['pct'] = int(done * 100 / tot)
-                            lim = float(L.get('copy_mbps') or 60) * 1e6
-                            if float(self.perf.cpu or 0) >= float(self.cfg.get('cpu_max') or 90): lim *= 0.5      # 電腦忙（TikLive）就放慢一半
+                            if done - ls_ >= (64 << 20): os.fsync(fo.fileno()); ls_ = done
+                            G_.did(len(b), time.time() - t_)                      # V0.9.20 🐢 有上限、寫一段歇一段、忙就停一下
                             now = time.time(); win.append((now, done)); win = win[-30:]; C['speed'] = (win[-1][1] - win[0][1]) / max(0.2, win[-1][0] - win[0][0])
-                            ahead = (win[-1][1] - win[0][1]) / lim - (now - win[0][0])
-                            if ahead > 0: time.sleep(min(ahead, 2.0))
                         os.fsync(fo.fileno())
                     if self.stop_all: os.remove(tmp); break
                     if os.path.getsize(tmp) != os.path.getsize(src): os.remove(tmp); raise IOError('複製後大小不一樣')

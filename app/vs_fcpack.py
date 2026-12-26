@@ -77,6 +77,6 @@ def use(X, fc_root):
     pd = pack_dir(X); dst = Path(fc_root) / 'Data_import_pending'
     if dst.exists(): shutil.rmtree(dst, ignore_errors=True)
     dst.mkdir(parents=True)
-    shutil.copy2(str(pd / 'app.sqlite3'), str(dst / 'app.sqlite3'))
+    import vs_gentle; vs_gentle.copy2(pd / 'app.sqlite3', dst / 'app.sqlite3')
     if (pd / 'settings.json').exists(): shutil.copy2(str(pd / 'settings.json'), str(dst / 'settings.json'))
     return {'ok': True, 'message': f'{X}: 的整理紀錄準備好了，重開 SortCut 就接上'}

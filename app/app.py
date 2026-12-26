@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QToolButton, QApplication, QMainWindow, QWidget, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.19'
+APP_VERSION = '0.9.20'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -6566,10 +6566,11 @@ class FCEmbedPage(QWidget):
 
     def _hold(self, kind):
         """整理（FileCompare）的背景工作要不要先讓 SortCut：VS 正在大量讀寫（轉檔、預覽圖、初剪、複製、搬硬碟）的那顆硬碟＝整理要掃的那顆 → 先不開新的（5 秒看一次）."""
-        if kind not in self.FC_IO or ENG.cfg.get('fc_yield') is False: return ''
+        if kind not in self.FC_IO: return ''
         try:                                                                    # V0.5.71 🤝 Lv 1（TikLive 很忙）：整理整檔讀的先不開新的
             import vs_sched; w_ = vs_sched.bgw('tidy')                          # V0.9.15 🚦 在效能調度按了「先停」
             if w_: return w_
+            if ENG.cfg.get('fc_yield') is False or vs_sched.free('tidy'): return ''  # V0.9.20 按了「繼續」：不讓
             import vs_yield; y_ = vs_yield.get()
             if y_ is not None and y_.on and y_.level <= 1 and y_.tk_pids: return f'🤝 讓路給 TikLive：{y_.gov.why}'
         except Exception: pass
@@ -6780,9 +6781,10 @@ class FCEmbedPage(QWidget):
                                 + (f'\n⚠ 有 {miss} 個這台找不到：硬碟還沒接上或代號不一樣（例如要改回 R:），接好再匯入比較好；匯入後也可以到「整理總覽」改。\n' if miss else '')
                                 + '\n複製好之後要重開 SortCut 才會換上；現在 SortCut 裡的整理紀錄會改名留著（不刪）。\n開始複製？') != QMessageBox.Yes: return
         dst = fc_root() / 'Data_import_pending'
+        import vs_gentle
         P = {'n': 0, 'b': 0, 'tot': sz}                                          # V0.5.23 複製進度（幾個檔、幾 %）
         def cp(a_, b_, *k_, **kw_):
-            r_ = shutil.copy2(a_, b_); P['n'] += 1
+            r_ = vs_gentle.copy2(a_, b_); P['n'] += 1
             try: P['b'] += os.path.getsize(b_)
             except OSError: pass
             return r_
@@ -8842,6 +8844,9 @@ class Main(QMainWindow):
                 except Exception: pass
                 try:
                     import vs_sched; vs_sched.start(ENG, APP_VERSION)              # V0.9.10 🚦 效能調度中心：有貼網址和金鑰才連
+                except Exception: pass
+                try:                                                             # V0.9.20 🚛 重開、睡醒、關機前還沒搬完的：10 分鐘後自己接著搬
+                    if '_xferG' not in ENG.__dict__ and any(j.get('state') in ('run', 'wait') for j in (ENG.cfg.get('xferq') or [])): import vs_xfer; vs_xfer._G(ENG)
                 except Exception: pass
                 try:
                     if time.time() - sys.__dict__.setdefault('_vs_t_open', time.time()) > 150: import vs_brain2; vs_brain2.boot(ENG)   # V0.9.11 剛開程式：第 3 分鐘先讓跳舞看資料夾，第 6 分鐘才輪到 AI 大腦，不要一起搶硬碟　# V0.8.71 🧠 AI 大腦 2.0：上次沒做完的接著做

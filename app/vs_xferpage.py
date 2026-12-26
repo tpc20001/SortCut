@@ -214,7 +214,7 @@ class JobCard(QFrame):
         self.l2.setText((f"💽 寫進硬碟 {j['lat'] if j.get('lat') is not None else '—'} ms・" + (f"限速 {j['lim']} MB/s" if j.get('lim') else '不限速') + (f"（上限 {j['cap']}）" if j.get('cap') else '')
                          + (f"・<b style='color:#f0ad4e'>{j['note']}</b>" if j.get('note') else '') + (f"　📄 {os.path.basename(j['cur'])}" if j.get('cur') else '')) if act else '')
         self.l2.setVisible(act); self.l3.setText(str(j.get('msg') or ''))
-        vis = {'pause': j['state'] == 'run', 'resume': j['state'] in ('pause', 'stop', 'fail'), 'stop': j['state'] in ('run', 'pause', 'wait'), 'up': j['state'] == 'wait' and not first, 'top': j['state'] == 'wait' and not first, 'down': j['state'] == 'wait' and not last,
+        vis = {'pause': j['state'] == 'run', 'resume': j['state'] in ('pause', 'stop', 'fail') or (j['state'] == 'wait' and bool(j.get('aft'))), 'stop': j['state'] in ('run', 'pause', 'wait'), 'up': j['state'] == 'wait' and not first, 'top': j['state'] == 'wait' and not first, 'down': j['state'] == 'wait' and not last,
                'remove': not act or (j['state'] == 'pause' and not j.get('run')), 'fails': not act and bool(j.get('nfail') or j.get('skip') or j.get('nren')), 'retry': not act and bool(j.get('nfail')), 'csv': not act and bool(j.get('csv'))}
         for k, x in self.bt.items(): x.setVisible(vis[k])
         self.bt['fails'].setText('📋 明細' + (f"（⚠ 失敗 {j['nfail']}）" if j.get('nfail') else '')); self.fail = j.get('fail') or []; self.j = j

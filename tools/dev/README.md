@@ -32,3 +32,5 @@
 
 先 `python3 mk.py /tmp/b2t/media`，把 `ffslow.sh` 放到 `/tmp/b2t/`，再跑上面的。
 | `txf.py` | 穩定搬檔・搬移：兩邊都有檔時，一樣的才刪來源、內容不同的兩個都留 |
+| `tfo.py` | 🚦 停和繼續 80 項的驗收（真的中央、假的跳舞 AI） |
+| `tge.py` | 🐢 慢慢搬（vs_gentle）：限速、忙就停、FFmpeg 直接複製也壓得住 |

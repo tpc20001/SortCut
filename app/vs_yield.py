@@ -47,6 +47,12 @@ FULL0 = {'cpu': 55.0, 'gpu': 55.0, 'enc': 65.0, 'dec': 45.0, 'vram': 25.0}
 NAMES = {'cpu': 'CPU', 'gpu': '顯示卡', 'enc': '顯示卡編碼（NVENC）', 'dec': '顯示卡解碼', 'vram': '顯示卡記憶體', 'ram': 'RAM', 'disk': '硬碟', 'nvenc': 'NVENC 條數'}
 
 
+def _free():
+    """V0.9.20 🚦 使用者在效能調度按了「繼續」：舊的讓路整套不聽（1060 除外；過熱、斷電照舊）."""
+    try: C = sys.modules.get('vs_sched'); return bool(C is not None and C.free_any())
+    except Exception: return False
+
+
 class Gov:
     """每 2 秒給一份量測 → 算出 Lv 1～10 和原因。降：馬上；升：慢慢來."""
     RISE_EVERY = 8.0; RISE_COOL = 20.0; PEAK_WIN = 600.0
@@ -422,7 +428,7 @@ class Yield:
 
     @property
     def level(self):
-        return int(self.gov.level) if self.on and self.sched() is None else 10            # V0.9.15 🚦 中央在管的時候：舊的握手、等級都不插手（只當保底）
+        return int(self.gov.level) if self.on and self.sched() is None and not _free() else 10            # V0.9.15 🚦 中央在管的時候：舊的握手、等級都不插手（只當保底）
 
     def mult(self):
         return self.level / 10.0
@@ -431,6 +437,8 @@ class Yield:
         """後台同時做幾個：Lv 10＝照設定，Lv 1＝1 個；🌡 控溫時最多 1 個（可以慢）."""
         try:
             n = int(n)
+            try: import vs_sched as C0; n = C0.slow_n(C0.BGK.get(kind, 'tidy'), n)      # V0.9.20 剛放行：第一分鐘慢慢加
+            except Exception: pass
             if n > 1 and (self.thermal_on() or (self.on and self.read_alert())): return 1
             C = self.sched()
             if C is not None and n > 1: return max(1, int(math.ceil(n * (C.cpu() or 100.0) / 100.0)))      # 🚦 中央給幾 % 的 CPU 就同時做幾成
@@ -443,13 +451,15 @@ class Yield:
         al = self.read_alert() if self.on else None
         if al and kind in ('conv', 'slim', 'enc'):                              # ⚡ 斷電警報：轉檔／瘦身不開新的（stop 和 min 都是，比較保險）
             return f"⚡ TikLive 斷電警報（24 小時內 {al.get('n24', '?')} 次）：轉檔／瘦身先不開新的，到 {time.strftime('%m-%d %H:%M', time.localtime(float(al['until'])))}"
-        C = self.sched(); w_ = C.bgw('slim', True) if C is not None and kind == 'slim' else C.kind(kind) if C is not None else ''
+        C = self.sched(); fr = False; w_ = ''
+        try: import vs_sched as C0; w_ = C0.bgw('slim', True) if kind == 'slim' else C0.kind(kind); fr = C is None and (_free() or C0.me(self.E) != '1060' and bool(C0.free(C0.BGK.get(kind, ''))))      # V0.9.20 「先停」不用等總開關；按過「繼續」＝不聽 TikLive 的讓路
+        except Exception: pass
         if w_: return w_                                                         # V0.9.15 🚦 在效能調度按了「先停」
         if not self.on and C is None: return ''
-        D_ = (getattr(self, 'hs_d', None) or {}) if C is None else {}
+        D_ = (getattr(self, 'hs_d', None) or {}) if C is None and not fr else {}
         if kind in ('conv', 'slim', 'enc') and D_.get('no_new_heavy'): return f'🤝 {D_.get("why", "")}：轉檔／瘦身先不開新的，跑到一半的照跑（慢慢跑）'   # V0.6.10 握手
-        if C is None and kind in ('conv', 'slim', 'enc') and self.gov.level <= 2 and self.tk_pids: return f'🤝 讓路給 TikLive：轉檔／瘦身先不開新的，跑到一半的照跑完　{self.gov.why}'   # V0.5.78 不再暫停 FFmpeg，改成低等級時不開新的
-        if C is None and kind in ('conv', 'slim', 'enc') and (self.gov.detail.get('L') or {}).get('nvenc', 10) <= 1: return '🤝 NVENC 條數不夠' + ('，留給 TikLive' if self.tk_pids else '（顯示卡的編碼條數用完了）')
+        if C is None and not fr and kind in ('conv', 'slim', 'enc') and self.gov.level <= 2 and self.tk_pids: return f'🤝 讓路給 TikLive：轉檔／瘦身先不開新的，跑到一半的照跑完　{self.gov.why}'   # V0.5.78 不再暫停 FFmpeg，改成低等級時不開新的
+        if C is None and not fr and kind in ('conv', 'slim', 'enc') and (self.gov.detail.get('L') or {}).get('nvenc', 10) <= 1: return '🤝 NVENC 條數不夠' + ('，留給 TikLive' if self.tk_pids else '（顯示卡的編碼條數用完了）')
         H = getattr(self, 'heat', None)
         if H is not None and kind in ('conv', 'slim', 'enc'):
             w_ = H.hold(kind)
@@ -713,7 +723,7 @@ class Yield:
     def hs_cpu_cap(self):
         D_ = getattr(self, 'hs_d', None) or {}; C = self.sched(); c = C.cpu() if C is not None else None      # V0.9.10 🚦 中央給的 CPU 份量
         if C is not None: return self.cpu_split()[1]                               # V0.9.15 中央在管：只聽它的，握手的不看；V0.9.18 扣掉主程式和 AI 用的
-        return float(D_['cpu_cap']) if (self.on and D_.get('cpu_cap') is not None) else None
+        return float(D_['cpu_cap']) if (self.on and not _free() and D_.get('cpu_cap') is not None) else None
 
     # ---- 🌡 控溫（V0.5.79）：主機板電源 IC 會過熱斷電 → 整台電腦的 CPU 壓在預算內，這邊只用剩下的（可以慢）
     def thermal_on(self):

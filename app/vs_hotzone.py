@@ -9,6 +9,7 @@ HotZone 的程式（app\\hz_*.py、ui.*）跟著 SortCut 一起更新；背景�
 import os, sys, json, time, shutil, threading, subprocess, urllib.request, urllib.parse, http.client
 from collections import deque
 from pathlib import Path
+import vs_gentle
 
 IS_WIN = os.name == 'nt'
 NO_WINDOW = 0x08000000 if IS_WIN else 0
@@ -498,7 +499,7 @@ class HotZoneManager:
                         self.E.log.w(f'🔥 HotZone 整合：{a_.name} 用 SQLite 備份方式失敗（{ex}），改成直接複製（連 -wal／-shm 一起）')
                         for ext in ('-wal', '-shm'):
                             if os.path.exists(self._lp(str(a_) + ext)): shutil.copy2(self._lp(str(a_) + ext), self._lp(str(z) + ext))
-                shutil.copy2(self._lp(a_), self._lp(z))
+                vs_gentle.copy2(self._lp(a_), self._lp(z))
                 return None
             except FileNotFoundError as ex:
                 if not os.path.exists(self._lp(a_)): return 'gone'

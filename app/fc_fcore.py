@@ -37,9 +37,10 @@ def unlp(p):
     return '\\\\' + p[8:] if p.startswith('\\\\?\\UNC\\') else p[4:] if p.startswith('\\\\?\\') else p
 
 
-def run(cmd, timeout=60):
+def run(cmd, timeout=60, gentle=False):
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NO_WINDOW | (0x00004000 if os.name == 'nt' else 0), stdin=subprocess.DEVNULL)
+        if gentle: import vs_gentle
+        r = vs_gentle.run(cmd, timeout, (cmd[-1],)) if gentle else subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NO_WINDOW | (0x00004000 if os.name == 'nt' else 0), stdin=subprocess.DEVNULL)
         return r.returncode, r.stdout.decode('utf-8', 'replace'), r.stderr.decode('utf-8', 'replace')
     except subprocess.TimeoutExpired: return -9, '', '逾時'
     except Exception as ex: return -1, '', f'{type(ex).__name__}: {ex}'
@@ -547,7 +548,7 @@ def repair(path, size, kind, ff='', fp='', stop=None, known=None):
         if ff and fp and mp40:
             out = os.path.join(od, f'{stem}_修復.mp4'); os.makedirs(lp(od), exist_ok=True)
             run([ff, '-hide_banner', '-v', 'error', '-y', '-err_detect', 'ignore_err', '-fflags', '+genpts+discardcorrupt', '-i', path, '-map', '0:v?', '-map', '0:a?',
-                 '-c', 'copy', '-movflags', '+faststart', out], 1800)
+                 '-c', 'copy', '-movflags', '+faststart', out], 1800, True)
             _rc, dur, _E = probe_dur(fp, out) if os.path.isfile(lp(out)) else (1, 0, [])
             if dur > 0: outs.append({'type': 'fixed', 'path': out, 'size': os.path.getsize(lp(out)), 'note': f'重新包裝成能播放的影片（{int(dur // 60)}:{int(dur % 60):02d}，壞掉的片段會跳過）'})
             else:

@@ -13,6 +13,7 @@ import urllib.parse
 import os
 import re
 import shutil
+import vs_gentle
 import subprocess
 import sys
 import threading
@@ -414,6 +415,7 @@ def tl_share():
     """V0.7.92 對接 TikLive「3060 顯示卡讓路」：TikLive 幫手每分鐘寫 gpu_share.json；busy 而且 180 秒內有更新 → 回傳 TikLive 要用的 %（SortCut 退到剩下的）."""
     now = time.time()
     if now - TLS['t'] < 15: return TLS['v']
+    if _freed(): return None                                                     # V0.9.20 🚦 按了「繼續」：不聽別的軟體叫停
     TLS['t'] = now; v = None
     try:
         if os.path.isfile(TL_SHARE):
@@ -462,7 +464,7 @@ def sb_share(E):
     """這台 SortCut 可以用幾 %：總上限 ÷ 正在忙的程式數（TikLive 60 秒內回報 want 才算）."""
     tot = int(_cfg(E).get('cap') or 90); tl = SBS.get('tl'); C = _sched()
     if C is not None and C.resp() is not None: return 100                       # V0.9.15 中央在管：份量只聽它的
-    if C is not None and C.peer('TikLive'): return tot                          # V0.9.10 兩邊都接上調度中心：由中央分，不再一人一半
+    if _freed() or C is not None and C.peer('TikLive'): return tot                          # V0.9.10 兩邊都接上調度中心：由中央分，不再一人一半
     if tl and tl.get('want') and time.time() - float(tl.get('t') or 0) <= 60: return max(10, tot // 2)
     return tot
 
@@ -517,6 +519,26 @@ def _sc_gate(J=None, aid='dance'):
         if J is not None: J['msg'] = w
         else: HS['msg'] = w
         time.sleep(1)
+
+
+def _freed():
+    """V0.9.20 🚦 使用者在效能調度按了「繼續」（1060 除外）."""
+    C = _sched()
+    try: return bool(C is not None and C.free_any())
+    except Exception: return False
+
+
+def _stopped(*ids):
+    """V0.9.20 🚦 這幾個有沒有被按「先停」：停著的不可以佔著「一次一個」的位子."""
+    C = _sched()
+    try: return C is not None and any(C._held(i) for i in ids)
+    except Exception: return False
+
+
+def _ramp(J, aid, stop):
+    """V0.9.20 剛放行：第一支馬上開始，後面的隔 15 秒加一支."""
+    C = _sched()
+    while C is not None and int(J.get('_i') or 0) >= C.slow_n(aid, 99) and not stop() and S.get('gen') is GEN: J['msg'] = '🚦 剛放行，慢慢加'; time.sleep(1)
 
 
 def _brain():
@@ -589,7 +611,7 @@ def turn_wait_dance(J=None, gate=True):
     """跳舞精華要開始看下一支之前：AI 大腦也在忙、而且輪到它 → 等它那一段做完."""
     C = _sched()
     if gate: _sc_gate(J)
-    while not S.get('gwon') and TURN['who'] == 'ai' and _brain() and time.time() < TURN['until']:
+    while not S.get('gwon') and TURN['who'] == 'ai' and _brain() and time.time() < TURN['until'] and not _stopped('ai_brain'):
         if C is not None and C.resp() is not None and not brain_prio(): break       # V0.9.10 🚦 中央在管：兩邊各照份量一起跑，不用輪流
         TURN['wait'] = True
         if J is not None:
@@ -616,7 +638,7 @@ def brain_first(minutes=30):
 
 def turn_after_dance(sec):
     """跳舞精華做完一支：AI 大腦也在忙 → 換它用一樣長的時間（1～15 分鐘）."""
-    if _brain(): TURN['who'] = 'ai'; TURN['until'] = time.time() + max(60, min(900, (sec or 60) / max(1, lpar_n())))   # V0.8.52 同時看好幾支：每支換一次，各給 1／幾 的時間
+    if _brain(): TURN['who'] = 'ai'; TURN['until'] = time.time() + max(60, min(600, (sec or 60) / max(1, lpar_n())))   # V0.8.52 同時看好幾支：每支換一次，各給 1／幾 的時間
 
 
 def brain_should_pause():
@@ -624,7 +646,7 @@ def brain_should_pause():
     busy = S['job'].get('run') or bool(HS.get('scs')); C = _sched(); U = _dual()
     if U and busy and not any(_same_card(w.get('_gid')) for w in list((S.get('jw') or {}).values()) if isinstance(w, dict) and w.get('cur') and w.get('_gid')): return ''   # V0.9.12 不同張卡：不用輪流
     if C is not None and C.resp() is not None: return ''                        # V0.9.10 🚦 中央在管：照份量一起跑
-    if not busy or S.get('gwon'): return ''                                     # V0.8.63 設過分數＝照分數（vs_ai 那邊看 gw_ratio）
+    if not busy or S.get('gwon') or _stopped('dance'): return ''                                     # V0.8.63 設過分數＝照分數（vs_ai 那邊看 gw_ratio）
     if brain_prio() or (TURN['who'] == 'ai' and time.time() < TURN['until']): return ''
     if TURN['who'] == 'ai': TURN['who'] = 'dance'
     return '輪到 💃 跳舞精華用顯示卡（一邊一件）'
@@ -831,7 +853,7 @@ def _scan1(E, p, J, fast=None):
             cap = U_.cap(E, gid) if sec_ else min(ai_cap(E), U_.cap(E, gid)) if U_ and not (C_ is not None and C_.resp() is not None) else ai_cap(E)      # V0.9.12 每張卡各自的上限
             f_ = min(1.0, cap / 100.0) * gw_ratio(E, 'dance')                      # V0.8.63 顯示卡分數：比最高分少的照比例放慢；0 分＝停
             ph = (time.time() - t0) % per; pause = f_ < 0.999 and ph >= per * f_
-            bz_ = brain_prio() and (not U_ or _same_card(gid)) or (not S.get('gwon') and (not U_ or _same_card(gid)) and not (C_ is not None and C_.resp() is not None) and TURN['who'] == 'ai' and time.time() < TURN['until'] and bool(_brain()))   # V0.8.49 插隊／V0.8.51 輪到 AI 大腦：跳舞這支先停在這裡
+            bz_ = brain_prio() and (not U_ or _same_card(gid)) or (not S.get('gwon') and (not U_ or _same_card(gid)) and not (C_ is not None and C_.resp() is not None) and TURN['who'] == 'ai' and time.time() < TURN['until'] and bool(_brain()) and not _stopped('ai_brain'))   # V0.8.49 插隊／V0.8.51 輪到 AI 大腦：跳舞這支先停在這裡
             hw_ = U_.hold(E, gid, 'dance') if U_ else ''
             if hw_:                                                              # V0.9.12 這張卡要還人、太熱：停在原地（進度留著）；借來的停超過 10 分鐘才放回去
                 hp_ = hp_ or time.time(); J['why'] = hw_
@@ -846,6 +868,7 @@ def _scan1(E, p, J, fast=None):
                 elif C_.unload(aid_) and not J['stop']:
                     pr.kill(); raise GiveUp('讓出顯示卡')                          # 要整張卡：AI 關掉（顯示記憶體才放得掉），這支之後重看
                 else: bz_ = True
+            elif C_ is not None and int(J.get('_i') or 0) >= C_.slow_n(aid_, 99): bz_ = True     # V0.9.20 剛放行：一支一支接回來，不要一次全開
             if bz_: pause = True
             tb_ = time.time()
             if bz_ and J.get('_bt'): J['_pz'] = J.get('_pz', 0) + (tb_ - J['_bt'])   # 停給 AI 大腦的時間（算速度時扣掉）
@@ -888,14 +911,13 @@ def _cut(E, p, segs, dst):
         L = []
         for i, (a, b, _s) in enumerate(segs):
             f = tmp / f'{i:03d}.mp4'
-            r = subprocess.run([E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-ss', f'{a:.2f}', '-i', p, '-t', f'{b - a:.2f}', '-map', '0:v:0', '-map', '0:a?', '-c', 'copy',
-                                '-avoid_negative_ts', 'make_zero', str(f)], capture_output=True, timeout=1800, creationflags=NOWIN)
+            r = vs_gentle.run([E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-ss', f'{a:.2f}', '-i', p, '-t', f'{b - a:.2f}', '-map', '0:v:0', '-map', '0:a?', '-c', 'copy',
+                                '-avoid_negative_ts', 'make_zero', str(f)], 1800, (p, dst))      # V0.9.20 🐢 直接剪：限速，不衝硬碟
             if r.returncode == 0 and f.exists() and f.stat().st_size > 0: L.append(f)
         if not L: raise RuntimeError('剪不出來')
         lst = tmp / 'list.txt'; lst.write_text(''.join(f"file '{x.as_posix()}'\n" for x in L), encoding='utf-8')
         part = dst + '.part.mp4'
-        r = subprocess.run([E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lst), '-c', 'copy', '-movflags', '+faststart', part],
-                           capture_output=True, timeout=3600, creationflags=NOWIN)
+        r = vs_gentle.run([E.ff, '-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lst), '-c', 'copy', '-movflags', '+faststart', part], 3600, (dst,))
         if r.returncode != 0 or not os.path.exists(part): raise RuntimeError('接不起來：' + (r.stderr or b'').decode('utf-8', 'replace')[-200:])
         os.replace(part, dst)
     finally:
@@ -1448,7 +1470,7 @@ def _job_bg(E):
         J['total'] = sum(1 for p in list_src(E) if not _has_res(E, p))
         W_ = S['jw'] = {}                                                        # V0.8.50 本機同時看幾支（使用者調 1～5）：每支一條線，多的先排著；tlm_ai 都是「比平常低」優先權，主程式不會卡
         def one(i):
-            Jw = _JW(); W_[i] = Jw
+            Jw = _JW(); Jw['_i'] = i; W_[i] = Jw
             try:
                 while not J['stop'] and S.get('gen') is GEN:                    # 熱更新後舊版這條自己結束
                     if _cfg(E).get('local') is False: J['msg'] = '本機不算（只給幫手電腦算）'; break
@@ -1468,6 +1490,7 @@ def _job_bg(E):
                         Jw['_gid'] = ''; Jw['g'] = ''
                         if i >= lpar(E) - len(oldies()): time.sleep(3); continue                # 調少了：這條先休息（正在看的那支看完才停）
                         turn_wait_dance(Jw)                                      # V0.8.01 跟 AI 大腦輪流
+                    _ramp(Jw, 'dance_b' if U and Jw['_gid'] != U.main_()['id'] else 'dance', lambda: J['stop'])
                     if J['stop']: break
                     p = claim(E, '本機')
                     if not p: W_['empty'] = True; break
@@ -1874,7 +1897,7 @@ def _px_bg(E):
             PXS['msg'] = ''
             C_ = _sched(); w_ = C_.bgw('to480', True) if C_ is not None else ''; r_ = 1.0
             if w_: PXS['msg'] = w_; time.sleep(3); continue                       # V0.9.15 🚦 按了「先停」：手上的轉完就停
-            n = max(1, min(6, int(_cfg(E).get('pxn') or 3))); n += 1 if _px_more(E) else 0; n = max(1, round(n * r_))   # V0.7.83 同時轉幾支；V0.8.63 照分數比例少轉幾支
+            n = max(1, min(6, int(_cfg(E).get('pxn') or 3))); n += 1 if _px_more(E) else 0; n = max(1, round(n * r_)); n = C_.slow_n('to480', n) if C_ is not None else n   # V0.7.83 同時轉幾支；V0.8.63 照分數比例少轉幾支
             if len(PXJ) >= n or ready + len(PXJ) >= hi: time.sleep(2); continue
             p = claim(E, RSV)
             if not p: time.sleep(30); continue
@@ -2205,8 +2228,9 @@ def _helper_bg(E):
                             while live():
                                 b = r.read(1 << 18)
                                 if not b: break
-                                o.write(b); got += len(b); HS['dl']['got'] = got; HS['bytes'] += len(b); gq += len(b)
+                                tw_ = time.time(); o.write(b); got += len(b); HS['dl']['got'] = got; HS['bytes'] += len(b); gq += len(b)
                                 mb = 0 if HS.get('bulk_on') else float(_cfg(E).get('dlmb') or 0)   # V0.8.92 大量傳輸不限速；平常照設定（預設 1 MB/s，區網原檔也一樣）   # V0.7.77 下載限速 MB/s（0＝不限）；V0.8.34 區網傳原檔不限速
+                                if time.time() - tw_ > 0.5: time.sleep(3)          # V0.9.20 🐢 寫不進去＝硬碟撐不住：歇一下
                                 if mb > 0:
                                     w = gq / (mb * 1048576) - (time.time() - tq)
                                     if w > 0: time.sleep(min(w, 5))
@@ -2262,7 +2286,7 @@ def _helper_bg(E):
                         agg(); HS['pct'] = HS['sc']['pct']
                     elif k in ('msg', 'paused'): HS[k] = v
             try:
-                J = _J(stop=False); J.get = lambda k, d=None: J['stop'] if k == 'stop' else dict.get(J, k, d); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_)
+                J = _J(stop=False, _i=wid); J.get = lambda k, d=None: J['stop'] if k == 'stop' else dict.get(J, k, d); t0_ = time.time(); R = _scan(E, str(f), J); R.pop('src', None); spd_add(R.get('dur'), t['z'], time.time() - t0_)
                 if R.get('dur'): FDH.append((time.time(), float(R['dur']), t0_)); del FDH[:-2000]
                 try: _tune(E, ATH, FDH, lambda: _hcfg(E).get('par', 2), _sweet_h(E), lab(''), HMAX)
                 except Exception: pass
@@ -2762,7 +2786,7 @@ def trash(E, p, what='hl'):
         if f and os.path.isfile(f):
             d = os.path.join(td, os.path.basename(f)); b, e = os.path.splitext(d); n = 2
             while os.path.exists(d): d = f'{b} ({n}){e}'; n += 1
-            shutil.move(f, d); moved.append(os.path.basename(f))
+            vs_gentle.move(f, d); moved.append(os.path.basename(f))
     try:
         if what in ('hl', 'both'): mv(R.get('_out'))
         if what in ('orig', 'both'):

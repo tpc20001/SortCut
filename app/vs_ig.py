@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import vs_gentle
 import string
 import sys
 import threading
@@ -414,7 +415,7 @@ def _mv1(a, b):
     except OSError:
         pass
     tmp = b + '.igpart'
-    shutil.copy2(a, tmp)
+    vs_gentle.copy2(a, tmp)                                                      # V0.9.20 🐢 慢慢複製
     if os.path.getsize(tmp) != os.path.getsize(a):
         try: os.remove(tmp)
         except Exception: pass

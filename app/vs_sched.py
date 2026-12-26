@@ -22,8 +22,11 @@ TIDY = ('meta', 'hash', 'health', 'repair', 'ana'); DROP = 600.0                
 ACT2 = (('dance_b', '跳舞（第二張卡）', 'cpu'), ('brain_b', 'AI 大腦（第二張卡）', 'cpu'))     # V0.9.12 兩張卡：第二張上的工作跟中央管的那張卡無關 → 報成不佔顯示卡，有人要整張 3060 時照樣跑
 MACH = ('1060', '3060', '4080')
 S = sys.__dict__.setdefault('_vs_sched', {})                                    # 熱更新後還是同一份
-for _k, _v in (('D', None), ('E', None), ('hold', {}), ('go', {}), ('eta', {}), ('me', ''), ('kick', 0.0), ('mode', ''), ('h0', {})): S.setdefault(_k, _v)
+for _k, _v in (('D', None), ('E', None), ('hold', {}), ('go', {}), ('eta', {}), ('me', ''), ('kick', 0.0), ('mode', ''), ('h0', {}), ('ramp', {}), ('st', {}), ('qc', {})): S.setdefault(_k, _v)
 GEN = object()
+S.setdefault('t0', time.time()); BOOT = 20.0; RAMP = 60.0                          # 剛開：最多等 20 秒，先問有沒有被按先停；放行後第一分鐘慢慢加
+KB = {}
+for _k, _v in list(BGK.items()) + [(x, 'tidy') for x in TIDY]: KB.setdefault(_v, []).append(_k)
 
 
 # ---------------------------------------------------------------- 設定
@@ -108,7 +111,7 @@ def managing(): return resp() is not None
 def _why(aid):
     try: t = S['D'].reason(aid)
     except Exception: t = ''
-    return '🚦 ' + (t or '調度中心：先讓別的軟體用') + ('（到效能調度按「放行」就會接著做）' if '先停' in t else '（輪到時自己接著做）')
+    return '🚦 ' + (t or '調度中心：先讓別的軟體用') + ('（到效能調度按「繼續」就會接著做）' if '先停' in t else '（輪到時自己接著做）')
 
 
 def _held(aid):
@@ -116,17 +119,39 @@ def _held(aid):
     try: h = S['D'].held(aid)
     except Exception: h = False
     if h: S['h0'].setdefault(aid, time.time())
-    else: S['h0'].pop(aid, None)
+    elif S['h0'].pop(aid, None): S['ramp'][aid] = time.time()                    # 放行：第一分鐘慢慢加
     return h
+
+
+def _boot():
+    """剛開程式、還沒跟中央講到話：先等一下（最多 20 秒；連不到就照跑）→ 才知道哪些被按了先停."""
+    D = S.get('D')
+    if D is None or D.r is not None or not D.ready() or D.fails >= 2 or time.time() - S['t0'] > BOOT: return ''
+    return '🚦 剛開，先問效能調度有沒有按先停'
+
+
+def free(aid):
+    """V0.9.20 使用者在效能調度按了「繼續」：回按的時間（0＝沒有）. 不是 0 → 自己以前的暫停、別的軟體叫停的都不擋；保護（過熱、斷電、硬碟滿、1060 錄影）照舊."""
+    try: return S['D'].forced(aid)
+    except Exception: return 0
+
+
+def free_any():
+    """有任何一個功能被按了「繼續」（而且不是在 1060）→ 舊的讓路（ResLink 握手、budget.json、gpu_share.json）整套不聽."""
+    return S['me'] != '1060' and any(free(a[0]) for a in ACTS + ACT2)
+
+
+def slow_n(aid, n):
+    """放行後第一分鐘一個一個加，不要一次全開."""
+    t = time.time() - S['ramp'].get(aid, 0); return n if t >= RAMP else min(n, 1 + int(t / 15))
 
 
 def bgw(aid, work=False):
     """轉檔、CPU 類的（不用先問，中央只會叫它先停）：現在可以開新的一件嗎？'' ＝可以. work＝手上真的有工作在等（回報「在等」用）."""
-    a = _a(aid)
-    if a is None or a.get('go') is not False: S['h0'].pop(aid, None); S['hold'].pop(aid, None); return ''
-    _held(aid)
+    a = _a(aid); h = _held(aid); b = _boot()                                     # V0.9.20 「先停」不用等調度的總開關
+    if not h and not b and (a is None or a.get('go') is not False): S['hold'].pop(aid, None); return ''
     if work: S['hold'][aid] = time.time()
-    return _why(aid)
+    return b or _why(aid)
 
 
 def kind(k):
@@ -156,9 +181,9 @@ def ask(aid):
 
 def gate(aid):
     """這個動作現在可以跑嗎：'' ＝可以；其他＝為什麼要等. 要開工、或跑到一半，都每秒問一次就好."""
-    r = resp(); now = time.time()
-    if r is None: S['go'][aid] = now; S['hold'].pop(aid, None); S['h0'].pop(aid, None); return ''
-    _held(aid)
+    r = resp(); now = time.time(); h = _held(aid); b = _boot()
+    if h or b: S['hold'][aid] = now; return b or _why(aid)
+    if r is None: S['go'][aid] = now; S['hold'].pop(aid, None); return ''
     a = _a(aid); why = ''; ask = False
     if a is None or S['D'].acked.get(aid) not in ('wait', 'run'):
         why = '🚦 先問一下調度中心'; ask = now - S['kick'] > 1
@@ -185,7 +210,7 @@ def share(aid):
 
 def unload(aid):
     """要把模型從顯示卡放掉嗎：中央說要、或「先停」超過 10 分鐘."""
-    a = _a(aid); return bool(a and a.get('go') is False and (a.get('unload') or time.time() - S['h0'].get(aid, 9e18) > DROP))
+    a = _a(aid); return bool(a and a.get('go') is False and a.get('unload')) or time.time() - S['h0'].get(aid, 9e18) > DROP
 
 
 def cpu():
@@ -255,12 +280,159 @@ def _doing(E):
     return o
 
 
+def _left(E, aid):
+    """V0.9.20 還有幾件在等（被先停也要數；在回報的那條背景線上，最多一分鐘問一次資料庫）；None＝不知道."""
+    c = S['qc'].get(aid)
+    if c and time.time() - c[0] < (60 if aid in ('conv', 'thumb', 'dance', 'smooth') else 4): return c[1]
+    n = None; D = sys.modules.get('vs_dance')
+    try:
+        q1 = lambda w: int(E.db.one(f'SELECT COUNT(*) FROM (SELECT 1 FROM files WHERE {w} LIMIT 100000)')[0])
+        if aid == 'conv': n = q1('cv_state=1 AND missing=0')
+        elif aid == 'thumb': n = q1('th_state=0 AND probed=1 AND has_v=1 AND missing=0 AND length(arch)=0')
+        elif aid == 'cut': n = len(E.cut_q)
+        elif aid == 'xfer':
+            X = E.__dict__.get('_xferG'); Q = (E.cfg.get('xferq') or []) if X is not None else []
+            n = sum(1 for j in Q if j.get('state') in ('wait', 'run', 'pause')) + len(getattr(E, '_cq', None) or []) + (1 if (E.cfg.get('disk_move') or {}).get('state') == 'run' else 0)
+        elif aid == 'slim':
+            s = getattr(getattr(getattr(sys.modules.get('fc_app'), 'ENG', None), 'slim', None), 'st', None) or {}
+            if s.get('run'): n = max(0, int(s.get('total') or 0) - int(s.get('n') or 0))
+        elif aid in ('ai_brain', 'brain_b'):
+            G = getattr(sys, '_vs_b2G', None) or {}; j = (G.get('ev') or {}).get('job') or {}
+            if j.get('left') is not None and (E.cfg.get('b2_job') or {}).get('phase') != 'done': n = int(j.get('left') or 0)
+        elif D is not None and aid in ('dance', 'dance_b'):
+            h = D._hcfg(E); c_ = D._cfg(E)
+            if h.get('on'): n = int(D.HS.get('wait') or 0) + len(D.HS.get('scs') or ())
+            elif c_.get('src') and (c_.get('auto') or D.S['job'].get('run')): n = (D.left_brief(E) or {}).get('n')
+        elif D is not None and aid == 'smooth' and D._cfg(E).get('smooth'): n = len(D.smooth_left(E))
+    except Exception: n = None
+    S['qc'][aid] = (time.time(), n); return n
+
+
+def _clean(t):
+    """給中央看的一行字：不能有檔名、路徑、網址."""
+    t = re.sub(r'https?://\S+|[A-Za-z]:\\\S*|\S+\.(?:mp4|mkv|mov|avi|ts|jpg|png|exe|json)\b', '…', str(t or ''), flags=re.I)
+    return re.sub(r'^[^\w「（]+', '', t).strip()[:40]
+
+
+def _block(E, aid):
+    """V0.9.20 有工作在等、卻沒在跑：被誰（什麼）停著. 只報自己這邊的原因（中央自己叫停的它知道）；沒有就空的."""
+    if _held(aid): return ''
+    try:
+        F = getattr(sys.modules.get('fc_app'), 'ENG', None) if aid in ('tidy', 'slim') else None
+        for k in KB.get(aid, ()):
+            e = F if aid == 'tidy' else E
+            if e is None: continue
+            if (getattr(e, 'bg_pause', None) or {}).get(k):
+                w = ((e.cfg.get('bg_pw') or {}).get(k) or ['', 0])
+                return _clean('在 SortCut 按了暫停' + (time.strftime('（%m/%d %H:%M）', time.localtime(w[1])) if w[1] else ''))
+            if k in (getattr(e, 'bg_auto', None) or {}): return _clean(e.bg_auto[k])
+        if aid in KB and E.boot_left() > 0: return f'剛開程式，{int(E.boot_left())} 秒後開始'
+        if aid in ('conv', 'thumb'):
+            w = E.bg_sched_hold(aid)
+            if w: return _clean(w)
+        if aid in ('conv', 'thumb', 'cut', 'slim'):
+            import vs_yield; y = vs_yield.get(); w = y.hold(aid) if y is not None else ''
+            if w and '🚦' not in w: return _clean(w)
+        if aid == 'xfer':
+            if (getattr(E, 'bg_pause', None) or {}).get('move') and (E.cfg.get('disk_move') or {}).get('state') == 'run' or getattr(E, '_cpause', False): return '在 SortCut 按了暫停'
+            X = E.__dict__.get('_xferG') or {}; L = [x for x in list(X.get('live', {}).values()) if x.get('run')]
+            if L and all(x.get('pause') for x in L): return '在 SortCut 按了暫停'
+            if not L:
+                Q = [j for j in (E.cfg.get('xferq') or []) if j.get('state') in ('wait', 'pause')]
+                if Q and all(j['state'] == 'pause' for j in Q): return '在 SortCut 按了暫停'
+                if Q: return _clean(next((j.get('msg') for j in Q if j['state'] == 'wait'), ''))
+        if aid in ('ai_brain', 'brain_b'):
+            G = getattr(sys, '_vs_b2G', None) or {}; j = E.cfg.get('b2_job') or {}
+            if G.get('paused'): return '在 SortCut 按了暫停'
+            if j and not j.get('on') and j.get('phase') != 'done': return '在 SortCut 按了停止'
+            if G.get('yld') and '🚦' not in str(G['yld']): return _clean(G['yld'])
+        if aid in ('dance', 'dance_b'):
+            D = sys.modules.get('vs_dance')
+            if D is not None:
+                if D.TURN.get('wait'): return '輪到 AI 大腦用顯示卡'
+                if E.boot_left() > 0 and not D.S['job'].get('run'): return f'剛開程式，{int(E.boot_left())} 秒後開始'
+                W = [str(w.get('why') or w.get('msg') or '') for w in list((D.S.get('jw') or {}).values()) if isinstance(w, dict)]
+                w = next((x for x in W if '熱' in x or '還給' in x or '閒下來' in x or '記憶體不夠' in x), '')
+                if w and not any(isinstance(x, dict) and x.get('cur') and not x.get('paused') for x in list((D.S.get('jw') or {}).values())): return _clean(w)
+    except Exception: pass
+    return ''
+
+
+def _for(E, aid):
+    """在幫哪一台做（自己的不報）."""
+    D = sys.modules.get('vs_dance')
+    try:
+        if D is None: return ''
+        w = lambda n: next((m for k, m in (('797CHJD', '1060'), ('3060', '3060'), ('ACTDRP6N', '4080'), ('4080', '4080')) if k in str(n).upper()), '')
+        if aid == 'dance' and D.HS.get('scs') and not D.S['job'].get('cur'): return w(urllib.parse.urlparse(D._hcfg(E).get('master') or '').hostname) or '3060'
+        if aid == 'to480': return next((x for x in (w(D.lab(k)) or w(k) for k, v in list(D.HL.items()) if time.time() - v.get('seen', 0) < 600) if x), '')
+    except Exception: pass
+    return ''
+
+
+def _undo(E, aid):
+    """V0.9.20 使用者在效能調度按了「繼續」：SortCut 自己以前的暫停、舊的讓路通通解開（每按一次做一次）. 保護用的不動. 整理成表在 PAUSES."""
+    did = []
+    def t(name, fn):
+        try:
+            if fn(): did.append(name)
+        except Exception: E.log.err('🚦 解開暫停')
+    D = sys.modules.get('vs_dance'); B = sys.modules.get('vs_brain2'); X = sys.modules.get('vs_xfer'); F = getattr(sys.modules.get('fc_app'), 'ENG', None); e = F if aid == 'tidy' else E
+    def bg(e, k): on = k in e.bg_pause or k in e.bg_auto; (e.bg_set_pause(k, False, '效能調度按了繼續') if on else None); return on
+    if e is not None:
+        for k in KB.get(aid, ()):
+            if k in getattr(e, 'bg_pause', {}) or k in getattr(e, 'bg_auto', {}): t('暫停', lambda: bg(e, k))
+    if hasattr(E, 'boot_left') and E.boot_left() > 0: E.boot_go = True; did.append('剛開程式的等待')
+    S['ramp'][aid] = time.time()
+    if aid == 'xfer':
+        if 'move' in getattr(E, 'bg_pause', {}): t('搬硬碟的暫停', lambda: bg(E, 'move'))
+        if getattr(E, '_cq', None): t('複製的暫停', lambda: (E.copy_ctl('resume'), E.copy_kick()))
+        if X is not None and any(j.get('state') in ('pause', 'wait', 'run') for j in (E.cfg.get('xferq') or [])): t('搬檔的暫停', lambda: X.ctl(E, 0, 'resume_all'))
+    if aid in ('ai_brain', 'brain_b') and B is not None:
+        G = B.G; j = dict(E.cfg.get('b2_job') or {})
+        if G.get('paused'): t('AI 大腦的暫停', lambda: B.pause(E, ''))
+        if j and not j.get('on') and j.get('phase') not in ('done', None) and time.time() - float(j.get('stop_t') or 0) < 7 * 86400: t('AI 大腦的停止', lambda: B.job_start(E, j.get('only') or None, j.get('model') or None))
+    if D is not None and aid in ('dance', 'dance_b', 'ai_brain', 'brain_b'):
+        if D.TURN.get('prio') or D.TURN.get('wait'): D.TURN.update(who='dance' if 'dance' in aid else 'ai', until=0, prio=False); did.append('輪流')
+        if 'dance' in aid: t('', lambda: (D.kick(E), 0)[1])
+    if D is not None and aid == 'smooth': D.SMQ['stop'] = False; t('', lambda: (D.smooth_kick(E), 0)[1])
+    S['qc'].pop(aid, None); did = [x for x in dict.fromkeys(did) if x]
+    E.log.w(f"🚦 {dict((a[0], a[1]) for a in ACTS + ACT2).get(aid, aid)}：你在效能調度按了「繼續」" + (f"，解開了 {'、'.join(did)}" if did else ''))
+
+
+# 所有「會停別人」「會被停」的地方（給改程式的人看；每一種都要能被「繼續」解開，保護除外）
+PAUSES = (('後台暫停／電腦忙自動讓路', 'conv thumb cut slim tidy', '_undo'), ('設定的時段', 'conv thumb xfer', '按繼續 12 小時內不擋'), ('剛開程式等 2 分鐘', '全部', '_undo'),
+          ('跳舞和 AI 大腦輪流、插隊', 'dance ai_brain', '_undo；被先停的那個不佔位子'), ('ResLink 握手、budget.json、gpu_share.json', '全部', 'free_any() → 不聽'), ('借來的卡還人', 'dance_b brain_b', 'free() → 不擋'),
+          ('AI 大腦暫停／停止', 'ai_brain', '_undo'), ('搬檔、搬硬碟、複製到上傳的暫停', 'xfer', '_undo'), ('整理讓 SortCut 先用硬碟', 'tidy', 'free() → 不擋'),
+          ('【保護】過熱、斷電警報、硬碟滿、顯示記憶體不夠、OBS 錄影、1060 錄影、主程式卡住', '全部', '照舊，會寫是哪一種'))
+
+
+def _after(E, D):
+    """每次跟中央講完話：「繼續」有沒有又被按一次（記在設定裡，重開也記得）；誰停了、什麼時候接回來寫一行 LOG."""
+    if not D.linked(): return
+    F = dict(E.cfg.get('sched_force') or {}); now = time.time(); L = dict((a[0], a[1]) for a in ACTS + ACT2); ch = []
+    for aid in L:
+        n = D.forced(aid)
+        if n > int(F.get(aid) or 0): F[aid] = n; ch.append(aid)
+    if ch:
+        E.cfg.set('sched_force', F)
+        for aid in ch:
+            if now - F[aid] < 86400: _undo(E, aid)                               # 很久以前按的（剛更新到這版）：記下來就好
+        D.poke()
+    for aid in L:
+        h = D.held(aid); w = h and '在效能調度按了「先停」' or (D.mine.get(aid) == 'wait' and (S.get('blk') or {}).get(aid) or D.reason(aid) if D.mine.get(aid) == 'wait' else '')
+        o = S['st'].get(aid)
+        if w and o is None: S['st'][aid] = [now, w, False]
+        elif w and o[2] is False and (h or now - o[0] > 30): o[2] = True; E.log.w(f'🚦 {L[aid]} 停在這裡：{w}')
+        elif not w and o is not None:
+            S['st'].pop(aid)
+            if o[2]: E.log.w(f'🚦 {L[aid]} 繼續了（停了 {(now - o[0]) / 60:.0f} 分鐘：{o[1]}）')
+
+
 def _queued(E, aid):
     """被叫停的時候才問：後面真的還有工作在排嗎（在回報的那條背景線上，不是畫面）."""
     try:
-        if aid == 'cut': return bool(E.cut_q)
-        if aid == 'conv': return E.db.one('SELECT 1 FROM files WHERE cv_state=1 AND missing=0 LIMIT 1') is not None
-        if aid == 'thumb': return E.db.one('SELECT 1 FROM files WHERE th_state=0 AND probed=1 AND has_v=1 AND missing=0 AND length(arch)=0 LIMIT 1') is not None
+        if aid not in ('tidy',): return bool(_left(E, aid))
         if aid == 'tidy': return bool((E.fc_bg() or {}).get('hold'))
     except Exception: pass
     return False
@@ -296,8 +468,17 @@ def actions(E):
     now = time.time(); W = _doing(E); acts = []
     for aid, lab, kind in ACTS + (ACT2 if _dual() else ()):
         b, p, note = W.get(aid) or (False, None, ''); st = _state(aid, b, now)
-        if st == 'idle' and bgw(aid) and _queued(E, aid): st = 'wait'
+        q = _left(E, aid); bl = ''
+        if st == 'idle' and _queued(E, aid):
+            if bgw(aid): st = 'wait'
+            else:                                                                 # V0.9.20 不是中央停的：自己這邊的原因；要用顯示卡算的不報「在等」（免得別人白白讓它）
+                bl = _block(E, aid); st = 'wait' if bl and kind != 'compute' else st
+        elif st != 'idle' and b and aid in ('xfer', 'dance', 'dance_b', 'ai_brain', 'brain_b'): bl = _block(E, aid)
         a = {'id': aid, 'label': lab, 'kind': kind, 'state': st}
+        if q is not None: a['q'] = max(0, int(q))
+        if bl: a['block'] = bl
+        S.setdefault('blk', {})[aid] = bl; f_ = _for(E, aid) if st != 'idle' else ''
+        if f_ and f_ != S['me']: a['for'] = f_
         if p is not None and b: a['prog'] = round(max(0.0, min(100.0, float(p))))
         if note and b: a['note'] = note[:24]
         if aid == 'xfer':                                                         # V0.9.17 可以調速度的功能：現在幾 MB/s、上限多少（0＝自動）
@@ -325,6 +506,12 @@ def _idle():
 
 class _D(SC.Dispatch):
     """公版客戶端一字不改；回報多帶一欄 use（規格 14.3）：整套連子程式用了整台的幾 % CPU、顯示卡."""
+    def step(self):
+        nx = super().step()
+        try: _after(S['E'], self)
+        except Exception: S['E'].log.err('🚦 效能調度')
+        return nx
+
     def report(self):
         d = super().report()
         try:
