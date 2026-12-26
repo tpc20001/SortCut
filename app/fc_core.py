@@ -541,6 +541,7 @@ class Engine:
                        ('VGridBoss', lambda: self._pool_boss('vgrid', self.vc.pre_fetch, self.vc.pre_work, 'vgrid_n', 1, '🎞 分類預覽（16 格）'))):
             threading.Thread(target=fn, name=nm, daemon=True).start()
         if old is not None: threading.Thread(target=self._prev_gc, name='PrevGC', daemon=True).start()
+        threading.Thread(target=self._tk_once, name='FcTkMark', daemon=True).start()
 
     def retire(self):
         """熱更新：不再接新工作（正在做的照做完）."""
@@ -1709,12 +1710,26 @@ class Engine:
         return {'ok': True, 'n': n, 'rows': R, 'kinds': K}
 
     # ================================================================ 🚫 不要整理的資料夾（V0.1.62）：裡面的檔 state='skip'，所有工具都不列；移出清單就恢復
+    def tk_mark(self):
+        """V0.9.23 TikLive 自己的暫存資料夾（看完它會自己刪）：不整理、不比對重複（那裡面是原檔的複本，不能拿來當「已經有一份」）."""
+        return sum(max(0, self.db.x("UPDATE files SET state='skip' WHERE state='' AND path LIKE ?", (f'%{os.sep}{d}{os.sep}%',))) for d in ('TikLive 工作暫存', 'TikLive 舊帳號暫存'))
+
+    def _tk_once(self):
+        try:
+            for _i in range(40):
+                time.sleep(1)
+                if not self.alive(): return
+            n = self.tk_mark()
+            if n: self.fc_cache['t'] = 0; self.log.w(f'🚫 TikLive 的暫存資料夾：{n:,} 個檔不列入（檔案沒動）')
+        except Exception: self.log.err('🚫 TikLive 的暫存')
+
     def skip_mark(self):
         L = [os.path.normpath(p).rstrip('\\/') + os.sep for p in self.fc_list('skip_dirs')]
         n0 = self.db.x("UPDATE files SET state='' WHERE state='skip'")
         n = 0
         for p in L:
             n += max(0, self.db.x("UPDATE files SET state='skip' WHERE state='' AND path LIKE ? ESCAPE '^'", (fcore.like_esc(p) + '%',)))
+        n += self.tk_mark()
         if n or n0: self.fc_cache['t'] = 0; self.fc_kick()
         if n != n0: self.log.w(f'🚫 不整理的資料夾：{n:,} 個檔不列入')
         return n

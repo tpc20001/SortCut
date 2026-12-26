@@ -15,6 +15,12 @@ CH = 4 << 20
 CAP = 60.0                                                                       # 平常最快幾 MB/s（使用者設的、效能調度給的更低就照低的）
 CAP60 = 10.0                                                                     # 1060 要錄影：最多這麼快
 BLIND = 10.0                                                                     # 看不到用量的時候
+TKD = ('tiklive 工作暫存', 'tiklive 舊帳號暫存')                                  # V0.9.23 TikLive 自己的暫存資料夾（看完它自己會刪）：SortCut 不掃、不搬、不轉（試算表「對接」TikLive V1.6.20）
+
+
+def tkd(p):
+    """這個路徑是不是（在）TikLive 的暫存資料夾裡."""
+    return any(x.strip().lower() in TKD for x in str(p or '').replace('/', '\\').split('\\'))
 
 
 def load(paths=(), own=True):

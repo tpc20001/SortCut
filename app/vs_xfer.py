@@ -18,7 +18,7 @@ CH = 4 * 1024 * 1024
 SMALL = 8 * 1024 * 1024
 SYNC_EVERY = 32 * 1024 * 1024
 SAMPLE = 65536
-SKIP_DIRS = {'$recycle.bin', 'system volume information'}
+SKIP_DIRS = {'$recycle.bin', 'system volume information', 'tiklive 工作暫存', 'tiklive 舊帳號暫存'}      # V0.9.23 TikLive 的暫存：不搬、也不算「目標已經有」（它看完會自己刪）
 LIVE = ('resumed', 'run', 'pause', 'msg', 'done_b', 'done_n', 'skip', 'total_b', 'total_n', 'scan', 'cur', 'cur_sz', 'cur_b', 'lat', 'lim', 'note', 't0', 't1')
 
 
@@ -490,7 +490,7 @@ def _watch_loop(E):
                 if not os.path.isdir(w['src']): continue
                 seen = set(w.get('seen') or []); now = time.time(); ready = []
                 for e in os.scandir(w['src']):
-                    if e.name in seen or e.name.endswith(('.sortcut_part', '.sortcut_part.pos', '.crdownload', '.part', '.tmp', '.download')) or (w.get('junk') and _junk(e.name)): continue
+                    if e.name in seen or e.name.lower() in SKIP_DIRS or e.name.endswith(('.sortcut_part', '.sortcut_part.pos', '.crdownload', '.part', '.tmp', '.download')) or (w.get('junk') and _junk(e.name)): continue
                     try:
                         st = e.stat(); sig = (st.st_size, st.st_mtime) if e.is_file() else sum(1 for _ in os.scandir(e.path))
                     except OSError: continue
@@ -623,7 +623,7 @@ def _boss(E):
                         m_ = f"等 {'、'.join(sorted(set(hv)))} 做完"; started = started or j.get('msg') != m_; j['msg'] = m_; busy |= set(j.get('disks') or []); continue
                     j['state'] = 'run'; j['msg'] = '開始'; busy |= set(j.get('disks') or []); started = True
                     L = G['live'][j['id']] = {'run': True, 'pause': False, 'stop': False, 'msg': '開始掃…', 'done_b': 0, 'done_n': 0, 'skip': 0, 'fail': [],
-                                              'total_b': 0, 'total_n': 0, 'scan': True, 'cur': '', 'lat': 0, 'lim': 0, 't0': time.time(), 'hist': collections.deque(maxlen=80), 'cap_live': int(j.get('cap') or 0)}
+                                              'total_b': 0, 'total_n': 0, 'scan': True, 'cur': '', 'lat': 0, 'lim': 0, 't0': time.time(), 'hist': collections.deque(maxlen=80), 'cap_live': int(j.get('cap') or 0), 'rb': 0}
                     threading.Thread(target=_run, args=(E, dict(j), L), name=f"VsXfer{j['id']}", daemon=True).start()
                 if started: _saveQ(E, Q); G['had_run'] = G.get('had_run') or any(j['state'] == 'run' for j in Q)
                 anyrun = any(j['state'] in ('run', 'wait') for j in Q)
@@ -948,7 +948,7 @@ def _copy(src, dst, sz, L, pace):
     part = dst + '.sortcut_part'
     if sz <= SMALL:                                                              # 小檔：一次讀寫完；累積到 32 MB 才 fsync 一次
         with open(src, 'rb') as fi, open(part, 'wb') as fo:
-            t_ = time.time(); buf = fi.read(); fo.write(buf); _cap(L) or _rest(L, (time.time() - t_) * 0.25); n = len(buf); L['done_b'] += n; L['cur_b'] = n; pace.wrote(n)
+            t_ = time.time(); buf = fi.read(); fo.write(buf); _cap(L) or _rest(L, (time.time() - t_) * 0.25); n = len(buf); L['done_b'] += n; L['rb'] = L.get('rb', 0) + n; L['cur_b'] = n; pace.wrote(n)      # V0.9.23 rb＝真的寫過去的（跳過的不算），算速度用
             if pace.due(): pace.sync(fo)
     else:
         pos = _resume_at(src, part, sz) if os.path.exists(part) else 0
@@ -966,7 +966,7 @@ def _copy(src, dst, sz, L, pace):
                 t_ = time.time(); buf = fi.read(CH)
                 if not buf: break
                 if time.time() - t_ > 2: L['note'] = f'來源讀很慢（{time.time() - t_:.1f} 秒）'
-                fo.write(buf); n = len(buf); L['done_b'] += n; L['cur_b'] = L.get('cur_b', 0) + n; dt_ = time.time() - t_; pace.wrote(n)
+                fo.write(buf); n = len(buf); L['done_b'] += n; L['rb'] = L.get('rb', 0) + n; L['cur_b'] = L.get('cur_b', 0) + n; dt_ = time.time() - t_; pace.wrote(n)
                 if not _cap(L): _rest(L, dt_ * 0.25)                              # V0.9.21 🐢 沒設上限也不衝到 100%
                 L['hist'].append((time.time(), L['done_b'])); _spd(L)
                 if pace.due(): ck()

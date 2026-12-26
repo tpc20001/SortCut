@@ -28,7 +28,7 @@ IMG = {'.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.gif'}
 VID = {'.mp4', '.mov', '.m4v', '.webm'}
 EXTS = IMG | VID
 LV = [('S', '家人朋友', '#ffc94d'), ('A', '保存', '#45d483'), ('B', '普通', '#2ec4b6'), ('E', '觀察', '#4dc9ff'), ('F', '不要了', '#ff4d6d')]
-SKIP = {'windows', 'program files', 'program files (x86)', 'programdata', '$recycle.bin', 'system volume information', 'appdata', '$windows.~bt', '$windows.~ws', 'recovery', 'node_modules', '.git'}
+SKIP = {'windows', 'program files', 'program files (x86)', 'programdata', '$recycle.bin', 'system volume information', 'appdata', '$windows.~bt', '$windows.~ws', 'recovery', 'node_modules', '.git', 'tiklive 工作暫存', 'tiklive 舊帳號暫存'}
 LOGD, DUPD = '_IG整理紀錄', '_重複'
 
 R_A = re.compile(r'^([A-Za-z0-9._]{1,30}) ([A-Za-z0-9_-]{8,40}) (\d{1,3})(\.[A-Za-z0-9]+)$')

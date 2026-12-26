@@ -12,7 +12,7 @@ import fc_fcore as fcore
 IMG = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic', '.heif', '.tif', '.tiff', '.jfif'}
 NATIVE = {'.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.jfif': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp'}
 RAW_MAX = 4_000_000                                                             # 原檔小於這個直接給（不用等縮圖）
-SKIP = {'$recycle.bin', 'system volume information', 'recycler', '$windows.~bt', 'windows', 'program files', 'program files (x86)', 'programdata', 'appdata'}
+SKIP = {'$recycle.bin', 'system volume information', 'recycler', '$windows.~bt', 'windows', 'program files', 'program files (x86)', 'programdata', 'appdata', 'tiklive 工作暫存', 'tiklive 舊帳號暫存'}
 
 
 def drives():

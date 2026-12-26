@@ -17,6 +17,8 @@ except ValueError: DOGV = 180.0
 A = None; np = None; Image = None
 _OUT = threading.Lock()
 
+TKD = ('tiklive 工作暫存', 'tiklive 舊帳號暫存')                                  # V0.9.23 TikLive 自己的暫存資料夾：不看、不做
+
 
 class SysErr(Exception):
     """V0.8.96 不是某一個檔案的錯（模型算不動、硬碟不見了、ffmpeg 開不了）：這一段先停、主程式等一下再試；檔案不記成壞檔."""
@@ -380,12 +382,14 @@ class Worker:
     # ---- V0.9.08 🚫 排除資料夾
     def set_ex(self, L): self.ex = tuple(os.path.normcase(os.path.normpath(str(x))).rstrip(os.sep) + os.sep for x in (L or []) if x)
 
-    def in_ex(self, d): return bool(getattr(self, 'ex', ())) and (os.path.normcase(d).rstrip(os.sep) + os.sep).startswith(self.ex)
+    def in_ex(self, d):
+        if any(x.lower() in TKD for x in str(d).split(os.sep)): return True          # V0.9.23 TikLive 的暫存資料夾：一律不看
+        return bool(getattr(self, 'ex', ())) and (os.path.normcase(d).rstrip(os.sep) + os.sep).startswith(self.ex)
 
     def ex_apply(self):
         """資料庫裡：在排除裡面的 → 3；標 3 但已經不排除的 → 回來（做過的＝好了、沒做的＝待做）."""
         C = {}; off = []; on = []
-        for i, f, s_, nf in self.db.q('SELECT id, folder, state, nf FROM files' + ('' if getattr(self, 'ex', ()) else ' WHERE state=3')):
+        for i, f, s_, nf in self.db.q('SELECT id, folder, state, nf FROM files' + ('' if getattr(self, 'ex', ()) else " WHERE state=3 OR folder LIKE '%TikLive %暫存%'")):
             x = C.get(f)
             if x is None: x = C[f] = self.in_ex(f or '')
             if x and s_ != 3: off.append((i,))

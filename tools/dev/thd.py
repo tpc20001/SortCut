@@ -43,7 +43,7 @@ assert E.cfg['dance_hand']['st'] == 'done' and E.cfg['dance_hand']['sum'] == sm 
 TKF = os.environ.get('TIK', '/home/claude/tik') + '/app/oldsc.py'
 if os.path.exists(TKF):                                                            # 有 TikLive 的程式（V1.6.12 的 app/oldsc.py）就真的拿它來讀；雲端沒有就只對格式
     sp = importlib.util.spec_from_file_location('oldsc', TKF); K = importlib.util.module_from_spec(sp); sp.loader.exec_module(K)
-    HS_, HT = K.hand(J); assert HS_ == {'t': d['t'], 'n': 7, 'ok': 3, 'none': 3, 'bad': 1}, HS_; assert K.HAND == D.HAND and K.VID == D.VID
+    HS_, HT = K.hand(J); assert {k: HS_[k] for k in ('t', 'n', 'ok', 'none', 'bad')} == {'t': d['t'], 'n': 7, 'ok': 3, 'none': 3, 'bad': 1} and all(d['sum'].get(k) == v for k, v in (HS_.get('sum') or {}).items()), HS_; assert K.HAND == D.HAND and K.VID == D.VID
     for k in F: s_ = os.stat(F[k]); assert K._key(F[k], s_) == D._key(F[k]) and HT[(os.path.basename(F[k]).lower(), s_.st_size)]['st'] == st[k]
     print('✔ 交接單：格式對、TikLive V1.6.12 的程式讀得懂', HS_)
 else: print('✔ 交接單：格式對（這裡沒有 TikLive 的程式，沒拿它來讀）')
@@ -63,7 +63,7 @@ import core; assert core._tk_frozen(E, F['沒看']) and not core._tk_frozen(E, o
 print('✔ 交接以後：結果檔、歷程、原檔一個位元都沒變；👍 ⭐ 另外記；精華可以自己丟；原片不能搬')
 # ---- 調度不再報 dance；清 480p 暫存；重開還是凍結、單子不重出
 import vs_sched as SC
-E.perf = types.SimpleNamespace(cpu=1, ram=1, gpu={}); E.bg_running = lambda k: 0; E.cut_q = []; E.bg_pause = {}; E.bg_auto = {}; E.bg_sched_hold = lambda k: ''; E.db = types.SimpleNamespace(one=lambda *a: (0,))
+E.perf = types.SimpleNamespace(cpu=1, ram=1, gpu={}); E.bg_running = lambda k: 0; E.cut_q = []; E.bg_pause = {}; E.bg_auto = {}; E.bg_sched_hold = lambda k: ''; E.db = types.SimpleNamespace(one=lambda *a: (0,), q=lambda s, *a: [] if 'ORDER BY' in s or 'GROUP BY' in s else [(0, 0, 0)])
 ids = [a['id'] for a in SC.actions(E)]; assert 'dance' not in ids and 'dance_b' not in ids and {'ai_brain', 'to480', 'smooth', 'conv', 'xfer'} <= set(ids), ids
 r = D.px_clear(E); assert r['ok']; time.sleep(1); assert not list((J / 'proxy').glob('*')) and snap() == S0 and os.path.exists(out + '/甲/別的_跳舞精華.mp4')
 m0 = (J / D.HAND).stat().st_mtime_ns; cf = json.loads(json.dumps(E.cfg)); sys.modules.pop('vs_dance'); import vs_dance as D2; D2.QUIET = 1; D2.HD.update(frz=False, load=0); E2 = eng(**cf)
@@ -109,11 +109,11 @@ while sum(1 for w in list((M0.S.get('jw') or {}).values()) if w.get('cur')) < 2 
 cur = sorted(w['cur'] for w in M0.S['jw'].values() if w.get('cur')); assert len(cur) == 2, cur; time.sleep(1)
 sys.modules.pop('vs_dance'); import vs_dance as D3; assert D3.TK and D3.S is M0.S and len(D3.oldies()) == 2 and not D3.S['job']['run']; D3.QUIET = 2; D3.HD['load'] = 0     # 熱更新：新的一份
 D3.kick(E5); time.sleep(1.5); v = D3.hand_view(E5); assert v['st'] == 'stop' and '這台還有 2 支在看' in v['msg'], v
-import vs_sched as SC2; E5.bg_running = lambda k: 0; E5.cut_q = []; E5.bg_pause = {}; E5.bg_auto = {}; E5.bg_sched_hold = lambda k: ''; E5.db = types.SimpleNamespace(one=lambda *a: (0,)); a5 = {a['id']: a for a in SC2.actions(E5)}; assert a5['dance'].get('q') == 0 and a5['dance'].get('note') == '看完就停', a5.get('dance')      # 手上那兩支還在看：照樣報（中央才會讓它看完），後面沒有在排的
+import vs_sched as SC2; E5.bg_running = lambda k: 0; E5.cut_q = []; E5.bg_pause = {}; E5.bg_auto = {}; E5.bg_sched_hold = lambda k: ''; E5.db = types.SimpleNamespace(one=lambda *a: (0,), q=lambda s, *a: [] if 'ORDER BY' in s or 'GROUP BY' in s else [(0, 0, 0)]); a5 = {a['id']: a for a in SC2.actions(E5)}; assert a5['dance'].get('q') == 0 and a5['dance'].get('note') == '看完就停', a5.get('dance')      # 手上那兩支還在看：照樣報（中央才會讓它看完），後面沒有在排的
 t0 = time.time()
 while D3.hand_view(E5)['st'] != 'done' and time.time() - t0 < 40: time.sleep(.3)
 d = json.load(open(T5 + '/dance/' + D3.HAND)); ok = sorted(x['n'] for x in d['items'] if x['st'] == 'ok'); assert ok == cur and d['sum']['none'] == 4 and len(d['items']) == 6, (ok, cur, d['sum'], LG[-5:])
 assert not D3.S['job']['run'] and not D3.oldies() and time.time() - t0 > 2; assert 'dance' not in [a['id'] for a in SC2.actions(E5)]; time.sleep(3); assert len([f for f in os.listdir(T5 + '/dance') if len(f) == 25]) == 2
 print(f'✔ 更新時正在看的 2 支：讓它看完、收下，沒有再接新的；{time.time() - t0:.0f} 秒後出交接單', d['sum'])
 assert not any(x.startswith('ERR') for x in LG), [x for x in LG if x.startswith('ERR')]
-print('\n'.join('   ' + x for x in LG if '交給 TikLive' in x or '幫手' in x)); print('✔ thd 全過'); os._exit(0)
+print('\n'.join('   ' + x for x in LG if '交給 TikLive' in x or '幫手' in x)); print('✔ thd 全過'); sys.stdout.flush(); os._exit(0)

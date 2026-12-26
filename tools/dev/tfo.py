@@ -22,11 +22,12 @@ D.TK = False                                                                    
 class Cf(dict):
     def set(s, k, v): s[k] = v
 LG = []; Q = {'conv': 7}
+def _q(s, a=()): return ([('.ts', 0, 'r', Q['conv'], 7 * 10 ** 9, 7 * 3600.0)] if Q['conv'] else []) if 'GROUP BY 1, 2, 3' in s else [] if 'ORDER BY' in s else [(0, 0, 0)]      # V0.9.23 還剩多少：排著 7 部 TS
 class En:
     data = T; ff = 'ffmpeg'; ffprobe = 'ffprobe'; perf = types.SimpleNamespace(cpu=30, ram=40, gpu={'name': 'RTX 3060'}, gpus=[]); boot_go = True; bg_pause = {}; bg_auto = {}; cut_q = []; _cq = []
     cfg = Cf(dance={'src': T + '/src', 'out': T + '/out', 'lpar': 1, 'auto': True}, sched_url=f'http://127.0.0.1:{srv.server_port}', sched_secret=K.key(W), sched_me='3060')
     log = types.SimpleNamespace(w=lambda m, *a: LG.append(m), err=lambda *a: LG.append('ERR ' + str(a) + __import__('traceback').format_exc()))
-    db = types.SimpleNamespace(one=lambda q, *a: (Q['conv'] if 'cv_state' in q else 0,))
+    db = types.SimpleNamespace(one=lambda q, *a: (Q['conv'] if 'cv_state' in q else 0,), q=_q)
     def boot_left(s): return 0 if s.boot_go else 99
     def bg_running(s, k): return 0
     def bg_sched_hold(s, k): return ''
@@ -65,6 +66,7 @@ put('dance', False); s = wait(lambda: act('dance').get('state') == 'run', 10, '�
 assert any('停在這裡' in x and '先停' in x for x in LG) and any('繼續了' in x for x in LG), LG; assert not any('ERR' in x for x in LG), LG
 # 自己的暫停：報 block，按繼續會解開；同一次不會再解第二次（重開也記得）
 E.bg_pause['conv'] = True; C.S['qc'].clear(); C.S['D'].poke(); wait(lambda: act('conv').get('blk'), 8, 'block'); a = act('conv'); assert a['state'] == 'wait' and a['q'] == 7 and '暫停' in a['blk'], a; print('✔ 自己按的暫停：', a['blk'], a['q'])
+assert a['wk'] == [{'w': 'TS 影片', 'n': 7, 'gb': 7.0, 'h': 7.0}] and '加入轉檔' in a['ab'], a; v = C.view(E); x = next(y for y in v['acts'] if y['id'] == 'conv'); assert x['work'][0]['n'] == 7 and x['all']['of'] == 7 and x['block'] and x['go'] is not None, x; assert all(y.get('ab') for y in K.st(W)['rep'][('3060', 'SortCut')]['acts']); print('✔ 中央收到：還有什麼、幾 GB、幾小時、每一格都有說明')
 put('conv', True); time.sleep(1.5); put('conv', False); wait(lambda: not E.bg_pause, 8, '解開暫停'); n = E.cfg['sched_force']['conv']; assert n and n == C.free('conv') and C.free_any()
 E.bg_pause['conv'] = True; C.S['D'].poke(); time.sleep(1.5); assert E.bg_pause, '同一次按的不能再解'; C.S['D'].stop(); C.S.update(D=None, sig=None, t0=time.time()); C.start(E); wait(lambda: C.S['D'].r); time.sleep(1.5); assert E.bg_pause; print('✔ 同一次只解一次，重開也記得')
 E.boot_go = False; put('conv', True); time.sleep(1.2); put('conv', False); wait(lambda: not E.bg_pause and E.boot_go, 8, '又按一次'); print('✔ 又按一次＝再解一次')
@@ -84,4 +86,4 @@ print(f'✔ 交給 TikLive：總開關開著時手上那支 {s1:.1f} 秒看完�
 # 幫別台：for；檔名不外流
 D.HS['scs'] = {'x': 1}; D.HS['sc'] = {'n': 1, 'pct': 5}; D.S['job']['stop'] = True; wait(lambda: not D.S['job']['run'], 12); E.cfg['dance'] = dict(E.cfg['dance'], helper={'on': True, 'master': 'https://the_tower_3060.x.ts.net', 'key': 'k', 'name': 'x'}); C.S['me'] = '4080'
 assert C._for(E, 'dance') == '3060', C._for(E, 'dance'); assert C._clean(r'等 E:\影片\a b.mp4 好 http://x/y?token=1') == '等 … … 好 …', C._clean(r'等 E:\影片\a b.mp4 好 http://x/y?token=1')
-rep = json.dumps(C.S['D'].report(), ensure_ascii=False); assert T not in rep and '.mp4' not in rep and K.key(W) not in rep; assert not any('ERR' in x for x in LG), LG; print('✔ 幫 3060 算會寫 for；沒有檔名、路徑、金鑰'); print('\n'.join(x for x in LG if '🚦' in x)); os._exit(0)
+rep = json.dumps(C.S['D'].report(), ensure_ascii=False); assert T not in rep and '.mp4' not in rep and K.key(W) not in rep; assert not any('ERR' in x for x in LG), LG; print('✔ 幫 3060 算會寫 for；沒有檔名、路徑、金鑰'); print('\n'.join(x for x in LG if '🚦' in x)); sys.stdout.flush(); os._exit(0)

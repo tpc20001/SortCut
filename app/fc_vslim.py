@@ -370,7 +370,7 @@ class Slim:
         ids = [int(x) for x in ids or []]
         if not ids: return {'ok': False, 'message': '沒有選影片'}
         q = q if q in QUAL else (self.E.cfg.get('slim_q') or 'auto'); self.E.cfg.set('slim_q', q)
-        self.st.clear(); self.st.update(run=True, n=0, total=len(ids), ok=0, bad=0, keep=0, saved=0, cur='', pct=0, cancel=False, err=[], q=q, phase='', done=[])
+        self.st.clear(); self.st.update(run=True, n=0, total=len(ids), ok=0, bad=0, keep=0, saved=0, cur='', pct=0, cancel=False, err=[], q=q, phase='', done=[], ids=ids)      # ids：status() 不會傳出去；算「還剩多少」用
         threading.Thread(target=self._job, args=(ids, q), name='VSlim', daemon=True).start()
         return {'ok': True, 'message': f'🗜 開始瘦身 {len(ids):,} 部（' + ('🎯 每部先找最省、畫質 ≥ 0.985 的設定' if q == 'auto' else QUAL[q][0]) + '；背景做，可以隨時停）'}
 
@@ -436,7 +436,7 @@ class Slim:
         E = self.E; S = self.st; C = self.cfg(); self._table()
         r = E.db.one("SELECT * FROM files WHERE id=? AND state=''", (fid,))
         if not r: return False, f'#{fid}：找不到（可能已經搬走）'
-        r = dict(r); src = r['path']; S['cur'] = os.path.basename(src); S['src'] = src; S['pct'] = 0; S['phase'] = '讀影片資訊'
+        r = dict(r); src = r['path']; S['cur'] = os.path.basename(src); S['src'] = src; S['pct'] = 0; S['phase'] = '讀影片資訊'; S['sz'] = r['size']; S['dur'] = float(r['dur'] or 0)
         if not os.path.exists(fcore.lp(src)): return False, f'{src}：檔案不見了'
         _x = getattr(__import__('sys').modules.get('fc_core'), 'EXT_HOLD', {}).get('conv')   # 嵌在 SortCut 裡：VS 轉檔已經排了這部就不重複轉
         if _x:

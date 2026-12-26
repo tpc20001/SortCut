@@ -84,7 +84,7 @@ def _key(p):
 # ④剪好的精華留著 ⑤效能調度不再報 dance、dance_b. 看以前結果的畫面照留；交接以後的 👍 ⭐、順滑版記在 Data\dance_marks.json（結果檔不能再改）.
 TK = True                                                                        # 測試舊流程時才關
 TKM = '💃 跳舞分析已經交給 TikLive 了：這裡不再看新的影片，以前的結果和精華照樣可以看'
-HAND = '_交接_TikLive.json'; TKBUF = 'TikLive 舊帳號暫存'                          # TKBUF：TikLive 自己的暫存資料夾（萬一放在「影片在哪」裡），不算這一批
+HAND = '_交接_TikLive.json'; TKD = ('tiklive 工作暫存', 'tiklive 舊帳號暫存')      # TKD：TikLive 自己的暫存資料夾（萬一放在「影片在哪」裡），不算這一批
 HD = S.setdefault('hand', {})
 for _k, _v in (('ok_t', 0.0), ('msg', ''), ('run', False), ('frz', False)): HD.setdefault(_k, _v)
 HD['load'] = time.time(); HD['ok_t'] = 0.0; QUIET = 20.0                         # 都停了以後再等 20 秒才出交接單（幫手交回來的結果可能還在路上）
@@ -111,7 +111,7 @@ def frozen_file(E, p):
     if not v: return False
     a = os.path.normcase(os.path.abspath(str(p)))
     if not a.startswith(v[0]) or a.startswith(v[1]) or os.path.splitext(a)[1].lower() not in VID or a.endswith(os.path.normcase('_跳舞精華.mp4')): return False
-    return not any(x.startswith(('_', '.')) or x == os.path.normcase(TKBUF) for x in a[len(v[0]):].split(os.sep)[:-1])
+    return not any(x.startswith(('_', '.')) or x.lower() in TKD for x in a[len(v[0]):].split(os.sep)[:-1])
 
 
 def _hand_busy(E):
@@ -148,7 +148,7 @@ def _hand_items(E):
     C = _Dirs(); jd = Path(jdir(E)); items = []; n = {'ok': 0, 'none': 0, 'part': 0, 'err': 0}
     for p in list_src(E):
         s = C.st(p)
-        if not s or (os.sep + TKBUF + os.sep) in p: continue
+        if not s: continue
         rp = _res_fast(E, p, C, jd); hit = rp is not None and str(rp) in _RC; R = _summary(rp) if rp else None
         st = 'none' if rp is None else 'err' if R is None or R.get('_err') else 'part' if R.get('_part') else 'ok'
         try: d = round(float((R or {}).get('dur') or 0), 1)
@@ -572,7 +572,7 @@ def list_src(E):
     if not src or not os.path.isdir(src): return L
     outn = os.path.normcase(os.path.abspath(c['out'])) if c['out'] else '\0'
     for r, ds, fs in os.walk(src):
-        ds[:] = [d for d in ds if os.path.normcase(os.path.abspath(os.path.join(r, d))) != outn and not d.startswith(('_', '.'))]
+        ds[:] = [d for d in ds if os.path.normcase(os.path.abspath(os.path.join(r, d))) != outn and not d.startswith(('_', '.')) and d.lower() not in TKD]
         for f in fs:
             if os.path.splitext(f)[1].lower() in VID and not f.endswith('_跳舞精華.mp4'): L.append(os.path.join(r, f))
     L.sort()

@@ -46,7 +46,7 @@ DEL_DIR = 'DELETE'                                                              
 ARCH2 = {'cut': '初剪', 'fav': '收藏', 'trash': '待刪', 'orig': '原檔備份'}
 SKIP_DIRS = {'$recycle.bin', 'system volume information', 'recycler', 'found.000', '$windows.~bt', '$windows.~ws', 'windows', 'program files',
              'program files (x86)', 'programdata', 'appdata', '$sysreset', 'msocache', 'videosift_data', ARCH_BASE.lower()} | {v.lower() for v in ARCH.values()}
-SKIP_DIRS |= {'_冗餘檔案'}   # V0.8.30 TikLive 的冗餘檔案區（TikLive 自己管）：SortCut 不收、不搬
+SKIP_DIRS |= {'_冗餘檔案', 'tiklive 工作暫存', 'tiklive 舊帳號暫存'}   # V0.8.30 TikLive 的冗餘檔案區（TikLive 自己管）：SortCut 不收、不搬；V0.9.23 加上它的兩個暫存資料夾
 SKIP_DIRS |= {'_filecompare_待確認', '_filecompare_轉檔後隔離區', '_filecompare_修復結果', 'filecompare_問題影片'}   # V0.5.36 整理（FileCompare）的隔離區／修復結果／問題影片：不收進影片庫（不重做預覽圖、不重複）
 IS_WIN = os.name == 'nt'
 NO_WINDOW = 0x08000000 if IS_WIN else 0
@@ -1406,6 +1406,17 @@ class Engine:
             threading.Thread(target=fn, name=nm, daemon=True).start()
         if not self.gpu_st.get('checked'): threading.Thread(target=self.gpu_check, name='VsGpuCheck', daemon=True).start()
         if old is None and self.cfg.get('scan_on_start') and self.cfg.get('roots'): self.scan()
+        threading.Thread(target=self._tk_clean, name='VsTkClean', daemon=True).start()
+
+    def _tk_clean(self):
+        """V0.9.23 以前掃進來的「TikLive 工作暫存」「TikLive 舊帳號暫存」：從清單拿掉（只動清單，檔案不動；TikLive 看完會自己刪）."""
+        try:
+            for _i in range(60):
+                time.sleep(1)
+                if not self.alive(): return
+            L = [(int(r[0]),) for r in self.db._rcon().execute("SELECT id, folder FROM files WHERE missing=0 AND folder LIKE '%TikLive %暫存%'").fetchall() if VG.tkd(r[1])]
+            if L: self.db.xm('UPDATE files SET missing=1, cv_state=CASE WHEN cv_state=1 THEN 0 ELSE cv_state END WHERE id=?', L); self.info_c['t'] = 0; self.log.w(f'清單整理：TikLive 暫存資料夾裡的 {len(L):,} 部不列入（檔案沒動）')
+        except Exception: self.log.err('清單整理（TikLive 的暫存）')
 
     def _prev_gc(self):
         """熱更新後：舊引擎手上的工作都做完了，就把它的資料庫連線關掉、放掉（不然每熱更新一次就多留一份在記憶體）."""
@@ -2809,7 +2820,7 @@ class Engine:
         S = str(src)[:1].upper() + ':\\'; n = 0; b = 0; skip = 0
         JJ = J if (J and J.get('folder')) else {'src': S, 'dst': str(dst)[:1].upper() + ':', 'name': 'x'}
         for dp, dn, fn in os.walk(J['folder'] if (J and J.get('folder')) else S):
-            if path_key(dp) == path_key(S): dn[:] = [d for d in dn if d.lower() not in self.MV_SKIP]
+            top = path_key(dp) == path_key(S); dn[:] = [d for d in dn if not VG.tkd(d) and not (top and d.lower() in self.MV_SKIP)]
             for f in fn:
                 p = os.path.join(dp, f)
                 try: sz = os.path.getsize(p)
@@ -2911,7 +2922,7 @@ class Engine:
             M['phase'] = '搬檔案'; later = []
             pk_ = path_key(Path(S + '\\') / ARCH_BASE / PACK_DIR)
             for dp, dn, fn in os.walk(J['folder'] if J.get('folder') else S + '\\'):
-                if path_key(dp) == path_key(S + '\\'): dn[:] = [x for x in dn if x.lower() not in self.MV_SKIP]
+                top = path_key(dp) == path_key(S + '\\'); dn[:] = [x for x in dn if not VG.tkd(x) and not (top and x.lower() in self.MV_SKIP)]      # V0.9.23 TikLive 的暫存不搬（在哪一層都一樣）
                 if path_key(dp) == pk_ or path_key(dp).startswith(pk_ + os.sep): dn[:] = []; continue
                 dn.sort(); fn.sort()
                 for f in fn:
@@ -2966,7 +2977,7 @@ class Engine:
                     if done - last_sync >= (64 << 20): os.fsync(fo.fileno()); last_sync = done
                     G_.did(len(b), time.time() - t_)                         # V0.9.21 🐢 有上限、寫一段歇一段、硬碟變慢就停下來休息
                     now = time.time(); win.append((now, done)); win = win[-30:]
-                    M['speed_now'] = (win[-1][1] - win[0][1]) / max(0.2, win[-1][0] - win[0][0])
+                    M['speed_now'] = (win[-1][1] - win[0][1]) / max(0.2, win[-1][0] - win[0][0]); M['rb'] = M.get('rb', 0) + len(b)
                 os.fsync(fo.fileno())
             shutil.copystat(s, tmp); os.replace(tmp, d); return done
         except BaseException:
@@ -3083,6 +3094,7 @@ class Engine:
         except Exception: self.log.err('🚚 搬資料夾：改轉檔／初剪紀錄')
         left = 0
         for dp, dn, fn in os.walk(Fo, topdown=False):
+            if VG.tkd(dp[len(Fo):]): continue                                    # V0.9.23 TikLive 的暫存：不搬、不算
             left += len(fn)
             try:
                 if not os.listdir(dp): os.rmdir(dp)
@@ -3109,14 +3121,14 @@ class Engine:
         except Exception: self.log.err('🚚 搬硬碟：改轉檔／初剪紀錄')
         left = 0
         for dp, dn, fn in os.walk(S + '\\', topdown=False):                       # 空資料夾清掉（系統資料夾不碰）
-            if any(x.lower() in self.MV_SKIP for x in Path(dp).parts[1:2]): continue
+            if any(x.lower() in self.MV_SKIP for x in Path(dp).parts[1:2]) or VG.tkd(dp): continue
             if path_key(dp) == path_key(S + '\\'): continue
             try:
                 if not os.listdir(dp): os.rmdir(dp)
             except Exception: pass
         try:
             for dp, dn, fn in os.walk(S + '\\'):
-                if path_key(dp) == path_key(S + '\\'): dn[:] = [x for x in dn if x.lower() not in self.MV_SKIP]
+                top = path_key(dp) == path_key(S + '\\'); dn[:] = [x for x in dn if not VG.tkd(x) and not (top and x.lower() in self.MV_SKIP)]
                 left += len([f for f in fn if self._mv_map(os.path.join(dp, f), J) is not None])
         except Exception: pass
         rows_left = int((self.db.one("SELECT COUNT(*) FROM files WHERE upper(substr(path,1,2))=? AND missing=0", (S,)) or [0])[0] or 0)
@@ -5251,13 +5263,14 @@ class Engine:
                         if J_.get('phase') == 'finish' and J_.get('tmp_local'): continue      # 在本機收尾：不佔那顆外接硬碟
                         act[J_.get('lane')] = act.get(J_.get('lane'), 0) + 1
                     for c_ in R_:                                               # V0.1.91 同一顆 HDD／USB 硬碟同時只轉 1 部（3 部一起讀寫會把 USB 硬碟壓到斷線）
+                        if VG.tkd(c_['folder']): self.db.x('UPDATE files SET cv_state=0, missing=1 WHERE id=? AND cv_state=1', (int(c_['id']),)); continue      # V0.9.23 TikLive 的暫存：不轉
                         if _tk_frozen(self, c_['path']):                         # V0.9.22 交給 TikLive 的那批原檔：不轉（轉了大小會變，TikLive 就對不到）
                             self.db.x('UPDATE files SET cv_state=6, cv_err=? WHERE id=? AND cv_state=1', ('這支已經交給 TikLive（跳舞分析那批）：原檔不動，不轉', int(c_['id']))); continue
                         ln = self.lane_of(c_['cv_del'] if dict(c_).get('cv_redo') and dict(c_).get('cv_del') else c_['path'])
                         if self.drives.media(ln) in ('SSD', 'NVME') or act.get(ln, 0) < self._disk_cap(ln, per, n): r = c_; break
                     if r is not None:
                         fid = int(r['id']); self.db.x('UPDATE files SET cv_state=2 WHERE id=?', (fid,)); self.bg_mark('conv', r['name'])
-                        self.cv_active[fid] = {'id': fid, 'name': r['name'], 'path': r['path'], 'lane': ln, 'pct': 0, 't0': time.time(), 'proc': None, 'speed': ''}
+                        self.cv_active[fid] = {'id': fid, 'name': r['name'], 'path': r['path'], 'lane': ln, 'pct': 0, 't0': time.time(), 'proc': None, 'speed': '', 'size': r['size'], 'dur': r['dur'], 'ext': r['ext']}      # V0.9.23 大小、長度給「效能調度」報手上在做的
                         threading.Thread(target=self._conv_job, args=(dict(r),), name='VsConv', daemon=True).start(); continue
                 time.sleep(1.0)
             except Exception:
@@ -6665,7 +6678,7 @@ class Engine:
                         'pct': round(g * 100 / n) if n else 0, 'sa': int(r['sa'] or 0), 'sa_up': int(r['su'] or 0)})   # V0.4.01 S／A 傳了幾部
         return sorted(out, key=lambda x: (-x['ready'], -x['left'], x['folder']))
 
-    ED_SKIP = {'.vsdata', 'videosift', '$recycle.bin', 'system volume information', '.trash', 'found.000'}
+    ED_SKIP = {'.vsdata', 'videosift', '$recycle.bin', 'system volume information', '.trash', 'found.000', 'tiklive 工作暫存', 'tiklive 舊帳號暫存'}
 
     def empty_scan(self):
         """V0.2.45 🧹 找影片庫裡的空資料夾（裡面一個檔都沒有，子資料夾也是空的）：背景跑，結果放 self._ed."""
@@ -7214,7 +7227,7 @@ class Engine:
                             if not G_.wait(): break
                             t_ = time.time(); b = fi.read(4 << 20)
                             if not b: break
-                            fo.write(b); done += len(b); C['pct'] = int(done * 100 / tot)
+                            fo.write(b); done += len(b); C['pct'] = int(done * 100 / tot); C['b'] = done; C['sz'] = tot; self._cp_rb = getattr(self, '_cp_rb', 0) + len(b)
                             if done - ls_ >= (64 << 20): os.fsync(fo.fileno()); ls_ = done
                             G_.did(len(b), time.time() - t_)                      # V0.9.21 🐢 有上限、寫一段歇一段、忙就停一下
                             now = time.time(); win.append((now, done)); win = win[-30:]; C['speed'] = (win[-1][1] - win[0][1]) / max(0.2, win[-1][0] - win[0][0])
@@ -7243,7 +7256,7 @@ class Engine:
                     try: os.remove(out + '.vscopy')
                     except Exception: pass
         finally:
-            C['run'] = False; C['cur'] = ''; C['pct'] = 0
+            C['run'] = False; C['cur'] = ''; C['pct'] = 0; C['sz'] = C['b'] = 0
 
     def month_stats(self):
         """V0.2.47 📅 依月份：每個月（檔案修改時間）幾部、多大、分級了多少."""

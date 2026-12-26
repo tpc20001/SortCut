@@ -14,7 +14,7 @@ RAW = {'.nef', '.dng', '.cr2', '.cr3', '.arw', '.raf', '.rw2'}
 QUAR_NAME = '_FileCompare_待確認'
 CONV_QUAR_NAME = '_FileCompare_轉檔後隔離區'                                   # 🗜 影片瘦身（轉 H.265）的原檔另外放，不跟一般隔離區混（V0.4.61）
 REPAIR_NAME = '_FileCompare_修復結果'
-SKIP_DIRS = {'$recycle.bin', 'system volume information', QUAR_NAME.lower(), CONV_QUAR_NAME.lower(), REPAIR_NAME.lower(), 'filecompare_問題影片', '.vsdata', '_vs_tmp'}      # 🧹 delete／check video／repeat 跟隔離區一樣不再掃
+SKIP_DIRS = {'$recycle.bin', 'system volume information', QUAR_NAME.lower(), CONV_QUAR_NAME.lower(), REPAIR_NAME.lower(), 'filecompare_問題影片', '.vsdata', '_vs_tmp', 'tiklive 工作暫存', 'tiklive 舊帳號暫存'}      # 🧹 delete／check video／repeat 跟隔離區一樣不再掃
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 HEAD = 65536
 

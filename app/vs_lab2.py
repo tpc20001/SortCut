@@ -40,7 +40,7 @@ def folder_qs(root):
         try: S_ = sorted((e for e in os.scandir(d) if e.is_dir()), key=lambda e: e.name)
         except OSError: return
         for e in S_[:60]:
-            if e.name.startswith(('.', '$')): continue
+            if e.name.startswith(('.', '$', 'TikLive ')): continue
             n = re.sub(r'^\d+[\s._、-]+', '', e.name); n = ' '.join(re.sub(r'[_]+', ' ', n).split())
             if n.lower() not in PLAIN and len(n) <= 30 and not re.search(r'\d{4}', n) and (re.search(r'[\u4e00-\u9fff]', n) or re.search(r'[A-Za-z]{3}', n)): Q.setdefault(n, []).append(e.path)
             if k < 2: go(e.path, k + 1)

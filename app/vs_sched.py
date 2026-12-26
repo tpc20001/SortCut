@@ -5,6 +5,7 @@
 - 給 AI 大腦、跳舞、轉檔問的幾個小函式（gate、share、unload、cpu、resp、peer）：只看記憶體裡最近一次的回答，不會等網路
 沒貼網址和金鑰＝不啟用；中央 20 秒沒回、或調度關著 → resp() 是 None＝照原本的方式跑（budget.json、握手，只當保底）.
 V0.9.15：每個功能單獨聽中央的先停／放行／順位；舊的 Lv 和效能拉桿畫面都拿掉了（回報 ui 3）.
+V0.9.23：每個功能多報在做什麼、多快、還剩多少（vs_spd.py）；這台自己的「🚦 效能調度」頁看得到一樣的.
 隱私：回報只有數字、動作名稱、狀態. 金鑰和帶金鑰的網址只在這台記憶體和設定裡，不寫進 LOG、不傳給畫面以外的地方、不跟著硬碟走.
 """
 import re
@@ -13,6 +14,7 @@ import time
 import urllib.parse
 
 import sched_client as SC
+import vs_spd as SP
 
 DEAD = 20.0
 ACTS = (('dance', '跳舞分析', 'compute'), ('ai_brain', 'AI 大腦', 'compute'), ('cut', '剪片／合併', 'cpu'), ('xfer', '搬檔', 'cpu'), ('to480', '轉 480p', 'encode'), ('conv', '轉檔', 'encode'),
@@ -166,12 +168,15 @@ def limit(aid):
 
 
 def _xfer(E):
-    """🚛 穩定搬檔：在傳幾個、多快."""
-    G = E.__dict__.get('_xferG'); X = sys.modules.get('vs_xfer')
-    L = [x for x in list((G or {}).get('live', {}).values()) if x.get('run') and not x.get('pause')]
-    if not L or X is None: return None
-    v = X.ev_state(E) or {}; n = sum(int(x.get('done_n') or 0) + int(x.get('skip') or 0) for x in L); t = sum(int(x.get('total_n') or 0) for x in L)
-    return {'p': 100.0 * n / t if t else None, 'note': f'{n}/{t} 個', 'now': float(v.get('rate') or 0), 'cap': min([X._cap(x) for x in L if X._cap(x)] or [0])}
+    """🚛 穩定搬檔（V0.9.23 加上 🚚 搬硬碟、📤 複製到上傳）：在傳幾個、多快."""
+    G = E.__dict__.get('_xferG'); X = sys.modules.get('vs_xfer'); J = E.cfg.get('disk_move') or {}; M = getattr(E, '_mv_st', None) or {}; C = getattr(E, '_cs', None) or {}
+    L = [x for x in list((G or {}).get('live', {}).values()) if x.get('run') and not x.get('pause')] if X is not None else []
+    mv = bool(M.get('run')) and J.get('state') == 'run' and not (getattr(E, 'bg_pause', None) or {}).get('move'); cp = bool(C.get('run')) and not getattr(E, '_cpause', False)
+    if not L and not mv and not cp: return None
+    v = (X.ev_state(E) or {}) if L else {}; n = sum(int(x.get('done_n') or 0) + int(x.get('skip') or 0) for x in L); t = sum(int(x.get('total_n') or 0) for x in L); r = float(v.get('rate') or 0)
+    if mv: n += int(J.get('done_n') or 0); t += int(M.get('total_n') or 0); r += float(M.get('speed_now') or 0) / 1e6
+    if cp: n += int(C.get('done') or 0); t += int(C.get('done') or 0) + 1 + len(getattr(E, '_cq', None) or ()); r += float(C.get('speed') or 0) / 1e6
+    return {'p': 100.0 * min(n, t) / t if t else None, 'note': f'{min(n, t)}/{t} 個', 'now': r, 'cap': min([X._cap(x) for x in L if X._cap(x)] or [0]) if L else 0}
 
 
 def ask(aid):
@@ -289,11 +294,20 @@ def _doing(E):
     return o
 
 
+def _own(aid, W):
+    """V0.9.23 AI 大腦在兩張卡上的時候，「還剩多少、多快」只報在一格（同一份工作不要算兩次）."""
+    if aid not in ('ai_brain', 'brain_b'): return True
+    if 'ai_brain' in W or 'brain_b' in W: return aid == ('ai_brain' if 'ai_brain' in W else 'brain_b')
+    try: return (aid == 'brain_b') == bool(sys.modules['vs_brain2']._on2nd())
+    except Exception: return aid == 'ai_brain'
+
+
 def _left(E, aid):
     """V0.9.21 還有幾件在等（被先停也要數；在回報的那條背景線上，最多一分鐘問一次資料庫）；None＝不知道."""
     if aid in ('dance', 'dance_b') and _tk(): return 0                           # V0.9.22 交給 TikLive：後面沒有要看的了
+    if aid == 'smooth': c_ = SP._c(E, 'smooth', SP._q_smooth); return c_[0] if c_ else None      # V0.9.23 每一支都要看檔案在不在：後面那條線慢慢看
     c = S['qc'].get(aid)
-    if c and time.time() - c[0] < (60 if aid in ('conv', 'thumb', 'dance', 'smooth') else 4): return c[1]
+    if c and time.time() - c[0] < (60 if aid in ('conv', 'thumb', 'dance') else 4): return c[1]
     n = None; D = sys.modules.get('vs_dance')
     try:
         q1 = lambda w: int(E.db.one(f'SELECT COUNT(*) FROM (SELECT 1 FROM files WHERE {w} LIMIT 100000)')[0])
@@ -313,7 +327,6 @@ def _left(E, aid):
             h = D._hcfg(E); c_ = D._cfg(E)
             if h.get('on'): n = int(D.HS.get('wait') or 0) + len(D.HS.get('scs') or ())
             elif c_.get('src') and (c_.get('auto') or D.S['job'].get('run')): n = (D.left_brief(E) or {}).get('n')
-        elif D is not None and aid == 'smooth' and D._cfg(E).get('smooth'): n = len(D.smooth_left(E))
     except Exception: n = None
     S['qc'][aid] = (time.time(), n); return n
 
@@ -476,12 +489,14 @@ def _sys(E):
 
 def actions(E):
     """公版客戶端每次回報前來拿：這套「所有」的動作，沒在跑的報 idle."""
-    now = time.time(); W = _doing(E); acts = []; tk = _tk()
+    now = time.time(); W = _doing(E); acts = []; tk = _tk(); bz = set()
+    try: SP.tick(E, S.get('bz') or ())                                           # V0.9.23 先量一次走了多少
+    except Exception: SP._err(E, 'tick')
     for aid, lab, kind in ACTS + (ACT2 if _dual() else ()):
         if tk and aid in ('dance', 'dance_b') and aid not in W: continue
-        b, p, note = W.get(aid) or (False, None, ''); st = _state(aid, b, now)
-        q = _left(E, aid); bl = ''
-        if st == 'idle' and _queued(E, aid):
+        b, p, note = W.get(aid) or (False, None, ''); st = _state(aid, b, now); own = _own(aid, W)
+        q = _left(E, aid) if own else None; bl = ''
+        if st == 'idle' and own and _queued(E, aid):
             if bgw(aid): st = 'wait'
             else:                                                                 # V0.9.21 不是中央停的：自己這邊的原因；要用顯示卡算的不報「在等」（免得別人白白讓它）
                 bl = _block(E, aid); st = 'wait' if bl and kind != 'compute' else st
@@ -493,13 +508,19 @@ def actions(E):
         if f_ and f_ != S['me']: a['for'] = f_
         if p is not None and b: a['prog'] = round(max(0.0, min(100.0, float(p))))
         if note and b: a['note'] = note[:24]
+        if st != 'idle' and not _held(aid) and '按了' not in bl and '時段外' not in bl: bz.add(aid)      # 手上有事（讓別人先用也算時間；你自己按停的、你設的時段外不算）
+        try: x = SP.more(E, aid, st, own)
+        except Exception: x = {}
+        if x.get('prog') is not None: a['prog'] = round(max(0.0, min(100.0, float(x['prog']))))
+        for k in ('q', 'note', 'about', 'speed', 'cur', 'work', 'left_s', 'all', 'got', 'still', 'bad', 'ask'):
+            if x.get(k) is not None: a[k] = x[k]
         if aid == 'xfer':                                                         # V0.9.17 可以調速度的功能：現在幾 MB/s、上限多少（0＝自動）
             try: x_ = _xfer(E) or {}; a['limit'] = {'unit': 'MB/s', 'now': round(x_.get('now') or 0, 1), 'cap': int(x_.get('cap') or 0), 'set': [0, 10, 25, 50, 100, 200]}
             except Exception: pass
         e = S['eta'].get(aid)
         if e and now - e[0] < 6 and st == 'run': a['eta_s'] = round(e[1])
         acts.append(a)
-    _tell(E); return acts
+    S['bz'] = bz; S['acts'] = (now, acts); _tell(E); return acts
 
 
 def _tell(E):
@@ -564,7 +585,8 @@ def test(E):
 
 def view(E):
     D = S.get('D'); b = btn(); r = (D.r if D is not None and D.linked() and isinstance(D.r, dict) else None) or {}; A = r.get('actions') if isinstance(r.get('actions'), dict) else {}; lab = {a[0]: a[1] for a in ACTS + ACT2}
-    g = lambda i, k: (A.get(i) if isinstance(A.get(i), dict) else {}).get(k)
-    return {'ok': True, 'on': ready(E), 'sw': E.cfg.get('sched_on') is not False, 'url': str(E.cfg.get('sched_url') or ''), 'has_key': bool(_key(E)), 'me': me(E), 'me_set': str(E.cfg.get('sched_me') or ''), 'mode': b['mode'], 'tip': b['tip'], 'dot': b['dot'], 'open': b['url'],
+    g = lambda i, k: (A.get(i) if isinstance(A.get(i), dict) else {}).get(k); ta, L = S.get('acts') or (0, []); cen = b['mode'] == 'central'
+    acts = [dict({k: v for k, v in a.items() if k != 'limit'}, go=g(a['id'], 'go'), hold=bool(g(a['id'], 'hold')), share=g(a['id'], 'share') if cen else None, tier=g(a['id'], 'tier') if cen else None, why=(g(a['id'], 'why') or '') if cen else '') for a in L] if time.time() - ta < 90 and D is not None else []
+    return {'ok': True, 'acts': acts, 'on': ready(E), 'sw': E.cfg.get('sched_on') is not False, 'url': str(E.cfg.get('sched_url') or ''), 'has_key': bool(_key(E)), 'me': me(E), 'me_set': str(E.cfg.get('sched_me') or ''), 'mode': b['mode'], 'tip': b['tip'], 'dot': b['dot'], 'open': b['url'],
             'cpu_share': r.get('cpu_share'), 'reserve': r.get('reserve_now'), 'def': 'http://127.0.0.1:9061' if me(E) == '1060' else 'https://desktop-797chjd.tail7f02d7.ts.net:9060',
             'mine': [{'id': i, 'label': lab.get(i, i), 'state': s, 'go': g(i, 'go'), 'share': g(i, 'share'), 'tier': g(i, 'tier') if b['mode'] == 'central' else None, 'why': g(i, 'why') if b['mode'] == 'central' else ''} for i, s in list((D.mine if D is not None else {}).items())]}
