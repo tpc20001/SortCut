@@ -24,7 +24,7 @@ TIDY = ('meta', 'hash', 'health', 'repair', 'ana'); DROP = 600.0                
 ACT2 = (('dance_b', '跳舞（第二張卡）', 'cpu'), ('brain_b', 'AI 大腦（第二張卡）', 'cpu'))     # V0.9.12 兩張卡：第二張上的工作跟中央管的那張卡無關 → 報成不佔顯示卡，有人要整張 3060 時照樣跑
 MACH = ('1060', '3060', '4080')
 S = sys.__dict__.setdefault('_vs_sched', {})                                    # 熱更新後還是同一份
-for _k, _v in (('D', None), ('E', None), ('hold', {}), ('go', {}), ('eta', {}), ('me', ''), ('kick', 0.0), ('mode', ''), ('h0', {}), ('ramp', {}), ('st', {}), ('qc', {})): S.setdefault(_k, _v)
+for _k, _v in (('D', None), ('E', None), ('hold', {}), ('go', {}), ('eta', {}), ('me', ''), ('kick', 0.0), ('mode', ''), ('h0', {}), ('ramp', {}), ('st', {}), ('qc', {}), ('f0', {})): S.setdefault(_k, _v)
 GEN = object()
 S.setdefault('t0', time.time()); BOOT = 20.0; RAMP = 60.0                          # 剛開：最多等 20 秒，先問有沒有被按先停；放行後第一分鐘慢慢加
 KB = {}
@@ -134,7 +134,20 @@ def _boot():
 
 def free(aid):
     """V0.9.21 使用者在效能調度按了「繼續」：回按的時間（0＝沒有）. 不是 0 → 自己以前的暫停、別的軟體叫停的都不擋；保護（過熱、斷電、硬碟滿、1060 錄影）照舊."""
-    try: return S['D'].forced(aid)
+    try: return 0 if _mode(aid) == 'normal' else S['D'].forced(aid)
+    except Exception: return 0
+
+
+def _mode(aid):
+    """V0.9.24 中央要是有寫 mode（hold 先停、normal 放行（照常）、force 強制繼續）就直接照它（FusionStitch V2.97.0 提的；現在的中央還沒有）."""
+    return str((((S['D'].r or {}).get('actions') or {}).get(aid) or {}).get('mode') or '')
+
+
+def forced(aid):
+    """V0.9.24 是「強制繼續」（設定的時段也不管）、不是「放行（照常）」. 中央沒寫 mode → force 一直在、超過 75 秒才算（放行的大約一分鐘就收回）."""
+    try:
+        n = free(aid); m = _mode(aid); f = S['f0'].get(aid)
+        return 0 if not n else n if m == 'force' or not m and f and f[0] == n and time.time() - f[1] > 75 else 0
     except Exception: return 0
 
 
@@ -424,7 +437,7 @@ def _undo(E, aid):
 
 
 # 所有「會停別人」「會被停」的地方（給改程式的人看；每一種都要能被「繼續」解開，保護除外）
-PAUSES = (('後台暫停／電腦忙自動讓路', 'conv thumb cut slim tidy', '_undo'), ('設定的時段', 'conv thumb xfer', '按繼續 12 小時內不擋'), ('剛開程式等 2 分鐘', '全部', '_undo'),
+PAUSES = (('後台暫停／電腦忙自動讓路', 'conv thumb cut slim tidy', '_undo'), ('設定的時段', 'conv thumb xfer', '強制繼續才不擋；放行（照常）照時段'), ('剛開程式等 2 分鐘', '全部', '_undo'),
           ('跳舞和 AI 大腦輪流、插隊', 'dance ai_brain', '_undo；被先停的那個不佔位子'), ('ResLink 握手、budget.json、gpu_share.json', '全部', 'free_any() → 不聽'), ('借來的卡還人', 'dance_b brain_b', 'free() → 不擋'),
           ('AI 大腦暫停／停止', 'ai_brain', '_undo'), ('搬檔、搬硬碟、複製到上傳的暫停', 'xfer', '_undo'), ('整理讓 SortCut 先用硬碟', 'tidy', 'free() → 不擋'),
           ('【保護】過熱、斷電警報、硬碟滿、顯示記憶體不夠、OBS 錄影、1060 錄影、主程式卡住', '全部', '照舊，會寫是哪一種'))
@@ -436,6 +449,8 @@ def _after(E, D):
     F = dict(E.cfg.get('sched_force') or {}); now = time.time(); L = dict((a[0], a[1]) for a in ACTS + ACT2); ch = []
     for aid in L:
         n = D.forced(aid)
+        if not n: S['f0'].pop(aid, None)
+        elif (S['f0'].get(aid) or (0,))[0] != n: S['f0'][aid] = (n, now)          # 這一次的 force 從什麼時候開始看到
         if n > int(F.get(aid) or 0): F[aid] = n; ch.append(aid)
     if ch:
         E.cfg.set('sched_force', F)

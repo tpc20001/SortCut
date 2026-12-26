@@ -9,7 +9,7 @@
 規則 6 要的：speed、cur、work、left_s、about. 這裡多給的（TikLive 不認得就當沒看到）：
 - work 每一行多 x（這一種多快）、u（單位）、s（還要幾秒）
 - speed 多 old（最近一天沒做過：以前大約多快）
-- all＝整批做到哪 {p: %, n: 做完幾件, of: 全部幾件}；got＝近一天的成果（一句）
+- all＝整批做到哪 {p: %, n: 做完幾件, of: 全部幾件, w: 只算哪一種（AI 大腦）}；got＝近一天的成果（一句）
 - 跟 ComfyRemote V0.4.93 同名同意思的：still＝手上這件幾分鐘沒動靜、bad＝最近 24 小時失敗幾件、ask＝要你自己動手才會好的事（40 字內）
 """
 import collections
@@ -55,11 +55,11 @@ def save(E, force=False):
     now = time.time()
     if S['led'] is None or (not force and now - S['sv'] < 300): return
     S['sv'] = now; h0 = int(now // HR) - 24
-    for d in S['led'].values():
-        for h in [h for h in d if h < h0]: d.pop(h)
     try:
-        f = _file(E); t = f + '.tmp'
-        with open(t, 'w', encoding='utf-8') as h: json.dump({'v': 1, 'led': {k: {str(a): [round(x, 1) for x in b] for a, b in d.items()} for k, d in S['led'].items() if d}, 'bt': S['bt']}, h)
+        for d in list(S['led'].values()):
+            for h in [h for h in list(d) if h < h0]: d.pop(h, None)
+        f = _file(E); t = f + '.tmp'; o = {'v': 1, 'led': {k: {str(a): [round(x, 1) for x in b] for a, b in list(d.items())} for k, d in list(S['led'].items()) if d}, 'bt': dict(S['bt'])}      # 後面那條線也會加數字：先抄一份
+        with open(t, 'w', encoding='utf-8') as h: json.dump(o, h)
         os.replace(t, f)
     except Exception: pass
 
@@ -403,7 +403,7 @@ def _f_brain(E, run):
         f['work'] = W; f['q'] = sum(r['n'] for r in W)
     if o:
         t = k or ('p' if o['p'][0][0] else 'v'); a, b = o[t][1], o[t][0]; m = 1 if t == 'v' else 0
-        if a[0] + b[0]: f['all'] = _all(a[0], b[0], a[m], b[m])
+        if a[0] + b[0]: f['all'] = dict(_all(a[0], b[0], a[m], b[m]), w='影片' if m else '照片')
         d = o['day']; G = [f"照片 {d['p'][0]} 張" if d.get('p') else '', f"影片 {_h1(d['v'][1])} 小時" if d.get('v') and d['v'][1] >= 360 else '']; f['got'] = '看了' + '、'.join(x for x in G if x) if any(G) else ''
         f['bad'] = o.get('bad')
         if o['off'] and jc.get('phase') != 'done': f.setdefault('work', []).append(_row('硬碟沒接上的', o['off']))

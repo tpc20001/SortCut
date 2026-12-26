@@ -1412,14 +1412,14 @@ async function tDisp(){const tb=$('#tb');let T=null,sig='',F=false;   // V0.9.13
   const ST={run:['▶','#22c55e'],wait:['⏸','#ffb020'],idle:['·','var(--sub)']},P=x=>x==null?'—':Math.round(x)+'%';let idO=false;
   // V0.9.23 📊 每個功能在做什麼、多快、還剩多少、要不要你處理（跟回報給中央的是同一份）
   const nf=v=>v>=10?Math.round(v):Math.round(v*10)/10,gbT=g=>g>=1000?nf(g/1000)+' TB':g<.1?Math.max(1,Math.round(g*1000))+' MB':nf(g)+' GB',hrT=h=>h<1?Math.max(1,Math.round(h*60))+' 分鐘':nf(h)+' 小時',etT=h=>h>=48?nf(h/24)+' 天':hrT(h),un=w=>/照片/.test(w)?'張':/影片/.test(w)?'支':'個';
-  const wk=(z,n)=>[z.n!=null&&n?`${z.what} ${z.n.toLocaleString()} ${un(z.what)}`:z.what,z.gb?gbT(z.gb):'',z.h?hrT(z.h):'',z.x?`${nf(z.x)} ${z.u}`:'',z.s?`還要 ${etT(z.s/3600)}`:''].filter(Boolean).join('・');
+  const wk=(z,n)=>[z.n!=null&&n?`${z.what} ${z.n.toLocaleString()} ${un(z.what)}`:z.what,z.gb?gbT(z.gb):'',z.h?'片長 '+hrT(z.h):'',z.x?`${nf(z.x)} ${z.u}`:'',z.s?`還要 ${etT(z.s/3600)}`:''].filter(Boolean).join('・');
   const when=s=>{const d=new Date(Date.now()+s*1000),t=new Date(),n=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);return n>13?'':n<3?`${['今天','明天','後天'][n]} ${d.getHours()} 點左右做完`:`${d.getMonth()+1}/${d.getDate()} 左右做完`};
   const GO={conv:'tool/conv',ai_brain:'tool/b2',brain_b:'tool/b2',xfer:'tool/xfer',smooth:'tool/dance'},HREF={slim:'/fc/?go=tool:slim',tidy:'/fc/'};
   const card=(a,cen)=>{const run=a.state==='run',t=ST[a.state]||ST.idle,p=a.speed||{},W=a.work||[],L=[],R=(k,v,c)=>v&&L.push(`<i>${k}</i><span${c?` style="color:${c}"`:''}>${v}</span>`);
     if(a.still)R('⚠ 卡住？',`手上這件 ${a.still} 分鐘沒動靜`,'var(--F)');
     R('狀態',a.hold?'你在效能調度按了「先停」':a.block?esc(a.block):a.why?esc(a.why):'','var(--S)');
     R('現在',a.cur?esc(wk(a.cur,a.cur.n>1)):run&&a.note?esc(a.note):'');W.forEach((z,i)=>R(i?'':'還有',esc(wk(z,1))));if(!W.length&&a.q>0)R('還有',a.q.toLocaleString()+' 件');
-    if(a.all&&a.all.of>1)R('整批',`做完 ${a.all.n.toLocaleString()} ／ ${a.all.of.toLocaleString()}（${a.all.p<10?a.all.p:Math.round(a.all.p)}%）`);
+    if(a.all&&a.all.of>1)R('整批',`${esc(a.all.w||'')}做完 ${a.all.n.toLocaleString()} ／ ${a.all.of.toLocaleString()}（${a.all.p<10?a.all.p:Math.round(a.all.p)}%）`);
     const sp=[run&&p.now!=null?'現在 '+nf(p.now):'',p.avg!=null?'平均 '+nf(p.avg):p.old?'以前大約 '+nf(p.old):''].filter(Boolean);if(sp.length)R('速度',sp.join('・')+' '+esc(p.unit||''),'var(--A)');
     const h=W.reduce((s,z)=>s+(z.h||0),0);if(a.left_s)R('大約還要',etT(a.left_s/3600)+(run?(when(a.left_s)?`（${when(a.left_s)}）`:''):'（一直做的話）'));else if(h&&p.avg&&p.unit==='倍速')R('大約還要',etT(h/p.avg)+'（一直做的話）');
     R('近一天',(/^看了/.test(a.got||'')?[esc(a.got)]:[p.n?p.n.toLocaleString()+' 件':'',p.h?hrT(p.h)+'的影片':'',a.got?esc(a.got):'']).concat(a.bad?[`<span style="color:var(--F)">失敗 ${a.bad.toLocaleString()} 件</span>`]:[]).filter(Boolean).join('・'));   // AI 大腦：成果那一句已經分照片、影片寫了

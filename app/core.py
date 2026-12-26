@@ -480,9 +480,9 @@ def _disp(kind=None):
 
 
 def _disp_free(kind):
-    """V0.9.21 🚦 使用者在效能調度按了「繼續」的 12 小時內：設定的時段先不管."""
+    """V0.9.21 🚦 使用者在效能調度按了「強制繼續」：設定的時段先不管（V0.9.24 「放行（照常）」照時段）."""
     try:
-        import vs_sched as C; return time.time() - C.free(C.BGK.get(kind, 'xfer')) < 43200
+        import vs_sched as C; return bool(C.forced(C.BGK.get(kind, 'xfer')))
     except Exception: return False
 
 

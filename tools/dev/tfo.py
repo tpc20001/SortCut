@@ -73,6 +73,7 @@ E.boot_go = False; put('conv', True); time.sleep(1.2); put('conv', False); wait(
 # 不聽別的軟體叫停；慢慢加；停太久放掉模型
 import json as _j; D.TLS.update(t=0, v=None); D.SBS['tl'] = {'want': True, 't': time.time()}; assert D.sb_share(E) == 90 and D.tl_share() is None; C.S['D'].r['actions'] = {}; assert D.sb_share(E) == 45; C.S['D'].poke()
 C.S['ramp']['conv'] = time.time(); assert C.slow_n('conv', 5) == 1; C.S['ramp']['conv'] -= 31; assert C.slow_n('conv', 5) == 3; C.S['ramp']['conv'] -= 60; assert C.slow_n('conv', 5) == 5
+wait(lambda: C.free('conv') and C.S['f0'].get('conv'), 8, '看到 force'); f_ = C.free('conv'); C.S['f0']['conv'] = (f_, time.time()); assert f_ and not C.forced('conv'); C.S['f0']['conv'] = (f_, time.time() - 80); assert C.forced('conv') == f_; a_ = C.S['D'].r['actions']['conv']; a_['mode'] = 'normal'; assert not C.free('conv') and not C.forced('conv'); C.S['f0'].clear(); a_['mode'] = 'force'; assert C.free('conv') == C.forced('conv') == f_; a_.pop('mode'); print('✔ 放行（照常）照設定的時段；強制繼續才不管（中央有寫 mode 就直接照它）')
 time.sleep(1.5); put('conv', True); wait(lambda: C.bgw('conv')); C.S['h0']['conv'] = time.time() - 601; assert C.unload('conv'); print('✔ 別的軟體叫停不聽、第一分鐘慢慢加、停超過 10 分鐘放掉模型')
 # ---- V0.9.22 交給 TikLive：調度的總開關開著、正在看的時候更新 → 手上那支照中央的份量看完（不會卡住等點頭）、不再接新的、出交接單、調度不再報 dance
 put('conv', False); K.cfg(W)['enabled'] = True; K.st(W)['calc'] = None; C.S['D'].poke(); wait(lambda: C.resp(), 10, '打開總開關')
