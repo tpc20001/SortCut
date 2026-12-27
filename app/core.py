@@ -12,6 +12,7 @@ from collections import OrderedDict, deque
 
 import vs_disk
 import vs_gentle as VG
+import vs_cvq as VQ
 
 APP_NAME = 'SortCut'
 VIDEO_EXT = {'.mp4', '.m4v', '.mov', '.mkv', '.avi', '.flv', '.f4v', '.ts', '.m2ts', '.mts', '.tp', '.trp', '.rm', '.rmvb', '.wmv', '.asf',
@@ -1273,7 +1274,7 @@ class Engine:
             out['thumb'] = (d, d + left)
             d = q1("SELECT COUNT(*) FROM files WHERE probed IN (1,3) AND missing=0"); left = q1("SELECT COUNT(*) FROM files WHERE probed IN (0,2) AND missing=0")
             out['probe'] = (d, d + left)
-            d = q1("SELECT COUNT(*) FROM files WHERE cv_state IN (3,6)"); left = q1("SELECT COUNT(*) FROM files WHERE cv_state IN (1,2) AND missing=0")
+            d = q1("SELECT COUNT(*) FROM files WHERE cv_state IN (3,6)"); left = q1("SELECT COUNT(*) FROM files WHERE cv_state IN (1,2) AND missing=0" + VQ.sql(self))
             out['conv'] = (d, d + left)
             d, left = self.pack_left(); out['pack'] = (d, d + left)
             MV = self.move_view()
@@ -2193,7 +2194,7 @@ class Engine:
         self.cfg.set('park_v224', True)
 
     # ---------- V0.2.26 💽 資料存在各硬碟自己身上（X:\VideoSIFT\.vsdata\）：預覽圖、分級、初剪紀錄…跟著硬碟走，接到哪台電腦都直接用
-    PACK_EXCL = {'roots', 'root_vol', 'parked', 'vol_label', 'park_v224', 'th_dir', 'hz', 'perf_pos', 'cut_pending', 'e_fix', 'rv_pending', 'db_uid',
+    PACK_EXCL = {'cv_away', 'roots', 'root_vol', 'parked', 'vol_label', 'park_v224', 'th_dir', 'hz', 'perf_pos', 'cut_pending', 'e_fix', 'rv_pending', 'db_uid',
                  'pack_boot_done', 'ts_host', 'pack_skip', 'last_page', 'pc_uid', 'pc_name', 'pc_color', 'pc_mark', 'pack_t',
                  'gpus_seen', 'gpu2', 'sched_url', 'sched_secret', 'sched_on', 'sched_me', 'copy_q', 'copy_src', 'rule_last', 'free_hist', 'privacy_on', 'auto_rule_log', 'last_file', 'share_t', 'sprint', 'week_seen', 'ver_seen', 'web_tokens_ro', 'web_pin_ro_hash', 'web_pin_ro_salt', 'web_tok_meta', 'up_ac_day', 'xferq', 'xfer', 'xfer_after', 'jpg_last_move', 'bdcmp_ui', 'xfer_watch', 'xfer_hist'}   # V0.6.97 穩定搬檔清單、這台的草稿／做完後關機、JPG 上一批、比對的兩邊路徑也不帶   # V0.3.01 這台電腦自己的（影片編號、這台的硬碟代號）          # 換電腦時不帶過去的設定（跟這台電腦綁在一起的）
     PACK_FIELDS = ('path', 'folder', 'root', 'cv_src', 'cv_del', 'cv_out', 'th_dir')
@@ -4744,7 +4745,11 @@ class Engine:
 
     # ---------- 轉檔（非 MP4 → MP4／H.265）
     def conv_add(self, ids):
-        ids = [int(i) for i in ids]
+        ids = [int(i) for i in ids]; self.cv_add_note = ''
+        if not ids: return 0
+        ids, na, ng = VQ.verify(self, ids)                                          # V0.9.25 先對過檔案：硬碟沒接上的、檔案已經不在的不排
+        self.cv_add_note = '；'.join(x for x in (f'{na:,} 部的硬碟沒接上，沒有加' if na else '', f'{ng:,} 部檔案已經不在了，從清單拿掉' if ng else '') if x)
+        if self.cv_add_note: self.log.w('轉檔排隊：' + self.cv_add_note)
         if not ids: return 0
         self._cv_index(); ph = ','.join(str(i) for i in ids)
         skip = [int(r[0]) for r in self.db.q(f"SELECT id FROM files WHERE id IN ({ph}) AND ((upper(substr(folder,2,8))=':\\DELETE' AND (length(folder)=9 OR substr(folder,10,1)='\\')) OR "
@@ -5247,6 +5252,8 @@ class Engine:
             try:
                 if time.time() - t_wd > 15:
                     t_wd = time.time(); self._conv_watchdog()
+                    try: VQ.tidy(self)                                          # V0.9.25 硬碟拔掉、檔案不在的，不要一直排著
+                    except Exception: self.log.err('轉檔排隊整理')
                 n = self.bg_cap('conv', max(1, min(8, int(self.cfg.get('cv_n') or 3))))
                 AJ = list(self.cv_active.values()); fin_n = sum(1 for J_ in AJ if J_.get('phase') in ('finish', 'post'))
                 busy_n = len(AJ) - fin_n                                        # V0.1.93 收尾中的（顯示卡已經空了）不佔「同時幾部」；收尾的也滿 N 部就先等它們做完
@@ -5256,7 +5263,7 @@ class Engine:
                     hl = getattr(self, 'lane_hold', None) or {}
                     off = [r_ for r_ in {str(x) for x in self.cfg.get('roots') or []} if self.root_offline(r_) or (hl.get(self.root_lane(r_)) or (0,))[0] > time.time()]; ph = ','.join('?' * len(off))
                     excl = ','.join(str(int(x)) for x in list(self.cv_active) + list((getattr(self, '_cv_skipped', None) or {}).keys())) or '-1'
-                    R_ = self.db.q(f'SELECT * FROM files WHERE cv_state=1 AND missing=0 AND id NOT IN ({excl}) {"AND root NOT IN (" + ph + ")" if off else ""} ORDER BY cv_q LIMIT 60', off)
+                    R_ = self.db.q(f'SELECT * FROM files WHERE cv_state=1 AND missing=0 AND id NOT IN ({excl}) {"AND root NOT IN (" + ph + ")" if off else ""}{VQ.sql(self)} ORDER BY cv_q LIMIT 60', off)
                     r = None; per = max(1, int(self.cfg.get('cv_per_disk') or 1))
                     act = {}
                     for J_ in list(self.cv_active.values()):
@@ -5676,6 +5683,8 @@ class Engine:
             except Exception: pass
             if self.gone_reason(str(src)) == 'offline':
                 self.db.x('UPDATE files SET cv_state=1 WHERE id=?', (fid,)); self.done(t, 'stop', '硬碟離線，接回來再轉'); self.log.w(f'轉檔：{src} 所在的硬碟離線，放回排隊（接回來會重轉）')
+            elif not redo and self.gone_reason(str(src)) == 'missing' and int(r['id']) == fid:
+                self.db.x('UPDATE files SET cv_state=0, cv_err=?, missing=1 WHERE id=?', ('', fid)); self.done(t, 'stop', '檔案已經不在了，從排隊拿掉'); self.log.w(f'轉檔：{src} 已經不在了，從排隊拿掉')
             elif redo:
                 self.db.x('UPDATE files SET cv_state=3,cv_redo=0,cv_err=? WHERE id=?', ('重轉失敗：' + str(ex)[-300:], fid)); self.done(t, 'fail', str(ex)[-200:])
                 self.log.w(f'🔁 重轉失敗：{src}：{str(ex)[-300:]}（舊的 MP4 留著）')
@@ -5746,11 +5755,12 @@ class Engine:
             ors = []
             for f in F: ors.append('(folder=? OR substr(folder,1,?)=? OR substr(folder,1,?)=?)'); a += [f, len(f) + 1, f + '\\', len(f) + 1, f + '/']
             w.append('(' + ' OR '.join(ors) + ')')
-        return ' AND '.join(w), a
+        return ' AND '.join(w) + VQ.sql(self), a                                # V0.9.25 硬碟沒接上的不列
 
-    def conv_candidates(self, exts=None, smin=0, smax=0, folders=None, sort='size_desc', states=(0, 4, 5), limit=5000, kind='nonmp4'):
+    def conv_candidates(self, exts=None, smin=0, smax=0, folders=None, sort='size_desc', states=(0, 4, 5), limit=5000, kind='nonmp4', chk=True):
         w, a = self.conv_where(exts, smin, smax, folders, states, kind)
         rows = [dict(r) for r in self.db.q(f'SELECT id,name,folder,path,ext,size,dur,vcodec,w,h,fps,vbr,field,acodecs,cv_state,cv_err,th_state FROM files WHERE {w} ORDER BY {self.CONV_SORT.get(sort, "size DESC")} LIMIT ?', (*a, int(limit)))]
+        if chk and rows and VQ.drop_dirs(self, rows): return self.conv_candidates(exts, smin, smax, folders, sort, states, limit, kind, False)      # 整個資料夾已經不在的先拿掉，再列一次
         tot = self.db.one(f'SELECT COUNT(*), SUM(size), SUM(dur) FROM files WHERE {w}', a)
         RM = self.learn_ratio_map(); gr = self.conv_ratio(); g_ = gr[0] if gr[1] else 0.5; est = 0; hit = 0
         for r in rows:                                                           # V0.1.66 預估省：有同類經驗就用同類的平均（比較準），沒有就用全部的平均
@@ -5767,12 +5777,14 @@ class Engine:
         if not int(tot[0] or 0) and folders:
             try: why = self.conv_why(folders, kind)
             except Exception: why = ''
-        return {'rows': rows, 'n': int(tot[0] or 0), 'bytes': allb, 'dur': float(tot[2] or 0), 'est_save': est_all, 'est_hit': hit, 'vs_n': vs_n, 'why': why}
+        return {'rows': rows, 'n': int(tot[0] or 0), 'bytes': allb, 'dur': float(tot[2] or 0), 'est_save': est_all, 'est_hit': hit, 'vs_n': vs_n, 'why': why, 'away': [VQ.name(self, x) for x in VQ.away(self)]}
 
     def conv_why(self, folders, kind='nonmp4'):
         """V0.2.22 選的資料夾裡範圍內 0 部時，說明裡面的檔案為什麼沒列出來."""
         F = [str(f).rstrip('\\/') for f in (folders or []) if str(f).strip()]
         if not F: return ''
+        U = [f for f in F if VQ.under(self, f)]
+        if len(U) == len(F): return '💤 選的資料夾，硬碟都沒接上，所以不列。接回來就會出現'
         ors = []; a = []
         for f in F: ors.append('(folder=? OR substr(folder,1,?)=? OR substr(folder,1,?)=?)'); a += [f, len(f) + 1, f + '\\', len(f) + 1, f + '/']
         fw = 'missing=0 AND (' + ' OR '.join(ors) + ')'
@@ -5963,9 +5975,9 @@ class Engine:
         打 7 折再加 10%；還沒有紀錄就用現在合計倍速打 6 折、每部再加 1 分鐘."""
         now = time.time(); left_s = 0.0; n = 0
         if self.cv_paused and not self.cv_active:                               # V0.6.13 暫停中：不要算出「還要 2 萬天」這種數字
-            n_ = int((self.db.one('SELECT COUNT(*) FROM files WHERE cv_state IN (1,2) AND missing=0') or [0])[0] or 0)
+            n_ = int((self.db.one('SELECT COUNT(*) FROM files WHERE cv_state IN (1,2) AND missing=0' + VQ.sql(self)) or [0])[0] or 0)
             return {'n': n_, 'eta': 0, 'left_s': 0, 'basis': '⏸ 轉檔暫停中（你按的）：排隊的都在等，按「▶ 轉檔繼續」才會開始轉', 'paused': True}
-        for r in self.db.q('SELECT id,dur FROM files WHERE cv_state IN (1,2) AND missing=0'):
+        for r in self.db.q('SELECT id,dur FROM files WHERE cv_state IN (1,2) AND missing=0' + VQ.sql(self)):
             J = self.cv_active.get(int(r['id'])); d = float(r['dur'] or 0)
             left_s += d * (1 - (float(J.get('pct') or 0) / 100 if J else 0)); n += 1
         R = self.db.q('SELECT dur, cv_t, cv_gpu FROM files WHERE cv_state IN (3,6) AND cv_t>? ORDER BY cv_t', (now - 3 * 3600,))
@@ -5992,7 +6004,7 @@ class Engine:
         return {'n': n, 'left_s': left_s, 'eta': eta, 'basis': basis, 'done_at': now + eta}
 
     def conv_queue(self, limit=3000):
-        rows = [dict(r) for r in self.db.q("SELECT id,name,folder,ext,size,dur,vcodec,w,h,cv_state,cv_err,cv_redo,cv_osz FROM files WHERE cv_state IN (1,2) AND missing=0 ORDER BY cv_state DESC, cv_q LIMIT ?", (int(limit),))]
+        rows = [dict(r) for r in self.db.q("SELECT id,name,folder,ext,size,dur,vcodec,w,h,cv_state,cv_err,cv_redo,cv_osz FROM files WHERE cv_state IN (1,2) AND missing=0" + VQ.sql(self) + " ORDER BY cv_state DESC, cv_q LIMIT ?", (int(limit),))]
         for r in rows:
             J = self.cv_active.get(int(r['id']))
             if J: r.update(pct=J.get('pct') or 0, speed=J.get('speed') or '', enc=J.get('enc') or '', left=J.get('left'))
@@ -6586,7 +6598,7 @@ class Engine:
             CV.append({'id': k, 'name': J.get('name'), 'pct': J.get('pct') or 0, 'sub': f"{J.get('enc', '')} {J.get('speed') or ''}" + (f" · 還要 {fmt_t(J['left'])}" if J.get('left') else '')})
             try: spd += float(str(J.get('speed') or '0').rstrip('x') or 0)
             except Exception: pass
-        qd = self.db.one('SELECT COUNT(*), SUM(dur), SUM(size) FROM files WHERE cv_state=1 AND missing=0')
+        qd = self.db.one('SELECT COUNT(*), SUM(dur), SUM(size) FROM files WHERE cv_state=1 AND missing=0' + VQ.sql(self))
         cvr = rate(self.cv_done_log, 3600)
         out.append({'k': 'conv', 'icon': '🔁', 'name': '轉檔（→ H.265 MP4）', 'state': 'pause' if self.cv_paused else ('run' if CV else ('wait' if qd[0] else 'idle')), 'items': CV,
                     'left': int(qd[0] or 0), 'speed': (f'現在合計 {spd:.1f} 倍速' if spd else '') + (f' · 每小時約 {cvr * 3600:.0f} 部' if cvr else ''),
@@ -6617,7 +6629,7 @@ class Engine:
                  'gone': bool((st.get(j['fid']) or {}).get('missing')) or not os.path.exists(j['path']),
                  'secs': sum(b - a for a, b in j['segs'])} for j in J]
         conv = [{'id': k, 'name': v.get('name'), 'pct': v.get('pct') or 0, 'enc': v.get('enc', ''), 'speed': v.get('speed', ''), 'left': v.get('left')} for k, v in list(self.cv_active.items())]
-        cv_wait = (self.db.one('SELECT COUNT(*) FROM files WHERE cv_state=1') or [0])[0]
+        cv_wait = (self.db.one('SELECT COUNT(*) FROM files WHERE cv_state=1 AND missing=0' + VQ.sql(self)) or [0])[0]
         n_cut = len(self.cut_q) + (1 if self.cut_cur else 0)
         return {'cuts': cuts, 'conv': conv, 'cv_wait': cv_wait, 'cut_active': n_cut, 'op_active': len(self.op_q) + (1 if self.op_cur else 0),
                 'active': n_cut + len(conv) + cv_wait + len(self.op_q) + (1 if self.op_cur else 0)}
@@ -6643,7 +6655,7 @@ class Engine:
                  ('probe_left', "COUNT(CASE WHEN probed IN (0,2) AND missing=0 AND arch='' THEN 1 END)"), ('probe_bad', "COUNT(CASE WHEN probed=3 AND missing=0 THEN 1 END)"),
                  ('th_done', "COUNT(CASE WHEN th_state=2 AND missing=0 THEN 1 END)"), ('th_left', "COUNT(CASE WHEN th_state IN (0,1) AND has_v=1 AND probed!=3 AND missing=0 AND arch='' THEN 1 END)"),
                  ('th_left_s', "SUM(CASE WHEN th_state IN (0,1) AND has_v=1 AND probed=1 AND missing=0 AND arch='' THEN dur END)"),
-                 ('th_fail', "COUNT(CASE WHEN th_state=3 AND missing=0 THEN 1 END)"), ('cv_wait', "COUNT(CASE WHEN cv_state=1 THEN 1 END)"),
+                 ('th_fail', "COUNT(CASE WHEN th_state=3 AND missing=0 THEN 1 END)"), ('cv_wait', f"COUNT(CASE WHEN cv_state=1 AND missing=0{VQ.sql(self)} THEN 1 END)"),
                  ('cv_done', "COUNT(CASE WHEN cv_state=3 THEN 1 END)"), ('cv_fail', "COUNT(CASE WHEN cv_state=4 THEN 1 END)"),
                  ('nonmp4', "COUNT(CASE WHEN missing=0 AND ext NOT IN ('.mp4','.m4v') THEN 1 END)"),
                  ('lib', f"COUNT(CASE WHEN {ok_} THEN 1 END)"), ('nograde', f"COUNT(CASE WHEN {ok_} AND length(grade)=0 THEN 1 END)")]

@@ -295,11 +295,11 @@ def _all(n, left, a, b):
 
 
 def _q_conv(E):
-    now = time.time(); off = set(); G = {}; o = {'off': 0, 'act': tuple(sorted(getattr(E, 'cv_active', None) or ()))}
-    try: off = {str(r) for r in E.cfg.get('roots') or [] if E.root_offline(str(r))}
+    now = time.time(); off = set(); G = {}; o = {'act': tuple(sorted(getattr(E, 'cv_active', None) or ()))}
+    try: import vs_cvq; off = set(vs_cvq.away(E))                                # V0.9.25 硬碟沒接上的不報（轉檔頁看得到、可以拿掉）
     except Exception: pass
     for x, rd, rt, n, z, d in _db(E, 'SELECT lower(ext), cv_redo>0, root, COUNT(*), COALESCE(SUM(size),0), COALESCE(SUM(dur),0) FROM files WHERE cv_state=1 AND missing=0 GROUP BY 1, 2, 3'):
-        if str(rt) in off: o['off'] += n; continue
+        if str(rt) in off: continue
         g = G.setdefault('重轉的影片' if rd else _fmt(x), [0, 0, 0.0]); g[0] += n; g[1] += z; g[2] += d
     L = sorted(([k] + v for k, v in G.items()), key=lambda r: -r[2])
     if len(L) > 5: r = L[4:]; L = L[:4] + [['其他影片', sum(x[1] for x in r), sum(x[2] for x in r), sum(x[3] for x in r)]]
@@ -329,7 +329,6 @@ def _f_conv(E, run):
         if left > 0 and (r or o['eta'] > 0): f['left_s'] = left / r if r else o['eta']      # 照實際量到的；都還沒轉過才用轉檔頁那個「多抓一點」的
         if o['day'][2] > 5e7: f['got'] = '省下 ' + _gb(o['day'][2])
         f['bad'] = day('conv:bad')[0]
-        if o['off']: f['work'].append(_row('硬碟沒接上的', o['off']))
     n = now_('conv', 1); f['speed'] = {'now': n if n is not None else _cvx(E), 'avg': avg('conv', 1), 'unit': '倍速', 'n': o['day'][0] if o else None, 'h': o['day'][1] / 3600 if o else None}
     if o.get('old') and not f['speed']['avg']: f['speed']['old'] = o['old']
     if run and A and all(v[4] for v in A.values()): f['speed'].pop('now')           # 手上的都在找設定、收尾：影片沒有在前進，不要寫 0

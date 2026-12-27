@@ -28,7 +28,7 @@ def run(sec, f=None, busy=(), step=5):
         NOW[0] += step; f and f(step); P.tick(E, busy)
 # 🔁 轉檔：排著什麼、多大、多長、做了多少、沒接上的不算
 P.tick(E); o = more('conv', 'idle'); W = {w['what']: w for w in o['work']}
-assert list(W) == ['TS 影片', 'MP4 影片', 'AVI 影片', '重轉的影片', '硬碟沒接上的'] and W['硬碟沒接上的'] == {'what': '硬碟沒接上的', 'n': 9} and W['TS 影片'] == {'what': 'TS 影片', 'n': 200, 'gb': 1000.0, 'h': 400.0} and W['MP4 影片']['n'] == 20 and W['重轉的影片']['n'] == 6, W
+assert list(W) == ['TS 影片', 'MP4 影片', 'AVI 影片', '重轉的影片'] and W['TS 影片'] == {'what': 'TS 影片', 'n': 200, 'gb': 1000.0, 'h': 400.0} and W['MP4 影片']['n'] == 20 and W['重轉的影片']['n'] == 6, W
 assert o['speed'] == {'n': 5, 'h': 5.0, 'unit': '倍速'} and o['got'] == '省下 12 GB' and 'bad' not in o and o['q'] == 266 and '加入轉檔' in o['about'] and 'cur' not in o and 'now' not in o['speed'], o
 # 兩部一起轉、各 3 倍速 → 現在 6 倍速；轉完一部、收尾、抽查；讓路時平均會掉
 class Pr: out_us = 0
@@ -98,7 +98,7 @@ S_['run'] = False
 # 🚦 整份回報：每一格都有說明；沒有檔名、路徑；TikLive 收得進去、字沒有被它吃掉
 P.time = time; C.S['E'] = E; P.S['t'] = 0
 E.db.x('UPDATE files SET cv_state=1 WHERE id IN (2)'); L = C.actions(E); settle(); L = C.actions(E); J = json.dumps(L, ensure_ascii=False); assert all(a.get('about') for a in L) and str(R) not in J and '.mp4' not in J and '影片庫' not in J, J
-a = {x['id']: x for x in L}; assert a['conv']['q'] == 265 and sum(w['n'] for w in a['conv']['work']) == 265 + 9 and 'all' in a['conv'], a['conv']; print(json.dumps(a['conv'], ensure_ascii=False)); print('整份', len(J.encode()), 'bytes')
+a = {x['id']: x for x in L}; assert a['conv']['q'] == 265 and sum(w['n'] for w in a['conv']['work']) == 265 and 'all' in a['conv'], a['conv']; print(json.dumps(a['conv'], ensure_ascii=False)); print('整份', len(J.encode()), 'bytes')
 f = os.environ.get('TIK', '/home/claude/tik') + '/app/sched.py'
 if os.path.exists(f):
     sp = importlib.util.spec_from_file_location('sched', f); K = importlib.util.module_from_spec(sp); sp.loader.exec_module(K)

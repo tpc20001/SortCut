@@ -95,7 +95,7 @@ def h265(E, FE=None):
                             f"WHEN vcodec='' OR vcodec IS NULL THEN 'unk' ELSE 'other' END k, COUNT(*), TOTAL(size) FROM files WHERE missing=0 GROUP BY k"):
             C[k] = [int(c), float(s or 0)]
         cv = db.one("SELECT COUNT(*), TOTAL(cv_osz), TOTAL(cv_nsz), AVG(NULLIF(cv_ssim,0)) FROM files WHERE cv_state=3 AND cv_osz>0") or (0, 0, 0, None)
-        q = db.one("SELECT COUNT(*), TOTAL(size) FROM files WHERE cv_state=1") or (0, 0)
+        q = db.one("SELECT COUNT(*), TOTAL(size) FROM files WHERE cv_state=1 AND missing=0" + __import__('vs_cvq').sql(E)) or (0, 0)
         bad = int((db.one("SELECT COUNT(*) FROM files WHERE cv_state IN (4,5)") or [0])[0] or 0)
         try: W_, A_ = E.conv_where(kind='all'); cand = db.one(f"SELECT COUNT(*), TOTAL(size) FROM files WHERE {W_}", A_) or (0, 0)
         except Exception: cand = (C['h264'][0] + C['other'][0], C['h264'][1] + C['other'][1])

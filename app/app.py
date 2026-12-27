@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QToolButton, QApplication, QMainWindow, QWidget, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.24'
+APP_VERSION = '0.9.25'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -2523,7 +2523,7 @@ class BrowsePage(QWidget):
         R = [r for r in self.sel_rows() if r['ext'] not in ('.mp4', '.m4v')]
         if not R: self.win.msg('選的都已經是 MP4'); return
         if QMessageBox.question(self, '轉檔', f'把選的 {len(R)} 部（不是 MP4 的）加入轉檔排隊？\n設定照「🔁 轉檔」頁。') != QMessageBox.Yes: return
-        ids = [r['id'] for r in R]; bg(lambda: ENG.conv_add(ids), lambda n: self.win.msg(f'已加入轉檔 {n} 部（🔁 轉檔頁看進度）'))
+        ids = [r['id'] for r in R]; bg(lambda: ENG.conv_add(ids), lambda n: self.win.msg(f'已加入轉檔 {n} 部（🔁 轉檔頁看進度）' + _cvn()))
 
     def ex_many(self):
         F = sorted({r['folder'] for r in self.sel_rows()})
@@ -3265,6 +3265,11 @@ class ConvStatsChart(QWidget):
         p.end()
 
 
+def _cvn():
+    """V0.9.25 有沒加進去的（硬碟沒接上、檔案不在）就講."""
+    s = getattr(ENG, 'cv_add_note', ''); return f'　⚠ {s}' if s else ''
+
+
 class ConvPage(QWidget):
     """🔁 轉檔工作區（V0.1.53）：選檔加入（非 MP4／H.264 → H.265、類型、大小、資料夾、排序）｜轉檔中｜轉檔完成（大小差異、自動驗證、抽檢、刪原檔）｜失敗／沒變小."""
     def __init__(self, win):
@@ -3455,7 +3460,7 @@ class ConvPage(QWidget):
         sv = c.get('est_save', c['bytes'] * (1 - ratio))
         self.cnt.setText(f"範圍內 {c['n']:,} 部 · {fmt_b(c['bytes'])} · {fmt_t(c['dur'])} → 轉完預估省 <b>{fmt_b(sv)}</b>" +
                          (f"（{c.get('est_hit', 0):,} 部照📈同類經驗估，其他照已轉好的 {self.ratio[1]} 部平均 {ratio * 100:.0f}%）" if self.ratio[1] else '（還沒轉過，先用 50% 估）') + (f'　清單只列前 {len(R):,} 部' if c['n'] > len(R) else '') +
-                         (f"<br><span style='color:#f0ad4e'>🏷 另外有 {c['vs_n']:,} 部檔名有 _VS（已經轉過），沒有列在這裡；真的要再轉，種類選「🏷 已轉過的」</span>" if c.get('vs_n') else '') + (f"<br><span style='color:#ff9f43'>ℹ {c['why']}</span>" if c.get('why') else ''))
+                         (f"<br><span style='color:#f0ad4e'>🏷 另外有 {c['vs_n']:,} 部檔名有 _VS（已經轉過），沒有列在這裡；真的要再轉，種類選「🏷 已轉過的」</span>" if c.get('vs_n') else '') + (f"<br><span style='color:#8f9bab'>💤 {'、'.join(c['away'])} 沒接上，上面的影片不列</span>" if c.get('away') else '') + (f"<br><span style='color:#ff9f43'>ℹ {c['why']}</span>" if c.get('why') else ''))
         self.cnt.setTextFormat(Qt.RichText)
         if c.get('plan'): self._plan_show(c['plan'])
 
@@ -3480,14 +3485,14 @@ class ConvPage(QWidget):
     def go(self):
         ids = self.checked()
         if not ids: self.win.msg('先在清單選幾部（Ctrl／Shift 多選），或按「範圍內全部加入」'); return
-        bg(lambda: ENG.conv_add(ids), lambda n: (self.win.msg(f'已排入 {n} 部（到「⚙ 轉檔中」看進度）'), self.load()))
+        bg(lambda: ENG.conv_add(ids), lambda n: (self.win.msg(f'已排入 {n} 部（到「⚙ 轉檔中」看進度）' + _cvn()), self.load()))
 
     def go_all(self):
         R = self._range(); k = self.kind; srt = self.sort.currentData() or 'smart'
         P_ = self.plan or {}; lim = int(P_.get('n') or 0) if P_.get('n_all') and int(P_.get('n') or 0) < int(P_.get('n_all') or 0) else 0
         n = lim or int(P_.get('n_all') or len(self.rows)); after = {'delete_dir': '原檔先搬到該硬碟最外層的 DELETE 資料夾（抽檢沒問題再刪）', 'keep': '原檔留著不動', 'orig': '原檔搬到 VideoSIFT\\原檔備份', 'recycle': '原檔丟資源回收筒'}.get(ENG.cfg.get('cv_after') or 'delete_dir', '')
         if QMessageBox.question(self, '加入轉檔', (f'把範圍內前 {n:,} 部（最大的先）' if lim else f'把範圍內的影片（{n:,} 部）') + f'照「{self.sort.currentText()}」的順序加入轉檔？\n\n轉成 H.265 MP4，放在原本的資料夾；預覽圖、分級、人物都沿用。\n轉好後：{after}\n每部轉好會自動檢查長度和畫質。') != QMessageBox.Yes: return
-        bg(lambda: ENG.conv_add_filtered(R['exts'], R['smin'], R['smax'], R['folders'], srt, k, lim), lambda n_: (self.win.msg(f'已排入 {n_:,} 部（到「⚙ 轉檔中」看進度）'), self.load(), self.tabs.setCurrentIndex(1)))
+        bg(lambda: ENG.conv_add_filtered(R['exts'], R['smin'], R['smax'], R['folders'], srt, k, lim), lambda n_: (self.win.msg(f'已排入 {n_:,} 部（到「⚙ 轉檔中」看進度）' + _cvn()), self.load(), self.tabs.setCurrentIndex(1)))
 
     def _menu(self, pos):
         R = self._sel_rows(self.tb, self.vis)
@@ -3495,7 +3500,7 @@ class ConvPage(QWidget):
         if not R: return
         m = QMenu(self); one = R[0]
         m.addAction('▶ 播放', lambda: self._play_row(one)); m.addAction('📂 在 Windows 檔案總管顯示', lambda: core.explorer_select(one.get('path') or ''))
-        m.addAction(f'➕ 加入轉檔（{len(R)}）', lambda: bg(lambda: ENG.conv_add([r['id'] for r in R]), lambda n: (self.win.msg(f'已排入 {n} 部'), self.load())))
+        m.addAction(f'➕ 加入轉檔（{len(R)}）', lambda: bg(lambda: ENG.conv_add([r['id'] for r in R]), lambda n: (self.win.msg(f'已排入 {n} 部' + _cvn()), self.load())))
         m.exec(self.tb.viewport().mapToGlobal(pos)); m.deleteLater()
 
     def _play_row(self, r):
@@ -3559,9 +3564,10 @@ class ConvPage(QWidget):
         for k, nm in CONV_SORTS: self.rsort.addItem(nm, k)
         self.rsort.setCurrentIndex(max(0, self.rsort.findData('size_desc')))          # V0.6.13 重新排序預設：大 → 小
         self.b_resort = QPushButton('排隊重新排序'); self.b_rm = QPushButton('從排隊拿掉選取的'); self.b_cancel = QPushButton('✖ 全部取消'); self.b_cancel.setStyleSheet('QPushButton{color:#ff6577}')
+        self.b_away = QPushButton(''); self.b_away.setStyleSheet('QPushButton{color:#ff9f43}'); self.b_away.setVisible(False); self.b_away.clicked.connect(lambda: bg(lambda: core.VQ.drop(ENG), lambda n: (self.win.msg(f'拿掉 {n:,} 部（檔案和紀錄都沒動）'), self.load_queue())))      # V0.9.25 硬碟沒接上的
         self.qsum = QLabel(''); self.qsum.setObjectName('muted')
         self.qeta = QLabel(''); self.qeta.setTextFormat(Qt.RichText); self.qeta.setWordWrap(True)
-        v.addWidget(flow_row([self.b_pause, self.rsort, self.b_resort, self.b_rm, self.b_cancel])); qr_ = QHBoxLayout(); qr_.setContentsMargins(0, 0, 0, 0); qr_.addWidget(self.qsum, 0); qr_.addWidget(self.qeta, 1); v.addLayout(qr_)     # V0.1.99 同一行，預估吃剩下的寬度（以前放在 FlowLayout 裡被擠成一條直的）
+        v.addWidget(flow_row([self.b_pause, self.rsort, self.b_resort, self.b_rm, self.b_cancel, self.b_away])); qr_ = QHBoxLayout(); qr_.setContentsMargins(0, 0, 0, 0); qr_.addWidget(self.qsum, 0); qr_.addWidget(self.qeta, 1); v.addLayout(qr_)     # V0.1.99 同一行，預估吃剩下的寬度（以前放在 FlowLayout 裡被擠成一條直的）
         lt = QLabel('正在轉的'); lt.setStyleSheet('font-weight:800;background:transparent'); v.addWidget(lt)
         self.at = _table(['檔名', '方式', '速度', '還要', '進度', ''], (330, 130, 70, 70, 260, 50)); self.at.setSelectionMode(QAbstractItemView.NoSelection)
         self.at.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch); self.at.horizontalHeader().setStretchLastSection(False); self.at.setMaximumHeight(150); v.addWidget(self.at)
@@ -3635,7 +3641,7 @@ class ConvPage(QWidget):
 
     def _tfill(self):
         def work():
-            R = [dict(r) for r in ENG.db.q("SELECT id,name,size,dur,vcodec,w,h FROM files WHERE cv_state IN (1,2) AND missing=0 ORDER BY cv_state DESC, cv_q LIMIT 30")]
+            R = [dict(r) for r in ENG.db.q("SELECT id,name,size,dur,vcodec,w,h FROM files WHERE cv_state IN (1,2) AND missing=0" + core.VQ.sql(ENG) + " ORDER BY cv_state DESC, cv_q LIMIT 30")]
             have = {r['id'] for r in R}
             R += [r for r in (self.rows or [])[:40] if r['id'] not in have]; return R
         def got(R):
@@ -3698,7 +3704,13 @@ class ConvPage(QWidget):
         if QMessageBox.question(self, '取消', '取消全部排隊中的轉檔（正在轉的也停掉）？') != QMessageBox.Yes: return
         bg(lambda: ENG.conv_cancel(None), lambda _n: self.load_queue())
 
-    def load_queue(self): bg(ENG.conv_queue, self._queue); bg(ENG.conv_eta, self._eta)
+    def load_queue(self): bg(ENG.conv_queue, self._queue); bg(ENG.conv_eta, self._eta); bg(lambda: core.VQ.view(ENG), self._away)
+
+    def _away(self, A):
+        try:
+            self.b_away.setVisible(bool(A['n'])); self.b_away.setText(f"💤 硬碟沒接上的 {A['n']:,} 部：✖ 拿掉")
+            self.b_away.setToolTip('\n'.join(f'{k}：{n:,} 部，{fmt_b(b)}' for k, n, b in A['drives']) + '\n沒有算在排隊裡。一天內接回來會接著轉；超過一天自動拿掉')
+        except RuntimeError: pass
 
     def _eta(self, E_):
         try:

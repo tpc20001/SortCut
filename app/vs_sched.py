@@ -17,7 +17,7 @@ import sched_client as SC
 import vs_spd as SP
 
 DEAD = 20.0
-ACTS = (('dance', '跳舞分析', 'compute'), ('ai_brain', 'AI 大腦', 'compute'), ('cut', '剪片／合併', 'cpu'), ('xfer', '搬檔', 'cpu'), ('to480', '轉 480p', 'encode'), ('conv', '轉檔', 'encode'),
+ACTS = (('dance', '跳舞分析', 'compute'), ('ai_brain', 'AI 大腦', 'compute'), ('cut', '剪片、合併', 'cpu'), ('xfer', '搬檔', 'cpu'), ('to480', '轉 480p', 'encode'), ('conv', '轉檔', 'encode'),
         ('slim', '影片瘦身', 'encode'), ('smooth', '精華轉順滑版', 'encode'), ('thumb', '預覽圖', 'cpu'), ('tidy', '整理（比對、檢查）', 'cpu'))      # id 定了就不要改（順位是認它的）；排的順序＝同順位時的先後
 BGK = {'conv': 'conv', 'thumb': 'thumb', 'probe': 'thumb', 'cut': 'cut', 'slim': 'slim', 'enc': 'slim'}      # 後台的種類 → 中央的 id
 TIDY = ('meta', 'hash', 'health', 'repair', 'ana'); DROP = 600.0                 # 先停超過 10 分鐘：顯示卡還出來
@@ -324,7 +324,7 @@ def _left(E, aid):
     n = None; D = sys.modules.get('vs_dance')
     try:
         q1 = lambda w: int(E.db.one(f'SELECT COUNT(*) FROM (SELECT 1 FROM files WHERE {w} LIMIT 100000)')[0])
-        if aid == 'conv': n = q1('cv_state=1 AND missing=0')
+        if aid == 'conv': n = q1('cv_state=1 AND missing=0' + __import__('vs_cvq').sql(E))
         elif aid == 'thumb': n = q1('th_state=0 AND probed=1 AND has_v=1 AND missing=0 AND length(arch)=0')
         elif aid == 'cut': n = len(E.cut_q)
         elif aid == 'xfer':

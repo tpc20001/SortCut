@@ -128,7 +128,8 @@ class Heat:
                 if spare is not None and spare < need: self.spare_since = 0.0
                 elif not self.spare_since: self.spare_since = now
                 if spare is not None and (spare < need or now - self.spare_since < 60):
-                    self.state = 'wait_cpu'; self.why = f'⏳ 等電腦有空：留給這邊的 CPU {max(0, spare):.0f}%（要連續 1 分鐘 ≥ {need:.0f}%）'
+                    ws = self.__dict__.get('_ws') or [now, now]; self._ws = ws = [ws[0] if now - ws[1] < 300 else now, now]      # V0.9.25 一直等不到（半小時）：講明白，不是壞掉
+                    self.state = 'wait_cpu'; self.why = ('🚫 這台太忙，這批在這台轉不了' if now - ws[0] > 1800 else '⏳ 這台太忙，先不轉') + f'：CPU 只剩 {max(0, spare):.0f}%，要空出 {need:.0f}% 才會開始'
                 elif head < 8:
                     self.state = 'warm'; self.why = f'🌡 {hot[0]} {hot[1]:.0f}°C（上限 {hot[2]:.0f}°C）：還不夠涼，先不開新的'
                 else:

@@ -972,7 +972,7 @@ class WebServer:
     def api_folders(self, req):
         E = self.E(); F = E.folders(); roots = [str(r) for r in E.cfg.get('roots') or []]
         out = [{'path': fd, 'n': n, 'th': th or 0, 'gr': (row[3] if len(row) > 3 else 0) or 0} for row in F for fd, n, th in [row[:3]]]
-        return jresp({'ok': True, 'roots': roots, 'folders': out, 'offline': sorted((getattr(E, 'offline', None) or {}).keys())})
+        return jresp({'ok': True, 'roots': roots, 'folders': out, 'offline': sorted(set(getattr(E, 'offline', None) or {}) | set(__import__('vs_cvq').away(E)))})
 
     LIST_COLS = ('id', 'name', 'folder', 'ext', 'size', 'dur', 'w', 'h', 'vcodec', 'th_state', 'th_n', 'th_cols', 'th_rows', 'th_step', 'viewed', 'fav', 'grade', 'cut_n', 'tag', 'note', 'card_k', 'still', 'up_t', 'pub_t')
 
@@ -1142,7 +1142,7 @@ class WebServer:
         if kind in ('fav', 'trash') or kind.startswith('grade:') or kind.startswith('cat:'):
             n = E.archive_many(ids, kind) if kind != 'fav' else sum(1 for i in ids if E.file_op(i, 'fav').get('ok'))
             self._pc_reload(); return jresp({'ok': n > 0, 'n': n, 'message': f'{n} 部排進搬檔隊伍'})
-        if kind == 'conv': E.conv_add(ids); return jresp({'ok': True, 'message': f'{len(ids)} 部加入轉檔'})
+        if kind == 'conv': E.conv_add(ids); return jresp({'ok': True, 'message': f'{len(ids)} 部加入轉檔' if not getattr(E, 'cv_add_note', '') else '加入轉檔：' + E.cv_add_note})
         if kind == 'conv_cancel': n = E.conv_cancel(ids); return jresp({'ok': True, 'message': '已從轉檔排隊拿掉'})
         if kind == 'front':
             for i in ids: E.thumb_front(i)
@@ -1270,8 +1270,9 @@ class WebServer:
             if a in ('cancel', 'purge', 'redo', 'reverify', 'stage', 'undo') and not ids and not ALL: return jresp({'ok': False, 'message': '沒有選任何一部'}, 400)
             if a == 'add_filtered':
                 n = E.conv_add_filtered(d.get('exts') or [], d.get('smin') or 0, d.get('smax') or 0, d.get('folders') or [], d.get('sort') or 'size_desc', d.get('kind') or 'nonmp4', int(d.get('limit') or 0))
-                r = {'ok': True, 'n': n, 'message': f'已排入 {n:,} 部'}
-            elif a == 'add': n = E.conv_add(ids); r = {'ok': True, 'n': n, 'message': f'已排入 {n} 部'}
+                r = {'ok': True, 'n': n, 'message': f'已排入 {n:,} 部' + (f'（{E.cv_add_note}）' if E.cv_add_note else '')}
+            elif a == 'add': n = E.conv_add(ids); r = {'ok': True, 'n': n, 'message': f'已排入 {n} 部' + (f'（{E.cv_add_note}）' if E.cv_add_note else '')}
+            elif a == 'drop_away': import vs_cvq; n = vs_cvq.drop(E); r = {'ok': True, 'n': n, 'message': f'拿掉 {n:,} 部（檔案和紀錄都沒動）'}
             elif a == 'cancel': n = E.conv_cancel(ids or None); r = {'ok': True, 'message': f'取消 {n or 0} 部'}
             elif a == 'reorder': n = E.conv_reorder(d.get('sort') or 'smart'); r = {'ok': True, 'message': f'排隊 {n} 部重新排序'}
             elif a == 'purge': r = E.conv_purge(ids if ids else None)
@@ -1317,7 +1318,7 @@ class WebServer:
                             req.q('sort') or 'size_desc', req.q('kind') or 'nonmp4', int(float(req.q('n') or 0)), float(req.q('t') or 0))
             return jresp(P)
         if a == 'queue':
-            R = E.conv_queue(1000); return jresp({'ok': True, 'rows': R, 'paused': bool(E.cv_paused), 'total': len(R), 'eta': E.conv_eta()})
+            import vs_cvq; R = E.conv_queue(1000); return jresp({'ok': True, 'away': vs_cvq.view(E), 'rows': R, 'paused': bool(E.cv_paused), 'total': len(R), 'eta': E.conv_eta()})
         if a == 'done':
             D = E.conv_done_list(req.q('q') or '', req.q('sort') or 't_desc', 1500); D['ok'] = True; return jresp(D)
         if a == 'trial':
