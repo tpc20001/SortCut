@@ -2905,8 +2905,11 @@ def _smooth_file(E, src):
         ek_, eg_ = _ffenv('smooth') if 'h264_nvenc' in vc else ({}, ''); tk_ = _gon('smooth', eg_)
         try:
             pr = subprocess.Popen(base + vc + tail, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NOWIN | (0x00004000 if os.name == 'nt' else 0), **ek_); _who('smooth', pr.pid)   # V0.8.97 改成拿得到程式編號的開法（📟 誰在用 CPU／GPU 要分得出來）
-            try: rc = pr.wait(3600)
-            except subprocess.TimeoutExpired: pr.kill(); pr.wait(30); rc = -9
+            SMQ['pr'] = pr; rc = None; n_ = 0                                     # V0.9.27 🚦 被效能調度停在原地的時間不算
+            while rc is None and n_ < 3600:
+                try: rc = pr.wait(5)
+                except subprocess.TimeoutExpired: C_ = _sched(); n_ += 0 if C_ is not None and pr.pid in C_.S.get('fz', {}) else 5
+            if rc is None: pr.kill(); pr.wait(30); rc = -9
             if rc == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 10000: os.replace(tmp, src); return True
         except Exception: pass
         finally: _goff(tk_)

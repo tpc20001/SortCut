@@ -716,9 +716,9 @@ class Yield:
         C = self.sched(); c = C.cpu() if C is not None else None
         if c is None or c >= 99: self._me = None; return None, None
         s = self.sample or {}; me = float(s.get('cpu_me') or 0); o = getattr(self, '_me', None); self._me = me = me if o is None else o * 0.7 + me * 0.3
-        T = max(5.0, c - me); a, m = float(s.get('cpu_ai') or 0), float(s.get('cpu_md') or 0)
+        T = max(2.0, c - me); a, m = float(s.get('cpu_ai') or 0), float(s.get('cpu_md') or 0)
         ai = T if not (self.media - self.ai) else max(T / 2, T - m); md = T if not self.ai else max(T / 2, T - a)
-        return round(max(5.0, ai), 1), round(max(5.0, md), 1)
+        return round(max(2.0, ai), 1), round(max(2.0, md), 1)      # V0.9.27 中央給多少就多少（以前最少留 5%）
 
     def hs_cpu_cap(self):
         D_ = getattr(self, 'hs_d', None) or {}; C = self.sched(); c = C.cpu() if C is not None else None      # V0.9.10 🚦 中央給的 CPU 份量

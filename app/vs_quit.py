@@ -29,7 +29,11 @@ def going():
 def closing(): return bool(S['on']) or going()
 
 
-def begin(): S['on'] = S['on'] or time.time()
+def begin(dog=None):
+    """dog＝掛著的看門狗：要關了，先請它走（TikLive 12/28 請的）；關機被取消再開一隻."""
+    S['on'] = S['on'] or time.time()
+    try: dog is not None and dog.poll() is None and dog.kill()
+    except Exception: pass
 
 
 def cancelled():

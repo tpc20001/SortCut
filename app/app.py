@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QToolButton, QApplication, QMainWindow, QWidget, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.26'
+APP_VERSION = '0.9.27'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -10364,7 +10364,7 @@ def run_state_path(): return ENG.data / 'run_state.json'
 def _on_commit(_m=None):
     """Windows 關機／登出：標記正常結束（不要重開）。如果關機被取消（別的程式擋住、按了取消），1 分鐘後還活著就把記號拿掉，之後真的閃退還是會重開."""
     app = QApplication.instance()
-    try: import vs_quit; vs_quit.begin()                                          # V0.9.26 從現在起不開任何小程式
+    try: import vs_quit; vs_quit.begin(getattr(app, '_vs_wd', None))                                          # V0.9.26 從現在起不開任何小程式
     except Exception: pass
     try: setattr(getattr(app, '_vs_main', None), 'quitting', True)
     except Exception: pass
@@ -10390,6 +10390,10 @@ def _commit_cancelled():
     try:
         w = getattr(QApplication.instance(), '_vs_main', None)
         if w is not None: w.quitting = False
+        try:                                                                    # V0.9.27 看門狗剛剛先請走了：再開一隻
+            st = json.loads(run_state_path().read_text(encoding='utf-8')); st['clean'] = True; run_state_path().write_text(json.dumps(st), encoding='utf-8')
+            QApplication.instance()._vs_wd_armed = False; arm_watchdog()
+        except Exception: ENG.log.err('看門狗')
         ENG.log.w('Windows 關機／登出被取消：程式還開著，看門狗照常（閃退會自動重開）')
     except Exception: pass
 

@@ -599,7 +599,7 @@ def proc_io(pid):
 class Proc:
     """FFmpeg with -progress pipe:1：讀進度、可以停；超過 stall 秒沒有任何輸出就當卡住."""
     def __init__(self, cmd, prio='normal', kind=''):
-        self.kind = kind; self.gid = ''; self.cmd = cmd; self.prio = prio; self.p = None; self.out_us = 0; self.speed = ''; self.err = deque(maxlen=60); self.t_last = time.time(); self.killed = False
+        self.kind = kind; self.gid = ''; self.cmd = cmd; self.prio = prio; self.p = None; self.out_us = 0; self.speed = ''; self.err = deque(maxlen=60); self.t_last = time.time(); self.killed = False; self.frozen = 0.0; self.fz_s = 0.0; self.thaw = 0.0
 
     def start(self):
         self.cmd, kw, self.gid = _gpu_kw(self.cmd, self.kind)
@@ -633,11 +633,23 @@ class Proc:
             if self.p and self.p.poll() is None: self.p.kill()
         except Exception: pass
 
+    def freeze(self, on):
+        """V0.9.27 🚦 效能調度說「馬上停」：FFmpeg 停在原地（不佔 CPU、顯示卡），輪到時從同一格接著轉."""
+        if bool(on) == bool(self.frozen) or self.p is None or self.p.poll() is not None or not VG._halt(self.p.pid, bool(on)): return False
+        now = time.time()
+        if on: self.frozen = now
+        else: self.fz_s += now - self.frozen; self.t_last = self.thaw = now; self.frozen = 0.0
+        return True
+
     def wait(self, stop=None, stall=300, on_tick=None):
         while True:
             try:
                 rc = self.p.wait(timeout=0.5); time.sleep(0.2); return rc
             except subprocess.TimeoutExpired: pass
+            if self.frozen:                                                      # 停在原地：不算卡住，取消還是有用
+                self.t_last = time.time()
+                if stop is not None and stop(): self.kill(); return -2
+                continue
             if on_tick:
                 try: on_tick(self)
                 except Exception: pass
@@ -3743,7 +3755,7 @@ class Engine:
                 cmd = [self.ff, '-hide_banner', '-nostdin', '-loglevel', 'error', '-y'] + e['pre'] + ['-ss', f'{a:.3f}', '-i', str(src), '-t', f'{b - a:.3f}',
                        '-map', '0:v:0?', '-map', '0:a?'] + e['v'] + ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-progress', 'pipe:1', '-nostats', str(tmp)]
             o.parent.mkdir(parents=True, exist_ok=True)
-            P = Proc(cmd, 'normal').start(); self.procs.add(P); kind == 'copy' and VG.tame(P.p, (src, o)); rc = P.wait(stop=lambda: self.stop_all, stall=300); self.procs.discard(P)      # V0.9.21 🐢 不重壓的：限速，不衝硬碟
+            P = Proc(cmd, 'normal').start(); P.aid = 'cut'; self.procs.add(P); kind == 'copy' and VG.tame(P.p, (src, o)); rc = P.wait(stop=lambda: self.stop_all, stall=300); self.procs.discard(P)      # V0.9.21 🐢 不重壓的：限速，不衝硬碟
             if rc == 0 and tmp.exists() and tmp.stat().st_size > 1000:
                 os.replace(str(tmp), str(o)); self.log.w(f'　初剪一段好了（{"免轉檔" if kind == "copy" else "重新壓縮"}）：{fmt_t(a)}～{fmt_t(b)} → {o}（{fmt_b(o.stat().st_size)}）'); return True, o, ''
             err = P.errtext() or f'ffmpeg {rc}'; self.log.w(f'　初剪一段失敗（{kind}，{"改用下一個方法" if ti < len(tries) - 1 else "沒有別的方法了"}）：{src}　{fmt_t(a)}～{fmt_t(b)}：{err[-300:]}\n　指令：{cmd_text(cmd)}')
@@ -5223,6 +5235,7 @@ class Engine:
         for fid, J in AJ:
             try:
                 sig = (round(float(J.get('pct') or 0), 1), J.get('phase'), str(J.get('enc') or '')[:40], int(J.get('done_b') or 0))
+                if getattr(J.get('proc'), 'frozen', 0): J['_wd'] = None; continue      # V0.9.27 🚦 被叫停的：不算沒前進
                 wd = J.get('_wd')
                 if not wd or wd[0] != sig: J['_wd'] = (sig, now); wd = J['_wd']
                 if J.get('_skip_t'):                                            # 已經叫它停了：60 秒還在 → 直接拿掉
@@ -5438,7 +5451,7 @@ class Engine:
                     if J.get('autoskip'): self.log.w(f'⏭ 自動跳過：{src.name}：{J["autoskip"]} → 停掉、放到「失敗」（可以再按重試）'); p.kill()
 
                 def tick(p):
-                    el = time.time() - t0; ep = min(1.0, p.out_us / 1e6 / dur) if dur > 0 else 0.0
+                    el = time.time() - t0 - p.fz_s; ADV['t'] = max(ADV['t'], p.thaw); ep = min(1.0, p.out_us / 1e6 / dur) if dur > 0 else 0.0
                     autoskip(p, el, ep)
                     if fs and (FIN['t'] or (ep >= 0.97 and time.time() - p.t_last > 4)):          # 轉完了、FFmpeg 不再回報進度＝在收尾
                         if not FIN['t']:

@@ -551,7 +551,7 @@ def _yield(E):
         if (G['ev'].get('job') or {}).get('phase') in ('photos', 'videos'):
             why = _cards(E) or why
             import vs_sched; s_ = _on2nd(); a_ = 'brain_b' if s_ else 'ai_brain'; w2 = vs_sched.ask(a_); why = w2 or why             # V0.9.10 🚦 調度中心說先停
-            _tell('duty', 'duty', None if s_ else vs_sched.share(a_)); _tell('unload', 'unl', bool(w2) and vs_sched.unload(a_))
+            _tell('duty', 'duty', vs_sched.share2(G.get('gid') or '') if s_ else vs_sched.share(a_)); _tell('unload', 'unl', bool(w2) and vs_sched.unload(a_))
     except Exception: why = ''
     if why == G.get('yld', ''): return
     G['yld'] = why; eff = G.get('paused') or why

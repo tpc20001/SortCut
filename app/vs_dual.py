@@ -51,7 +51,16 @@ def pick(E, kind):
     if v != 'auto' and g is None and S.get('miss') != v: S['miss'] = v; E.log.w(f'🎮 設定給「{dict(KINDS).get(kind, kind)}」的那張卡不見了 → 先用自動')
     if g is None: g = m if kind == 'conv' else b
     if S['alt'].get(kind, 0) > time.time() or _resting(g['id']): g = b if g['id'] == m['id'] else m
+    o = b if g['id'] == m['id'] else m
+    if off(g['id']) and not off(o['id']) and not _resting(o['id']): g = o         # V0.9.27 🚦 這張在效能調度調成 0%、或實驗室要整張用：換另一張
     return '' if _resting(g['id']) else g['id']
+
+
+def off(gid):
+    """V0.9.27 🚦 效能調度說這張現在不要用嗎（使用者調成 0%；實驗室要用主要那張）."""
+    try:
+        import vs_sched as C; m = main_(); return C.card(gid) <= 0 or bool(C.lab() and m and gid == m['id'])
+    except Exception: return False
 
 
 def env(gid):
@@ -141,6 +150,7 @@ def hold(E, gid, kind):
     if not gid or not active(E): return ''
     _tick(E); m = main_(); c = G.get(gid)
     if c is None: return '這張顯示卡不見了'
+    if off(gid): return f"🚦 {c['short']} 在效能調度調成 0%，或實驗室在用"
     if S['hot'].get(gid): return f"{c['short']} 太熱了，降到 {COOL} 度再繼續"
     try:                                                                         # V0.9.21 🚦 使用者在效能調度按了「繼續」：借來的也不還，照做
         import vs_sched as C; mi = bool(m and gid == m['id'])
@@ -269,6 +279,13 @@ def _pin(E):
     import os
     try: m = main_() if active(E) else None
     except Exception: m = None
+    try:                                                                         # V0.9.27 兩張卡功能沒開、可是這台真的有兩張：都用原本那張，不要自己跑到中央分給別人的那張
+        import vs_sched as C
+        if m is None and C.S.get('two') and G.multi():
+            x = main_(); m = x if x and C.num(x['name']) == C.S.get('me') else None
+            if m and m.get('dml') is not None: os.environ['VS_GPU_DML'] = str(m['dml']); S['pin2'] = 1
+    except Exception: pass
+    if S.get('pin2') and active(E): S['pin2'] = 0; os.environ.pop('VS_GPU_DML', None)
     if m and not m['id'].startswith('n'):
         if os.environ.get('CUDA_VISIBLE_DEVICES') != m['id']: S['pin'] = 1; os.environ['CUDA_VISIBLE_DEVICES'] = m['id']
     elif S.get('pin'): S['pin'] = 0; os.environ.pop('CUDA_VISIBLE_DEVICES', None)

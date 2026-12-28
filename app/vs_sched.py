@@ -226,6 +226,28 @@ def share(aid):
     except (TypeError, ValueError): return None
 
 
+def num(name): m = re.search(r'(?:RTX|GTX)\s*(\d{4})', str(name or ''), re.I); return m.group(1) if m else ''
+
+
+def cards():
+    """V0.9.27 一台兩張顯示卡：{'3060': 90, '1080': 20}＝使用者在效能調度給每張卡的 %（0＝不要用）；中央沒說就是空的."""
+    r = resp(); c = r.get('cards') if r else None; return c if isinstance(c, dict) else {}
+
+
+def card(gid):
+    """這張卡可以用幾 %（沒說＝100）."""
+    c = cards()
+    if not c: return 100.0
+    try: import vs_gpus; return max(0.0, min(100.0, float(c.get(num((vs_gpus.get(gid) or {}).get('name')), 100))))
+    except (TypeError, ValueError): return 100.0
+
+
+def share2(gid): v = card(gid); return None if v >= 100 else max(1.0, v)       # 第二張卡的 AI 可以用幾 %
+
+
+def lab(): r = resp(); return bool(r and r.get('lab'))                            # 實驗室正在用主要那張
+
+
 def unload(aid):
     """要把模型從顯示卡放掉嗎：中央說要、或「先停」超過 10 分鐘."""
     a = _a(aid); return bool(a and a.get('go') is False and a.get('unload')) or time.time() - S['h0'].get(aid, 9e18) > DROP
@@ -234,7 +256,7 @@ def unload(aid):
 def cpu():
     """這套軟體在這台可以用幾 % 的 CPU；None＝中央沒在管."""
     r = resp()
-    try: return max(5.0, min(100.0, float(r['cpu_share']))) if r and r.get('cpu_share') is not None else None
+    try: return max(1.0, min(100.0, float(r['cpu_share']))) if r and r.get('cpu_share') is not None else None
     except (TypeError, ValueError): return None
 
 
@@ -477,6 +499,39 @@ def _queued(E, aid):
     return False
 
 
+def _live(E):
+    """現在在跑的 FFmpeg：[(哪個功能, 哪張卡, pid, 停／接著跑的函式, 轉檔那一筆)]."""
+    import vs_gentle as VG; L = []; e = E; seen = set(); raw = lambda p: (lambda on: VG._halt(p.pid, on))
+    CJ = {id(J.get('proc')): J for J in list((getattr(E, 'cv_active', None) or {}).values()) if J.get('proc') is not None}
+    while e is not None and id(e) not in seen:                                   # 熱更新前那一份還在做的也算
+        seen.add(id(e))
+        for p in list(getattr(e, 'procs', None) or ()):
+            if hasattr(p, 'freeze') and p.p is not None and p.p.poll() is None: L.append((getattr(p, 'aid', '') or (p.kind if p.kind in ('conv', 'thumb') else 'conv'), p.gid, p.p.pid, p.freeze, CJ.get(id(p))))
+        e = getattr(e, 'prev', None)
+    F = getattr(sys.modules.get('fc_app'), 'ENG', None); D = sys.modules.get('vs_dance')
+    for aid, p in (('slim', (getattr(getattr(F, 'slim', None), 'st', None) or {}).get('pr')), ('smooth', getattr(D, 'SMQ', {}).get('pr'))):
+        if p is not None and p.poll() is None: L.append((aid, '', p.pid, raw(p), None))
+    return L
+
+
+def _freeze(E, off=False):
+    """V0.9.27 中央說「馬上停」（now＝1：1060 忙、實驗室要整張卡、那張卡調成 0%）→ 手上的 FFmpeg 停在原地；說可以了就從同一格接著轉. 每次跟中央講完話做一次；連不到中央 → 接著跑."""
+    Z = S.setdefault('fz', {}); U = None if off else _dual(); now = time.time(); al = set()
+    for aid, gid, pid, f, J in _live(E):
+        al.add(pid); a = None if off else _a(aid); w = bool(a and a.get('go') is False and a.get('now')) or bool(U and gid and U.off(gid))
+        if w: S['hold'][aid] = now
+        if w and pid not in Z and f(True):
+            Z[pid] = aid; E.log.w(f'🚦 {_lab(aid)}：先停在原地（{(a or {}).get("why") or "這張顯示卡先讓別人用"}）')
+            if J is not None: J['enc0'] = J.get('enc'); J['enc'] = '⏸ 先停在原地：' + str((a or {}).get('why') or '顯示卡先讓別人用'); J['speed'] = ''; J['left'] = None
+        elif not w and pid in Z and f(False):
+            Z.pop(pid); E.log.w(f'🚦 {_lab(aid)}：接著做')
+            if J is not None and 'enc0' in J: J['enc'] = J.pop('enc0')
+    for pid in [p for p in Z if p not in al]: Z.pop(pid, None)
+
+
+def _lab(aid): return next((a[1] for a in ACTS + ACT2 if a[0] == aid), aid)
+
+
 def _state(aid, busy, now):
     """跑／等／沒事：最近 4 秒有拿到「可以」＝在跑；問了被擋＝在等."""
     h = now - S['hold'].get(aid, 0) < 15; g = now - S['go'].get(aid, 0) < 4
@@ -507,7 +562,8 @@ def actions(E):
     now = time.time(); W = _doing(E); acts = []; tk = _tk(); bz = set()
     try: SP.tick(E, S.get('bz') or ())                                           # V0.9.23 先量一次走了多少
     except Exception: SP._err(E, 'tick')
-    for aid, lab, kind in ACTS + (ACT2 if _dual() else ()):
+    U2 = _dual()
+    for aid, lab, kind in ACTS + (ACT2 if U2 else ()):
         if tk and aid in ('dance', 'dance_b') and aid not in W: continue
         b, p, note = W.get(aid) or (False, None, ''); st = _state(aid, b, now); own = _own(aid, W)
         q = _left(E, aid) if own else None; bl = ''
@@ -516,6 +572,9 @@ def actions(E):
             else:                                                                 # V0.9.21 不是中央停的：自己這邊的原因；要用顯示卡算的不報「在等」（免得別人白白讓它）
                 bl = _block(E, aid); st = 'wait' if bl and kind != 'compute' else st
         elif st != 'idle' and b and aid in ('xfer', 'dance', 'dance_b', 'ai_brain', 'brain_b'): bl = _block(E, aid)
+        if kind == 'encode' and U2:                                              # V0.9.27 這件是在第二張卡上轉的：主要那張讓給別人時照跑
+            try: g_ = U2.pick(E, aid) if aid in ('conv', 'smooth') else ''; kind = 'cpu' if g_ and g_ != U2.main_()['id'] and not U2.off(g_) else kind
+            except Exception: pass
         a = {'id': aid, 'label': lab, 'kind': kind, 'state': st}
         if q is not None: a['q'] = max(0, int(q))
         if bl: a['block'] = bl
@@ -558,6 +617,11 @@ class _D(SC.Dispatch):
         nx = super().step()
         try: _after(S['E'], self)
         except Exception: S['E'].log.err('🚦 效能調度')
+        if S.get('D') is self:
+            try:
+                if cards() and not S.get('two'): S['two'] = 1; import vs_dual; vs_dual._pin(S['E'])
+                _freeze(S['E'])
+            except Exception: S['E'].log.err('🚦 先停在原地')
         return nx
 
     def report(self):
@@ -575,7 +639,10 @@ def start(E, ver=None, force=False):
     D = S.get('D'); sig = (tuple(urls(E)), hash(_key(E)), me(E), ready(E)); S['E'] = E
     if D is not None and not force and S.get('gen') is GEN and S.get('sig') == sig: return
     if not ready(E):
-        if D is not None: D.stop(); S['D'] = None
+        if D is not None:
+            D.stop(); S['D'] = None
+            try: _freeze(E, True)                                                # 不接調度了：停著的都放開
+            except Exception: pass
         S.update(sig=sig, gen=GEN, mode=''); return
     N = _D(app='SortCut', ver='V' + str(S.get('ver') or ''), urls=urls(E), key=_key(E), actions=lambda: actions(S['E']), machine=me(E), sys_fn=lambda: _sys(S['E'])[0], idle_fn=_idle, old_ui_removed=True)
     if D is not None:

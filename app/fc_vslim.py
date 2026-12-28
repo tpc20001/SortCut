@@ -416,7 +416,7 @@ class Slim:
                    '-map_metadata', '0', '-sn', '-dn', '-movflags', '+faststart+use_metadata_tags', '-max_muxing_queue_size', '4096'] + \
                   (['-vf', ','.join(vf)] if vf else []) + pl['v'] + ['-c:a', 'aac', '-b:a', '160k', fcore.lp(tmp)]
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_nw(), stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace')
-            eb = []
+            S['pr'] = p; eb = []
             th = threading.Thread(target=lambda: eb.append(p.stderr.read()), daemon=True); th.start()
             try:
                 for line in p.stdout:
