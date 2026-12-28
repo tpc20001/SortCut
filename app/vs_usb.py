@@ -154,6 +154,12 @@ class UsbGuard:
             except Exception: pass
         return self.map
 
+    @staticmethod
+    def drives():
+        try:
+            import ctypes; return int(ctypes.windll.kernel32.GetLogicalDrives())
+        except Exception: return 0
+
     def is_usb(self, letter):
         e = self.map.get(letter.upper()) or {}
         return str(e.get('bus') or '').upper() == 'USB' or any(str(x.get('id') or '').upper().startswith(('USB\\', 'USBSTOR\\', 'UASPSTOR\\')) for x in e.get('chain') or [])
@@ -230,7 +236,8 @@ class UsbGuard:
         time.sleep(20)
         while self.alive:
             try:
-                if time.time() - self.t_map > 1800: self.refresh_map()
+                D = self.drives()                                                 # V0.9.26 磁碟有變才重讀（以前每 30 分鐘開一次 PowerShell）；沒變的一天一次，讀不到的 30 分鐘後再試
+                if time.time() - self.t_map > (86400 if self.map and D == getattr(self, '_dr', None) else 1800) or (D != getattr(self, '_dr', D) and time.time() - self.t_map > 60): self._dr = D; self.refresh_map()
                 c = self.cfg()
                 for L, t0 in list(self.pending.items()):
                     if os.path.exists(L + ':\\'): self.pending.pop(L, None); continue

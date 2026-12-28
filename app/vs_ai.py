@@ -246,6 +246,10 @@ def gpu(E):
         G['gpu'] = ''
         if os.name == 'nt':
             def q():
+                try:                                                              # V0.9.26 先直接問驅動，問不到才開 PowerShell
+                    import vs_nvml; G['gpu'] = '; '.join(x['name'] for x in vs_nvml.query_all(60) or [])
+                    if G['gpu']: return
+                except Exception: pass
                 try:
                     r = subprocess.run(['powershell', '-NoProfile', '-Command', '(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join "; "'], capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW)
                     G['gpu'] = (r.stdout or '').strip()[:200]

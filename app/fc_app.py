@@ -4253,6 +4253,11 @@ try {
 } catch {}
 Start-Sleep -Seconds 4
 if (Test-Path -LiteralPath $flag) { Remove-Item -LiteralPath $flag -ErrorAction SilentlyContinue; exit }
+try {
+  $a = [Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms')
+  $m = $a.GetType('System.Windows.Forms.UnsafeNativeMethods').GetMethod('GetSystemMetrics', [Reflection.BindingFlags]'Static,Public,NonPublic')
+  if ($m.Invoke($null, @([int]0x2000)) -ne 0) { exit }
+} catch {}
 $t = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 Add-Content -LiteralPath $log -Value "[$t] watchdog: PID $procid did not exit normally -> restarting" -Encoding UTF8
 if ($argline) { Start-Process -FilePath $exe -ArgumentList $argline -WorkingDirectory $cwd } else { Start-Process -FilePath $exe -WorkingDirectory $cwd }

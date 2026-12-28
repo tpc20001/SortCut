@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QToolButton, QApplication, QMainWindow, QWidget, 
                                QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QDialog, QSlider, QDoubleSpinBox, QMenu,
                                QSystemTrayIcon, QFormLayout, QGroupBox, QPlainTextEdit, QTextBrowser, QFrame, QSizePolicy, QListView, QStyledItemDelegate, QStyle, QInputDialog, QKeySequenceEdit, QTabWidget, QLayout, QStyleOptionSlider, QToolTip, QAbstractScrollArea)
 
-APP_VERSION = '0.9.25'
+APP_VERSION = '0.9.26'
 APP_TITLE = 'SortCut 影片初剪整理'
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -10151,6 +10151,10 @@ def _install_guards(app):
     except Exception: pass
     try: sys.setswitchinterval(0.002)                                           # V0.5.91 背景很忙時，畫面要用 Python 也能更快輪到（預設 5 ms）
     except Exception: pass
+    try:                                                                        # V0.9.26 🌙 Windows 要關機時自己收工（共用規則 8）
+        import vs_quit; vs_quit.install(main=not SELFTEST)
+        if not getattr(app, '_vs_end', False): app._vs_end = True; app.aboutToQuit.connect(lambda: __import__('vs_quit').end(getattr(QApplication.instance(), '_vs_eng', None), _eng_log))
+    except Exception: pass
     if getattr(app, '_vs_guards', False): return
     app._vs_guards = True
     try:
@@ -10341,6 +10345,11 @@ try {
 } catch {}
 Start-Sleep -Seconds 4
 if (Test-Path -LiteralPath $flag) { Remove-Item -LiteralPath $flag -ErrorAction SilentlyContinue; exit }
+try {
+  $a = [Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms')
+  $m = $a.GetType('System.Windows.Forms.UnsafeNativeMethods').GetMethod('GetSystemMetrics', [Reflection.BindingFlags]'Static,Public,NonPublic')
+  if ($m.Invoke($null, @([int]0x2000)) -ne 0) { exit }
+} catch {}
 $t = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 Add-Content -LiteralPath $log -Value "[$t] watchdog: SortCut (PID $procid) did not exit normally -> restarting" -Encoding UTF8
 if ($argline) { Start-Process -FilePath $exe -ArgumentList $argline -WorkingDirectory $cwd } else { Start-Process -FilePath $exe -WorkingDirectory $cwd }
@@ -10355,14 +10364,22 @@ def run_state_path(): return ENG.data / 'run_state.json'
 def _on_commit(_m=None):
     """Windows 關機／登出：標記正常結束（不要重開）。如果關機被取消（別的程式擋住、按了取消），1 分鐘後還活著就把記號拿掉，之後真的閃退還是會重開."""
     app = QApplication.instance()
+    try: import vs_quit; vs_quit.begin()                                          # V0.9.26 從現在起不開任何小程式
+    except Exception: pass
     try: setattr(getattr(app, '_vs_main', None), 'quitting', True)
     except Exception: pass
     mark_clean_exit()
+    try: threading.Thread(target=ENG.cfg.flush, daemon=True).start()
+    except Exception: pass
     try: QTimer.singleShot(60000, _commit_cancelled)
     except Exception: pass
 
 
 def _commit_cancelled():
+    try:                                                                        # V0.9.26 還在關（別的程式擋著）：記號不能拿掉，不然看門狗會在關機途中想把程式打開
+        import vs_quit
+        if not vs_quit.cancelled(): QTimer.singleShot(30000, _commit_cancelled); return
+    except Exception: pass
     try:
         (ENG.data / f'clean_exit_{os.getpid()}.flag').unlink()
     except Exception: pass

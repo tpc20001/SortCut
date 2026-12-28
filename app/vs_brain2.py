@@ -1156,6 +1156,10 @@ def reap(E, force=False):
     if os.name != 'nt' or (not force and time.time() - G.get('reap_t', 0) < 600): return 0
     G['reap_t'] = time.time(); keep = set()
     ps = "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | Where-Object { $_.CommandLine -match 'vs_b2_worker\\.py|vs_ai_worker\\.py' } | ForEach-Object { \"$($_.ProcessId) $([int]($_.WorkingSetSize/1MB))\" }"
+    try:                                                                         # V0.9.26 除了現在在用的，沒有別的 Python 開著：不用開 PowerShell 查
+        import vs_quit, vs_ai; K = {getattr(getattr(w_, 'p', None), 'pid', 0) for w_ in (G.get('w'), vs_ai._G(E).get('w'))} - {0, None}; L_ = vs_quit.procs()
+        if L_ is not None and not force and not any(n_.startswith('python') and p_ not in K and pp_ not in K and p_ != os.getpid() for p_, pp_, n_ in L_): G['mem'] = {'t': time.time(), 'ai_n': len(K), 'ai_mb': (G.get('mem') or {}).get('ai_mb') or 0, 'main_mb': main_mb()}; return 0
+    except Exception: pass
     try:
         r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps], capture_output=True, timeout=40, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
         L = [x.split() for x in r.stdout.decode('utf-8', 'ignore').splitlines() if x.strip()]

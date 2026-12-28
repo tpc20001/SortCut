@@ -9,6 +9,9 @@
 import sys, os, io, json, time, threading, sqlite3, traceback, argparse
 NOWIN = 0x08000000 if os.name == "nt" else 0; LOWPRI = 0x00004000 if os.name == "nt" else 0   # 不開黑窗、低優先（讓主程式順）
 from concurrent.futures import ThreadPoolExecutor
+try:                                                                             # V0.9.26 🌙 Windows 正在關機：不開新的 FFmpeg，停掉的不記成壞檔（共用規則 8）
+    import importlib.util as _iu; _s = _iu.spec_from_file_location('vs_quit', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vs_quit.py')); _q = _iu.module_from_spec(_s); _s.loader.exec_module(_q); _q.install()
+except Exception: pass
 
 API = 2                                                                          # 主程式看這個決定要不要換新工人（2＝V0.8.96：事件有 end、待做分開算）
 SCHEMA = 1

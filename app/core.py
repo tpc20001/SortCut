@@ -1097,6 +1097,8 @@ class Engine:
             self._ps_run = True
             def work():
                 try:
+                    import vs_quit; L_ = vs_quit.procs()                          # V0.9.26 直接問 Windows，不用每 30 秒開一次 tasklist
+                    if L_: self._ps_c = (time.time(), {x[2] for x in L_}); return
                     p = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, timeout=15, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
                     out = p.stdout.decode('mbcs' if IS_WIN else 'utf-8', 'ignore')
                     self._ps_c = (time.time(), {ln.split('","')[0].strip('"').lower() for ln in out.splitlines() if ln.startswith('"')})
@@ -1517,7 +1519,7 @@ class Engine:
         for p in list(self.procs): p.kill()
         mk('停轉檔')
         try:                                                                     # V0.2.26 關掉前：有改過的都寫到各硬碟（之後拔走接到別台電腦就是最新的）
-            if self.cfg.get('drive_pack') is not False and not os.environ.get('VIDEOSIFT_SELFTEST'): self.pack_export_due(force=True, why='（關閉程式）')
+            if self.cfg.get('drive_pack') is not False and not os.environ.get('VIDEOSIFT_SELFTEST') and not __import__('vs_quit').closing(): self.pack_export_due(force=True, why='（關閉程式）')
         except Exception: self.log.err('💽 關閉前寫到各硬碟')
         mk('寫到各硬碟'); e = self.prev
         while e is not None:                                                    # 熱更新前的舊引擎（還在做手上那部的）也一起停

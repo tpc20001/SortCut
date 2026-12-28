@@ -56,6 +56,8 @@ class Heat:
 
         def job():
             try:
+                import vs_quit; L = vs_quit.procs()                               # V0.9.26 那兩個軟體沒開就讀不到：不要每 30 秒白開一次 PowerShell
+                if L is not None and not any('hardwaremonitor' in x[2] for x in L): self.sens = {}; self.sens_err = '沒有讀到 CPU／主機板溫度（LibreHardwareMonitor 沒開）：先只看顯示卡'; return
                 ps = ("$ErrorActionPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
                       "foreach($ns in 'root/LibreHardwareMonitor','root/OpenHardwareMonitor'){Get-CimInstance -Namespace $ns -ClassName Sensor | "
                       "Where-Object {$_.SensorType -eq 'Temperature'} | ForEach-Object { $_.Parent+'｜'+$_.Name+'|'+$_.Value }}")
