@@ -1,8 +1,8 @@
 #!/bin/bash
-# 用法：rel.sh <版本> "<標題>" '<json 項目陣列>'
+# 用法：bash tools/dev/rel.sh <版本，不加 V> "<標題>" "$(cat 說明.json)"　（說明.json＝一個字串陣列；要有推送權限；約 12～20 分鐘，最後印 BUILD success 才算好）
 set -e
 VER="$1"; TITLE="$2"; ITEMS="$3"
-cd /home/claude/sortcut
+cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 python3 - "$VER" "$ITEMS" <<'P'
 import sys,json,re,datetime
 ver,items=sys.argv[1],json.loads(sys.argv[2])

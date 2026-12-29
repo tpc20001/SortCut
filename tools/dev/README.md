@@ -1,4 +1,6 @@
-# tools/dev：開發時自己跑的測試（不會打包進程式、雲端也不會跑）
+# tools/dev：開發時自己跑的測試（不會打包進程式）
+
+CI 只跑其中這幾個：tg tgw th td tbg tdu thd tsp tcq tnow（看 `.github/workflows/build.yml`）。
 
 都在 Linux 上跑：主程式那一半用 python3.11（只有標準函式庫），AI 工人用有 numpy／Pillow 的 python3，模型用假的（`fake`）。
 
@@ -36,3 +38,10 @@
 | `tfo.py` | 🚦 停和繼續 80 項的驗收（真的中央、假的跳舞 AI） |
 | `tge.py` | 🐢 慢慢搬（vs_gentle）：限速、忙就停、FFmpeg 直接複製也壓得住 |
 | `thd.py` | 💃 跳舞分析交給 TikLive：手上的看完就停 → 出交接單 → 凍結；有 TikLive 的 `app/oldsc.py` 就真的拿它來讀 |
+| `tcq.py` | 🔁 轉檔的來源：硬碟拔掉的不列、不能加、不算排隊；檔案不在的拿掉 |
+| `tnow.py` | 🚦 中央說「馬上停」：FFmpeg 停在原地、從同一格接著轉；兩張卡各用幾 % |
+| `convlive.py`／`brainlive.py` | 真的 FFmpeg 轉三支／AI 大腦跑影片，看效能調度報了什麼（要先有 `/tmp/b2t/mb3.mp4`、`/tmp/b2t/media_big`） |
+| `dispjson.py`＋`cenview.py` | 假的回報資料／拿 TikLive 真的中央畫出來截圖（`TIK=` 指定 TikLive 的資料夾） |
+| `sub.py` | 改程式用的小工具：`sub(檔案, [(舊, 新), …])`，每一段一定要剛好出現一次才換 |
+
+關機收工的測試在 `tools/t_quit.py`（真的 Windows 才會跑後半段）。
