@@ -387,7 +387,7 @@ function liteDraw(L){const d=$('#liteV');if(!d||!L)return;const I=L.inst||{},dl=
 let LITE_UP=null;
 function liteUp(r){if(!r)return;LITE_UP=r;const e=$('#ltUp'),g=$('#ltGo');if(!e)return;const I=r.info||{};const n=r.ok!==false&&r.newer;e.textContent=r.ok===false?('☁ '+(r.message||'連不到')):(n?`☁ 有新版 V${I.version}`:'☁ 已是最新');if(g)g.style.display=n?'':'none'}
 // ================================================================ V0.7.41 ⏰ 這台電腦睡著／關機：請 1060（一直開著）的 TikLive 用網路喚醒（跟 ComfyRemote 同一套；1060 的網址和網頁密碼只存在這支手機）
-const W60=()=>{const c=LS.get('w1060',{u:'',pw:''});if(!c.u)c.u='https://desktop-797chjd.tail7f02d7.ts.net/';return c};let WAKE=null,OFFK='';
+const W60=()=>{const c=LS.get('w1060',{u:'',pw:''});if(!c.u&&location.hostname.endsWith('.ts.net'))c.u='https://desktop-797chjd'+location.hostname.slice(location.hostname.indexOf('.'))+'/';return c};let WAKE=null,OFFK='';
 async function w60(path,body){const c=W60(),u=(c.u||'').replace(/\/+$/,'');const ac=new AbortController(),t=setTimeout(()=>ac.abort(),10000);
   try{const o={credentials:'include',signal:ac.signal,headers:{'X-TLM-PW':c.pw}};if(body!==undefined){o.method='POST';o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}
     let r=await fetch(u+path,o);
@@ -1437,7 +1437,7 @@ async function tDisp(){const tb=$('#tb');let T=null,sig='',F=false;   // V0.9.13
   $('#dpTe').onclick=async()=>{const b=$('#dpTe');b.disabled=true;$('#dpR').textContent='測試中…';await api('/api/sched',{url:$('#dpU').value.trim()}).catch(()=>null);const r=await api('/api/sched',{a:'test'}).catch(()=>null);b.disabled=false;$('#dpR').innerHTML=r&&r.ok?`${esc(r.message)}${(r.tests||[]).map(x=>`<br>${x[1]?'✔':'✖'} ${esc(x[0])}`).join('')}`:'測試沒成功'};
   $('#dpOff').onclick=e=>post({on:e.target.dataset.v==='1'});
   async function draw(){if(!$('#dpT'))return clearInterval(T);if(document.hidden)return;const D=await api('/api/sched',undefined,{quiet:1}).catch(()=>null);if(!D||!D.ok||!$('#dpT'))return;
-    if(!F){F=true;$('#dpU').value=D.url||D.def||'';if(!D.on)$('#dpS').open=true}
+    if(!F){F=true;$('#dpU').value=D.url||D.def||(location.hostname.endsWith('.ts.net')?'https://desktop-797chjd'+location.hostname.slice(location.hostname.indexOf('.'))+':9060':'');if(!D.on)$('#dpS').open=true}
     $('#dpK').placeholder=D.has_key?'已經存了，不用再貼；要換才貼':'從調度 App 複製來的';const o=$('#dpOff');o.style.display=D.has_key?'':'none';o.dataset.v=D.sw?'0':'1';o.textContent=D.sw?'⏹ 先不要連':'▶ 恢復連線';
     const s=JSON.stringify(D);if(s===sig)return;sig=s;const L=(D.mine||[]);
     const TN={3:'高',2:'中',1:'低'},A=D.acts||[],up=x=>x.state==='run'?0:x.state==='wait'||x.block||x.hold?1:(x.work||[]).length||x.q>0?2:3,AC=A.filter(x=>up(x)<3||x.ask||x.bad).sort((p,q)=>up(p)-up(q)),AI=A.filter(x=>!AC.includes(x));

@@ -69,7 +69,7 @@ function big(i0){const L=cur().filter(x=>x.k==='photo'||x.k==='video');const all
   const kb=e=>{if(e.key==='ArrowRight')go(1);else if(e.key==='ArrowLeft')go(-1);else if(e.key==='Escape')close()};document.addEventListener('keydown',kb);
   d.onclick=e=>{if(e.target===d||e.target.closest('[data-x]'))return close();const pv=e.target.closest('[data-pv]');if(pv&&pv.dataset.pv!=='0')return go(+pv.dataset.pv);const nv=e.target.closest('[data-nv]');if(nv)go(+nv.dataset.nv)}}
 // ---- ⏰ 電腦睡著：請 1060（TikLive）叫醒（跟 SortCut 主網頁、ComfyRemote 同一套；1060 網址和密碼只存在這支手機）
-const W60=()=>{const c=LS.get('w1060',{u:'',pw:''});if(!c.u)c.u='https://desktop-797chjd.tail7f02d7.ts.net/';return c};let WAKE=null;
+const W60=()=>{const c=LS.get('w1060',{u:'',pw:''});if(!c.u&&location.hostname.endsWith('.ts.net'))c.u='https://desktop-797chjd'+location.hostname.slice(location.hostname.indexOf('.'))+'/';return c};let WAKE=null;
 async function w60(path,body){const c=W60(),u=(c.u||'').replace(/\/+$/,'');const ac=new AbortController(),t=setTimeout(()=>ac.abort(),10000);
   try{const o={credentials:'include',signal:ac.signal,headers:{'X-TLM-PW':c.pw}};if(body!==undefined){o.method='POST';o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}
     let r=await fetch(u+path,o);if(r.status===401&&path!=='/login'){const L=await fetch(u+'/login',{method:'POST',credentials:'include',signal:ac.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({pw:c.pw})});if(!L.ok)return {ok:false,message:'1060 的網頁密碼不對'};r=await fetch(u+path,o)}

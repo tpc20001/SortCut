@@ -670,5 +670,5 @@ def view(E):
     g = lambda i, k: (A.get(i) if isinstance(A.get(i), dict) else {}).get(k); ta, L = S.get('acts') or (0, []); cen = b['mode'] == 'central'
     acts = [dict({k: v for k, v in a.items() if k != 'limit'}, go=g(a['id'], 'go'), hold=bool(g(a['id'], 'hold')), share=g(a['id'], 'share') if cen else None, tier=g(a['id'], 'tier') if cen else None, why=(g(a['id'], 'why') or '') if cen else '') for a in L] if time.time() - ta < 90 and D is not None else []
     return {'ok': True, 'acts': acts, 'on': ready(E), 'sw': E.cfg.get('sched_on') is not False, 'url': str(E.cfg.get('sched_url') or ''), 'has_key': bool(_key(E)), 'me': me(E), 'me_set': str(E.cfg.get('sched_me') or ''), 'mode': b['mode'], 'tip': b['tip'], 'dot': b['dot'], 'open': b['url'],
-            'cpu_share': r.get('cpu_share'), 'reserve': r.get('reserve_now'), 'def': 'http://127.0.0.1:9061' if me(E) == '1060' else 'https://desktop-797chjd.tail7f02d7.ts.net:9060',
+            'cpu_share': r.get('cpu_share'), 'reserve': r.get('reserve_now'), 'def': 'http://127.0.0.1:9061' if me(E) == '1060' else '',
             'mine': [{'id': i, 'label': lab.get(i, i), 'state': s, 'go': g(i, 'go'), 'share': g(i, 'share'), 'tier': g(i, 'tier') if b['mode'] == 'central' else None, 'why': g(i, 'why') if b['mode'] == 'central' else ''} for i, s in list((D.mine if D is not None else {}).items())]}
