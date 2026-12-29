@@ -34,7 +34,7 @@ let ROWS=[];const F=r=>U('/api/f',{r});const TH=r=>U('/api/th',{r});
 function KS(){return LS.get('ks',{photo:true,video:true,doc:true,'3d':true})}
 function showLogin(){$('#app').innerHTML=`<div class="card"><h2 style="margin:4px 0">🔒 __NAME__</h2><div class="mu" style="margin-bottom:12px">輸入這個入口的 PIN</div><input id="pin" type="password" autocomplete="current-password" placeholder="PIN"><button class="pill on" id="go" style="width:100%;margin-top:10px;padding:11px">登入</button></div>`;
   const go=async()=>{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('#pin').value})});const j=await r.json().catch(()=>({}));if(j.ok){TOK=j.token;LS.set('tok',TOK);boot()}else toast(j.message||'登入失敗',4000)};
-  $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};setTimeout(()=>$('#pin').focus(),100)}
+  $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};setTimeout(()=>$('#pin')?.focus(),100)}
 function shell(){$('#app').innerHTML=`<header><div class="row"><h1 class="grow">__NAME__</h1><button class="pill" id="rf" title="重新讀">🔄</button></div>
   <div class="row" style="margin-top:8px;flex-wrap:wrap" id="ks"></div><input id="q" placeholder="🔍 找檔名、資料夾" style="margin-top:8px;padding:8px 12px"></header><main id="m"><div class="mu" style="padding:30px;text-align:center">讀取中…</div></main>`;
   $('#rf').onclick=()=>load(true);$('#q').value=LS.get('q','');let t;$('#q').oninput=()=>{clearTimeout(t);t=setTimeout(()=>{LS.set('q',$('#q').value);draw()},250)};

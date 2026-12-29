@@ -430,7 +430,7 @@ function showLogin(h){
   <input id="pin" type="password" autocomplete="current-password" placeholder="PIN"><button class="pill acc" style="width:100%;padding:11px" id="go">登入</button>
   <p class="mu" style="margin-bottom:0">登入一次就會記住，程式重開、更新都不用再輸入。</p></div></div>`;
   const go_=async()=>{const j=await api('/api/login',{pin:$('#pin').value},{quiet:true});if(j.ok){TOK=j.token;LS.set('tok',TOK);shell();roBadge(!!j.ro)}else toast(j.message||'PIN 不對')};
-  $('#go').onclick=go_;$('#pin').onkeydown=e=>{if(e.key==='Enter')go_()};setTimeout(()=>$('#pin').focus(),100);
+  $('#go').onclick=go_;$('#pin').onkeydown=e=>{if(e.key==='Enter')go_()};setTimeout(()=>$('#pin')?.focus(),100);
 }
 
 // ---------------------------------------------------------------- 外框（照 TikLive：上面 logo＋分頁，正中間浮動按鈕）

@@ -205,7 +205,7 @@ $('#bView').onclick=()=>setView(document.body.classList.contains('pc')?'m':'pc')
 function showLogin(){$('#tabs').innerHTML='';$('#v').innerHTML=`<div id="login"><h2>🔒 __NAME__</h2><div class="mu">輸入電腦上設定的 PIN</div><input id="pin" type="password" inputmode="text" autocomplete="current-password"><button class="pill acc" id="go" style="width:100%;padding:10px">登入</button></div>`;
   const go=async()=>{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('#pin').value})});const j=await r.json().catch(()=>({}));
     if(j.ok){TOK=j.token;LS.set('tok',TOK);boot()}else toast(j.message||'登入失敗',4000)};
-  $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};setTimeout(()=>$('#pin').focus(),100)}
+  $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key==='Enter')go()};setTimeout(()=>$('#pin')?.focus(),100)}
 
 // ================================================================ 🖼 JPG 圖片快速分類（V0.6.71）：Cover Flow，中間一張大的、左右各兩張越來越淡
 // 按分類（右邊按鈕或數字鍵 1～9、0）只記下來、馬上跳下一張；← 回上一張（看得到剛剛選的）；告一段落按「▶ 開始移動」才一次搬
